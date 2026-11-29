@@ -32,7 +32,7 @@ Agent output is invisible to the user: summarize it. Agent Teams: send each team
 
 ## Live Browser in the Loop
 
-For **web** targets, validate against the rendered page, not just static code: Playwright CLI drives it, `@playwright/test` makes the check repeatable, Chrome DevTools MCP is for performance and diagnostics. Flutter Android/iOS apps are validated with Maestro. Routing: `.claude/rules/testing-tool-selection.md`.
+For **web** targets, validate against the rendered page, not just static code. Flutter Android/iOS: Maestro. Tool routing: `.claude/rules/testing-tool-selection.md`.
 
 ## Failure Handling
 

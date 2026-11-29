@@ -68,6 +68,17 @@ Today's date: use `currentDate` from context if available, otherwise run `date +
 - `last-reviewed` missing or > 180 days ago → criterion A1 capped at 1 (cannot be 2 regardless of content)
 - `last-reviewed` 91–180 days ago → note as WARN in report but no score penalty
 - `last-reviewed` ≤ 90 days ago → no staleness impact
+- Mechanical freshness (lint-skills / `check-skill-spec.py --freshness`): missing, invalid, or >180d dates are **WARN** for locally maintained skills and **EXCEPTION** for `source:` official/vendored/upstream/generated/archived. Never auto-rewrite dates. Historical debt does not fail CI.
+
+### Optional lifecycle (`metadata.lifecycle`)
+
+`ACTIVE` (default if omitted) · `REVIEW_REQUIRED` · `DEPRECATED` · `ARCHIVED`
+
+Use existing frontmatter only — not a marketplace database and not Uber's three-tier install model. Never set a state from age alone. Never auto-rewrite. Vendor `source:` skills keep attribution and the freshness EXCEPTION. Archival or retirement needs demonstrated duplication, unused observation, no unique capability, no `/next`/`/verify`/AI-DLC dependency, a rollback plan, and CTO approval. Wave 3 does not change statuses.
+
+### Rejected skill proposals
+
+Do not create a marketplace, ledger database, or management agent. Record a rejected skill (or a rejected skill-description change) as an ADR with **Status: Rejected** using `architecture-decision-records`. Attach `check-skill-spec.py --activation` evidence (under-trigger, over-trigger, owner-outrank, or collision). `/audit-skills` reports current library health; ADRs keep the "why not" so the same proposal is not relitigated.
 
 ---
 
@@ -75,8 +86,9 @@ Today's date: use `currentDate` from context if available, otherwise run `date +
 
 1. Run the existing evaluator (do **not** introduce a second eval framework):
    ```bash
-   python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills --activation
+   python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills --activation --freshness
    bash .claude/scripts/lint-skills.sh
+   python3 .claude/scripts/check-skill-ablation.py --selftest
    ```
    Capture spec FAIL lines and every `PASS|FAIL|SKIP activation <id>` line. Representative prompts cover Flutter, Angular, React, Java, Python, AI/MCP and startup-design, plus generic/wrong-stack negatives. Include this as **Activation eval** in the report (PASS/FAIL per case, not a 17th rubric column).
 2. Run `glob .claude/skills/*/SKILL.md` — get all skill files

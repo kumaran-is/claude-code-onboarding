@@ -4,24 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
-
-### Added
-
-- **Three-framework RAG contract** — selectable `framework=auto|google-adk|llamaindex|langchain` on the existing `/rag-design` → `/scaffold-rag-pipeline` → `/rag-review` → `/rag-debug` → `/rag-eval-init` lifecycle. Deterministic selector: `.claude/skills/rag-architect/scripts/select_rag_framework.py`. Isolated fixtures: `run_rag_framework_fixtures.py` (Google ADK, LlamaIndex, LangChain, LlamaIndex retriever wrapped as an ADK tool payload). Custom Python stays a compatibility path, not a fourth choice.
-- **`llamaindex` skill** — official `Document`/`Node`, `IngestionPipeline`, `VectorStoreIndex`, LiteParse vs approval-gated LlamaParse (`llama-cloud`, not deprecated `llama-parse`), and ADK retriever wrap without a second synthesizer.
-
-### Changed
-
-- `/rag-design`, `/scaffold-rag-pipeline`, `/rag-review`, `/rag-debug`, `/rag-eval-init`, `rag-architect`, `rag-implementation-reviewer`, and `rag-review` now route by framework instead of “LangChain or custom Python”.
-- Table/PDF parsing guidance prefers LiteParse locally and requires explicit approval before hosted LlamaParse.
-
 ## [1.0.0] - 2026-11-27
 
 Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop`.
 
 ### Added
 
+- **Skill-routing evals** — owner-tagged cases, pairwise owner-outrank, and description-collision checks in `check-skill-spec.py` (related-skills and family prefixes skipped). Eighteen activation cases, including pasted-inline TDD/review/debug and Maestro vs Playwright. COLLISION ERROR fails `lint-skills`; WARN does not.
+- **Harness self-checks** — workflow golden evals, in-memory skill ablation, papercut stubs, and opt-in skill-invocation telemetry (`CC_SKILL_TELEMETRY=1` only; prompts/args never stored).
+- **Skill anatomy (optional)** — Common Rationalizations, Red Flags, and Verify evidence. Applied to TDD, code-reviewer, and systematic-debugging only. Rejected skill proposals go in an ADR (`Status: Rejected`); kit extras stay in `metadata`.
+- **Three-framework RAG contract** — selectable `framework=auto|google-adk|llamaindex|langchain` on the existing `/rag-design` → `/scaffold-rag-pipeline` → `/rag-review` → `/rag-debug` → `/rag-eval-init` lifecycle. Deterministic selector: `.claude/skills/rag-architect/scripts/select_rag_framework.py`. Isolated fixtures: `run_rag_framework_fixtures.py` (Google ADK, LlamaIndex, LangChain, LlamaIndex retriever wrapped as an ADK tool payload). Custom Python stays a compatibility path, not a fourth choice.
+- **`llamaindex` skill** — official `Document`/`Node`, `IngestionPipeline`, `VectorStoreIndex`, LiteParse vs approval-gated LlamaParse (`llama-cloud`, not deprecated `llama-parse`), and ADK retriever wrap without a second synthesizer.
 - **`/next` engineering loop** — pick the next GitHub issue or local plan, implement, verify, and stop at a human merge gate. Optional experimental `/next --auto` coordination, a stricter `--fix-loop`, `/test-partner`, and verify summaries.
 - **`/setup-aidlc`** — plan and, after approval, install official AWS AI-DLC (replaces the old `/aidlc` command).
 - **Dual-mode `/startup-design`** — standalone G0–G10 from a product brief, or `--mode aidlc --bind-aidlc` to consume official AWS AI-DLC Ideation/Inception files (`aidlc/spaces/<space>/intents/<id>/`), run Stitch → `DESIGN.md` → prototype (G1–G5), and write `design/AIDLC_HANDOFF.md`. Construction stays `/aidlc`. `--approve-production` is refused in AI-DLC mode. AI-DLC remains optional and is never started from this command.
@@ -48,6 +41,9 @@ Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop
 
 ### Changed
 
+- TDD, code-reviewer, and systematic-debugging descriptions now match inline snippets and pasted diffs; sibling skill names stay out of the trigger text.
+- `/rag-design`, `/scaffold-rag-pipeline`, `/rag-review`, `/rag-debug`, `/rag-eval-init`, `rag-architect`, `rag-implementation-reviewer`, and `rag-review` now route by framework instead of “LangChain or custom Python”.
+- Table/PDF parsing guidance prefers LiteParse locally and requires explicit approval before hosted LlamaParse.
 - **Stack pins** (guidance and scaffolds now target):
   - Java 21 → **25 LTS**; Spring Boot 3.5.x → **4.2.x** (Spring Framework 7.1)
   - Node.js 24.14.x → **26.13.x**; NestJS 11.17.x → **12.6.x**; TypeScript 5.9.x → **6.0.x**
@@ -96,5 +92,4 @@ Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop
 - **Browser Use MCP** — web automation is Playwright CLI; the `browser-use` server is no longer registered.
 - Retired hooks (`smart-suggest`, blackbox stop log, and several overlapping pre/post guards) in favor of parse-based bash guards and targeted advisories.
 
-[Unreleased]: https://github.com/kumaran-is/claude-code-onboarding/compare/feat/flutter-mobile-engineering-best-practices...HEAD
 [1.0.0]: https://github.com/kumaran-is/claude-code-onboarding/compare/develop...feat/flutter-mobile-engineering-best-practices

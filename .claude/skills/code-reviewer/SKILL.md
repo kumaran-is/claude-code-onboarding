@@ -1,6 +1,6 @@
 ---
 name: code-reviewer
-description: "General code review across all stacks: correctness, security, quality and performance findings with file:line evidence and an APPROVE / NEEDS_REVIEW / BLOCK verdict. Use when reviewing changed code, a PR or a diff before commit. Not for simplicity-only (code-simplifier), comment accuracy (comment-analyzer) or deep security audits (security-reviewer)."
+description: "General code review across all stacks: correctness, security, quality and performance findings with file:line evidence and an APPROVE / NEEDS_REVIEW / BLOCK verdict. Use when reviewing changed code, a PR or a pasted diff before commit, even when the review looks quick. Not for simplicity-only (code-simplifier), comment accuracy (comment-analyzer) or deep security audits (security-reviewer)."
 allowed-tools: Read, Grep, Glob, Bash
 agent: code-reviewer
 context: fork
@@ -11,7 +11,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-11-23"
+last-reviewed: "2026-11-29"
 ---
 
 ## Iron Law
@@ -37,3 +37,22 @@ Thin entry point: this skill forks into the `code-reviewer` agent ([`.claude/age
 - Complexity only → `code-simplifier`; comment accuracy → `comment-analyzer`; swallowed errors → `silent-failure-hunter`
 - Security audit → `security-reviewer`; stack depth → the stack reviewer (`nestjs-reviewer`, `python-reviewer`, `spring-boot-reviewer`, `riverpod-reviewer`)
 - Reviewing someone else's GitHub PR for posting → `pr-review`
+
+## Common Rationalizations
+
+| Excuse | Reality |
+|--------|---------|
+| "The pasted diff looks small" | Small diffs still get a full review with file:line evidence and a verdict. |
+| "I already know this is fine" | Verdict requires reading the implementation. |
+
+## Red Flags
+
+- Approving without reading the diff
+- Skipping review because the change looks obvious or was pasted inline
+- Ending without an APPROVE / NEEDS_REVIEW / BLOCK line
+
+## Verify
+
+- [ ] Every finding cites file:line
+- [ ] Verdict is APPROVE / NEEDS_REVIEW / BLOCK
+- [ ] Checks not run in this session are marked NOT RUN

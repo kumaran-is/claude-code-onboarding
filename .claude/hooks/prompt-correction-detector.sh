@@ -23,6 +23,13 @@ if [ "${1:-}" = "--selftest" ]; then
   out=$(jq -n '{prompt:"No, that'"'"'s wrong - you missed the tests"}' | "$BASH" "$self")
   printf '%s' "$out" | jq -e '.hookSpecificOutput.additionalContext | contains("CORRECTION SIGNAL DETECTED")' >/dev/null 2>&1
   check $? "positive: a correction phrase injects the lessons reminder" "$out"
+  out=$(jq -n '{prompt:"papercut: Maestro not Playwright for Flutter E2E"}' | "$BASH" "$self")
+  printf '%s' "$out" | jq -e '.hookSpecificOutput.additionalContext | contains("PAPERCUT")' >/dev/null 2>&1
+  check $? "positive: a papercut: prefix injects optional intake (does not write the prompt)" "$out"
+  printf '%s' "$out" | grep -q "Maestro not Playwright"; [ $? -ne 0 ]
+  check $? "negative: papercut prompt body is not echoed into additionalContext" "$out"
+  out=$(jq -n '{prompt:"please wrap the papercut helper in a try block"}' | "$BASH" "$self")
+  [ "$out" = '{"continue": true}' ]; check $? "negative: papercut mid-sentence is not intake" "$out"
   out=$(jq -n '{prompt:"Please add a dark mode toggle to settings"}' | "$BASH" "$self")
   [ "$out" = '{"continue": true}' ]; check $? "negative: an ordinary request only continues" "$out"
   out=$(jq -n '{prompt:"ok that is all for today, wrap up"}' | "$BASH" "$self")
@@ -107,7 +114,13 @@ done
 END_ERE="(^|[^a-z])wrap(ping)? (it )?up([[:space:]]*([.!,]|$)| for (today|now|the day)| the session| here)|that'?s all for (today|now)|that is all for (today|now)|end (of )?(the |this )?session|done for (today|the day)|signing off|call it a day"
 ENDED=$(printf '%s\n' "$PROMPT" | grep -oiE -e "$END_ERE" 2>/dev/null | head -n 1)
 
-if [ -z "$DETECTED" ] && [ -n "$ENDED" ] && command -v jq >/dev/null 2>&1; then
+PAPERCUT=""
+case "$PROMPT" in papercut:*|"papercut "*) PAPERCUT=1 ;; esac
+
+if [ -n "$PAPERCUT" ] && command -v jq >/dev/null 2>&1; then
+    MSG="PAPERCUT signal. Optional intake (does not write lessons.md, does not open GitHub issues): python3 .claude/scripts/check-papercuts.py --add --affected <skill-or-agent> --category wrong_skill|stale_cli|missing_prereq|mcp|test_instruction|conflict|retries|recovery --expected '...' --actual '...' --severity low|medium|high. Enable with CC_PAPERCUTS=1. Then continue /promote-lessons classification. Never paste secrets or prompt bodies into the record."
+    jq -n --arg m "$MSG" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:$m}}'
+elif [ -z "$DETECTED" ] && [ -n "$ENDED" ] && command -v jq >/dev/null 2>&1; then
     MSG="END OF SESSION signal (\"$ENDED\"). Before closing, run /promote-lessons intake for this session: route each correction and confirmed reviewer finding (lesson, rule, control, skill reference or implementation note), or state 'no new lesson'. Then finish the user's request."
     jq -n --arg m "$MSG" '{hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:$m}}'
 elif [ -n "$DETECTED" ] && command -v jq >/dev/null 2>&1; then

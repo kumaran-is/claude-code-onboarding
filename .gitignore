@@ -38,6 +38,10 @@ Thumbs.db
 .claude/state/
 blackbox/
 .claude/smart-suggest.jsonl
+.claude/skill-telemetry.jsonl
+.claude/skill-telemetry.enabled
+.claude/papercuts.jsonl
+.claude/papercuts.enabled
 CLAUDE.local.md
 
 # Credentials & secrets

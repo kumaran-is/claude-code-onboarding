@@ -9,7 +9,7 @@ metadata:
   role: architect
   scope: design
   output-format: document
-last-reviewed: "2026-03-15"
+last-reviewed: "2026-11-29"
 ---
 
 ## Iron Law
@@ -29,6 +29,7 @@ Capture the context and rationale behind significant technical decisions using s
 | API design patterns        | Implementation details |
 | Security architecture      | Routine maintenance    |
 | Integration patterns       | Configuration changes  |
+| Rejected skill proposal    | Preference-only wording |
 
 ## Implicit Trigger Detection
 
@@ -131,7 +132,7 @@ The "why not" is as valuable as the decision itself — it prevents relitigating
 # ADR-NNNN: [Title]
 
 ## Status
-Proposed | Accepted | Deprecated | Superseded by ADR-XXXX
+Proposed | Accepted | Rejected | Deprecated | Superseded by ADR-XXXX
 
 ## Context
 [Why do we need to decide this? What's the problem?]
@@ -154,7 +155,7 @@ We will [decision].
 | Vague consequences | Be specific: "Adds ~200ms latency to checkout" |
 | Editing accepted ADRs | Write new ADR that supersedes |
 | No decision drivers | List explicit criteria with priorities |
-| Missing rejected ADRs | Document rejected options too |
+| Missing rejected ADRs | Document rejected options too — including rejected skill proposals (Status: Rejected) with `check-skill-spec.py` evidence; do not create a skill marketplace or ledger DB |
 
 ## Directory Structure
 

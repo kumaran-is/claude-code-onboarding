@@ -6,6 +6,8 @@ name: Context Budget Gate
 #   - the corpus total exceeds TOTAL_CEILING in check-context-budget.sh (lowered only, never raised
 #     without a written reason), or
 #   - a critical rule pinned in .claude/context-canaries.tsv is no longer in any always-loaded file.
+# The script also prints a skill-description inventory and declared MCP server counts; those are
+# report-only (chars/4 estimates; MCP tool schemas UNMEASURED) and must not fail --strict.
 # Runs only when the corpus, the canaries or the script change.
 
 on:
@@ -16,6 +18,7 @@ on:
       - '.claude/rules/**'
       - '.claude/context-canaries.tsv'
       - '.claude/scripts/check-context-budget.sh'
+      - '.claude/skills/writing-skills/scripts/check-skill-spec.py'
       - '.github/workflows/context-budget-gate.yml'
   workflow_dispatch:
 
@@ -44,5 +47,5 @@ jobs:
       - name: Helpful pointer on failure
         if: ${{ failure() }}
         run: |
-          echo "::error title=Context Budget Gate::A file crossed 150k chars, the corpus crossed its total ceiling, or a pinned canary rule disappeared. Move procedure into a skill reference; keep pinned rules always-loaded."
+          echo "::error title=Context Budget Gate::A file crossed 150k chars, the corpus crossed its total ceiling, or a pinned canary rule disappeared. Move procedure into a skill reference; keep pinned rules always-loaded. Skill-description and MCP inventory lines are report-only."
           echo "::notice::Run locally: bash .claude/scripts/check-context-budget.sh   (add --strict to reproduce the gate)"

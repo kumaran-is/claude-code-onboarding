@@ -1,6 +1,6 @@
 ---
 name: systematic-debugging
-description: "Root-cause-first debugging methodology for any bug, test failure, exception, or unexpected behavior — mandates investigation before proposing fixes. Use when something is broken, not working, crashing, or throwing errors; triggers: debug, error, bug, exception, stack trace, not working, crash."
+description: "Root-cause-first debugging methodology for any bug, test failure, exception, or unexpected behavior — mandates investigation first. Use when something is broken, not working, crashing, or throwing errors, even when the stack trace is shown and the cause looks like a one-liner. Triggers: debug, error, bug, exception, stack trace, not working, crash, throwing."
 allowed-tools: Read, Grep, Glob, Bash
 metadata:
   triggers: debug, error, bug, exception, stack trace, troubleshoot, root cause, not working, crash, investigate issue
@@ -9,7 +9,7 @@ metadata:
   role: specialist
   scope: analysis
   output-format: analysis
-last-reviewed: "2026-03-15"
+last-reviewed: "2026-11-29"
 ---
 
 # Systematic Debugging
@@ -359,3 +359,16 @@ From debugging sessions:
 - Random fixes approach: 2-3 hours of thrashing
 - First-time fix rate: 95% vs 40%
 - New bugs introduced: Near zero vs common
+
+## Red Flags
+
+- Proposing a fix before naming the root cause
+- Treating an inline stack trace as too obvious for Phase 1
+- Changing more than the failing path
+
+## Verify
+
+Evidence, not intent:
+- [ ] Root cause named in one sentence
+- [ ] Minimal fix only after Phase 1
+- [ ] Confirmation command or test recorded (or marked NOT RUN)

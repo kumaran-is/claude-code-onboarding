@@ -12,14 +12,20 @@
 # Canaries (.claude/context-canaries.tsv): fixed-string anchors of critical rules that must stay in an
 # always-loaded file. A missing anchor fails --strict, so trimming cannot silently drop a STOP rule.
 #
+# Also reports, separately (never added to TOTAL_* and never a --strict fail):
+#   - skill-description inventory (description-byte count of the Agent Skills routing index; chars/4)
+#   - declared MCP servers in .mcp.json (enabled vs disabled). Tool schemas are UNMEASURED here.
+#
 # Usage:
 #   bash .claude/scripts/check-context-budget.sh             # report (always exits 0)
 #   bash .claude/scripts/check-context-budget.sh --strict     # exit 1 if a hard cap is breached
 #   bash .claude/scripts/check-context-budget.sh --baseline   # write current total as the baseline
 #   bash .claude/scripts/check-context-budget.sh --selftest   # controls for the always-loaded classifier
 #
-# Token estimate is ~chars/4 (approximate — varies by content).
+# Token estimate is ~chars/4 (approximate — varies by content). It is NOT a model tokenizer.
 set -uo pipefail
+# Absolute: after `cd "$ROOT"` a relative BASH_SOURCE no longer finds this file.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # 0 = the rule has a `paths:` key in its leading YAML frontmatter (path-scoped), 1 = always loaded.
 is_path_scoped() {
@@ -41,6 +47,10 @@ selftest() {
   printf -- '---\ndescription: x\n---\n# Always with other frontmatter\n' > "$tmp/.claude/rules/web/nested-always.md"
   printf '# Body mentions\npaths: not frontmatter\n' > "$tmp/.claude/rules/body-paths.md"
   printf 'base pin\tNo frontmatter.\n' > "$tmp/.claude/context-canaries.tsv"   # a valid canary for the base fixture
+  mkdir -p "$tmp/.claude/skills/foo" "$tmp/.claude/skills/empty"
+  printf -- '---\nname: foo\ndescription: "Use when foo happens for bar."\n---\n# Foo\n' > "$tmp/.claude/skills/foo/SKILL.md"
+  printf -- '---\nname: empty\ndescription: ""\n---\n# Empty\n' > "$tmp/.claude/skills/empty/SKILL.md"
+  printf '{"mcpServers":{"alpha":{},"beta":{"disabled":true}}}' > "$tmp/.mcp.json"
   out=$(CLAUDE_PROJECT_DIR="$tmp" bash "${BASH_SOURCE[0]}" 2>&1)
   for f in .claude/rules/always.md .claude/rules/web/nested-always.md .claude/rules/body-paths.md CLAUDE.md; do
     if printf '%s\n' "$out" | sed -n '/ALWAYS-LOADED/,/Always-loaded total/p' | grep -qF "$f"; then echo "  ok   always-loaded: $f"
@@ -54,6 +64,21 @@ selftest() {
   want=$(cat "$tmp/CLAUDE.md" "$tmp/.claude/rules/always.md" "$tmp/.claude/rules/web/nested-always.md" "$tmp/.claude/rules/body-paths.md" | wc -c | tr -d ' ')
   if printf '%s' "$out" | grep -qF "Always-loaded total: ${want} bytes"; then echo "  ok   total = ${want} bytes (scoped rules excluded)"
   else echo "  FAIL total is not ${want} bytes: $(printf '%s' "$out" | grep 'Always-loaded total')"; fail=1; fi
+  desc_want=29   # parse_frontmatter of the fixture description (quotes stripped)
+  if printf '%s' "$out" | grep -qF "description bytes: ${desc_want}" &&
+     printf '%s' "$out" | grep -qF "not in the always-loaded total" &&
+     printf '%s' "$out" | grep -qF "missing: 1"; then
+    echo "  ok   negative: skill descriptions are inventoried and excluded from the always-loaded total"
+    echo "  ok   positive: an empty description is counted in missing (not silently dropped)"
+  else echo "  FAIL description inventory: $(printf '%s' "$out" | grep -E 'description bytes|missing:|Skill descriptions')"; fail=1; fi
+  if printf '%s' "$out" | grep -qF "Always-loaded total: ${want} bytes" &&
+     ! printf '%s' "$out" | grep "Always-loaded total:" | grep -q "$desc_want"; then
+    echo "  ok   negative: description bytes are not added into Always-loaded total"
+  else echo "  FAIL descriptions leaked into always-loaded total"; fail=1; fi
+  if printf '%s' "$out" | grep -qF "enabled: 1" && printf '%s' "$out" | grep -qF "disabled: 1" &&
+     printf '%s' "$out" | grep -qiF "UNMEASURED"; then
+    echo "  ok   negative: MCP declared inventory (1 enabled, 1 disabled) and schemas UNMEASURED"
+  else echo "  FAIL mcp inventory: $(printf '%s' "$out" | grep -iE 'MCP|enabled|UNMEASURED')"; fail=1; fi
   out=$(CLAUDE_PROJECT_DIR="$tmp" bash "${BASH_SOURCE[0]}" --strict 2>&1); rc=$?
   if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF "Status: PASS (--strict)"; then echo "  ok   negative: --strict under the ceiling exits 0 and says PASS"
   else echo "  FAIL --strict under the ceiling: rc=$rc $(printf '%s' "$out" | tail -1)"; fail=1; fi
@@ -98,6 +123,21 @@ selftest() {
   out=$(CLAUDE_PROJECT_DIR="$tmp" CONTEXT_CANARY_FILE="$tmp/absent.tsv" CONTEXT_TOTAL_CEILING=99999 bash "${BASH_SOURCE[0]}" --strict 2>&1); rc=$?
   if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -qF "No canary file"; then echo "  ok   positive: a deleted canary file fails --strict"
   else echo "  FAIL missing canary file passed: rc=$rc"; fail=1; fi
+  tmp3=$(mktemp -d) || return 1
+  mkdir -p "$tmp3/.claude/rules"
+  printf '# Root\n' > "$tmp3/CLAUDE.md"
+  printf '# Always\nPinned STOP rule alpha.\n' > "$tmp3/.claude/rules/always.md"
+  printf 'alpha pin\tPinned STOP rule alpha.\n' > "$tmp3/.claude/context-canaries.tsv"
+  out=$(CLAUDE_PROJECT_DIR="$tmp3" CONTEXT_TOTAL_CEILING=99999 bash "${BASH_SOURCE[0]}" 2>&1); rc=$?
+  if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF "UNMEASURED (skills dir absent)"; then
+    echo "  ok   negative: a missing skills dir is UNMEASURED (not a fake 0-byte inventory)"
+  else echo "  FAIL missing skills dir: rc=$rc $(printf '%s' "$out" | grep -i skill)"; fail=1; fi
+  # same fixture has no .mcp.json — must not print enabled: 0
+  if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF "UNMEASURED (file absent)" &&
+     ! printf '%s' "$out" | grep -qF "enabled: 0"; then
+    echo "  ok   negative: a missing .mcp.json is UNMEASURED (not a fake enabled: 0)"
+  else echo "  FAIL missing mcp.json: rc=$rc $(printf '%s' "$out" | grep -iE 'mcp|enabled|UNMEASURED')"; fail=1; fi
+  rm -rf "$tmp3"
   rm -rf "$tmp"
   if [ "$fail" -eq 0 ]; then echo "selftest PASS"; else echo "selftest FAIL"; fi
   return "$fail"
@@ -206,6 +246,85 @@ elif [ "$TOTAL_BYTES" -gt "$TOTAL_GOAL" ]; then
   WARN=$((WARN + 1))
 else
   echo "  Budget: total ${TOTAL_BYTES} ≤ goal ${TOTAL_GOAL} (ceiling ${TOTAL_CEILING})"
+fi
+
+# ── Skill descriptions + declared MCP (inventory only; not in TOTAL_BYTES) ──
+# Parser: writing-skills/scripts/check-skill-spec.py (do not fork a second YAML reader).
+SPEC_PY="$SCRIPT_DIR/../skills/writing-skills/scripts/check-skill-spec.py"
+echo ""
+echo "Skill-description inventory (NOT in the always-loaded total; est chars/4, not a tokenizer)"
+echo "----------------------------------------------------------------------------------------"
+if ! python3 - "$ROOT" "$SPEC_PY" <<'PY'
+import importlib.util, json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+spec_py = Path(sys.argv[2])
+skills_dir = root / ".claude" / "skills"
+if not spec_py.is_file():
+    print("  ✗ description parser missing: " + str(spec_py))
+    print("  Status: UNMEASURED (parser missing); not a --strict fail")
+    sys.exit(0)
+spec = importlib.util.spec_from_file_location("check_skill_spec", spec_py)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+if not skills_dir.is_dir():
+    print("  no .claude/skills directory")
+    print("  Status: UNMEASURED (skills dir absent); not a --strict fail")
+    sys.exit(0)
+skills = mod.load_skills(skills_dir)
+n = 0
+missing = 0
+total = 0
+for s in skills:
+    if s.get("error"):
+        missing += 1
+        continue
+    desc = s.get("description") or ""
+    if not desc.strip():
+        missing += 1
+        continue
+    n += 1
+    total += len(desc)
+print(f"  skills: {len(skills)}  descriptions: {n}  missing: {missing}")
+print(f"  description bytes: {total}  (~{total // 4} tokens, est chars/4)")
+print("  not in the always-loaded total. Counts description bytes only (not name). Tokenizer unmeasured.")
+print("  Status: report-only (does not fail --strict). Tokenizer measurement needs a live Claude Code session.")
+PY
+then
+  echo "  ⚠ skill-description inventory did not run (python3 or parser error); UNMEASURED"
+fi
+
+echo ""
+echo "MCP declared servers (.mcp.json) — tool schemas UNMEASURED"
+echo "----------------------------------------------------------"
+if [ ! -f "$ROOT/.mcp.json" ]; then
+  echo "  no .mcp.json"
+  echo "  Status: UNMEASURED (file absent). This script does not connect to servers."
+else
+  python3 - "$ROOT/.mcp.json" <<'PY' || echo "  ⚠ MCP inventory parse failed; UNMEASURED"
+import json, sys
+path = sys.argv[1]
+try:
+    data = json.load(open(path, encoding="utf-8"))
+except (OSError, ValueError) as exc:
+    print(f"  ✗ cannot read {path}: {type(exc).__name__}")
+    print("  Status: UNMEASURED")
+    sys.exit(0)
+servers = data.get("mcpServers") or {}
+if not isinstance(servers, dict):
+    print("  ✗ mcpServers is not an object")
+    print("  Status: UNMEASURED")
+    sys.exit(0)
+enabled = disabled = 0
+for v in servers.values():
+    if isinstance(v, dict) and v.get("disabled") is True:
+        disabled += 1
+    else:
+        enabled += 1
+print(f"  total: {len(servers)}  enabled: {enabled}  disabled: {disabled}")
+print("  Tool schemas UNMEASURED (no live Claude Code dump in this gate). Do not treat counts as tokens.")
+print("  Status: report-only. Do not default-disable servers from this inventory.")
+PY
 fi
 
 # ── Canaries: each anchor must appear in at least one ALWAYS-LOADED file ─────

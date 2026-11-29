@@ -102,6 +102,10 @@ REQUIRED_SKILL_MARKERS = (
     "implementation-notes",
     "--fix-loop",
     "NO-GO",
+    "[EPIC]",
+    "Maestro",
+    "Playwright",
+    "does not merge",
 )
 
 FIX_LOOP_MAX_ITERATIONS = 5

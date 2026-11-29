@@ -71,6 +71,7 @@ REQUIRED_SKILL_MARKERS = (
     "independently",
     "model",
     "permissions",
+    "Do not invoke `/next`",
 )
 FORBIDDEN_SKILL_MARKERS = (
     "property-harbor",

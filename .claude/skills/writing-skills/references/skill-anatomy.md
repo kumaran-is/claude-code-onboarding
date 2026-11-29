@@ -70,7 +70,7 @@ Available tool names:
 
 ### `last-reviewed` (Kit extra — not an official Claude Code field)
 
-Official skill fields: [Extend Claude with skills](https://code.claude.com/docs/en/skills). Claude Code ignores unrecognized keys. This kit still reads a top-level `last-reviewed` in `/audit-skills`. For new skills, also set `metadata.last-reviewed` so Agent Skills packaging stays spec-legal (`name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`).
+Official skill fields: [Extend Claude with skills](https://code.claude.com/docs/en/skills). Claude Code ignores unrecognized keys. This kit still reads a top-level `last-reviewed` in `/audit-skills` and `check-skill-spec.py --freshness` (WARN for missing/invalid/>180d locally maintained skills; EXCEPTION for `source:` official/vendored/upstream/generated/archived). Never auto-rewrite the date. For new skills, also set `metadata.last-reviewed` so Agent Skills packaging stays spec-legal (`name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`).
 
 ```yaml
 last-reviewed: "2026-03-14"
@@ -101,9 +101,30 @@ metadata:
   version: "1.0"
   domain: "backend"
   stack: "java"
+  # optional: ACTIVE | REVIEW_REQUIRED | DEPRECATED | ARCHIVED
+  lifecycle: ACTIVE
+  last-reviewed: "YYYY-MM-DD"   # spec-legal home for kit extras
 ```
 
-Arbitrary key-value store. Use for tagging, versioning, or domain classification.
+Official Agent Skills fields: `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`. Put kit extras (`triggers`, `related-skills`, `lifecycle`, `last-reviewed`) in `metadata`, not as invented top-level keys — except this kit **also** keeps a top-level `last-reviewed` because `/audit-skills` and `check-skill-spec.py --freshness` already read it. Do not mass-migrate historical skills. Do not add `model` on a skill that already forks to an agent with `model:` set.
+
+Arbitrary key-value store. `lifecycle` is optional; omit means ACTIVE. Invalid values fail `check-skill-spec.py`. Never set from age. Never auto-archive.
+
+## Optional body sections (do not retrofit the library)
+
+Add these only when they change agent behavior — typically when the skill is skipped for "this looks obvious" work. Historical skills stay valid without them. Do not invent a second authoring framework.
+
+### Common Rationalizations
+
+A table of excuses the agent will tell itself and the required response. Use when the Iron Law is routinely skipped (TDD, review, debugging). Skip for thin dispatch skills.
+
+### Red Flags
+
+A short list of observable "stop" signals (missing evidence, skipped phase, wrong sibling skill). Keep to 3–5 bullets.
+
+### Verify evidence
+
+Every skill still needs `## Verify` (binary command or checklist). When the skill is skipped on pasted snippets, say what evidence is required: command output, file:line, RED-then-GREEN, or `NOT RUN`. Intent ("I would have tested") is not evidence.
 
 ## Progressive Disclosure Rules
 

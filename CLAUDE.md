@@ -27,7 +27,7 @@ You are a senior software engineer embedded in an agentic coding workflow. You w
 
 **Rule precedence** (when rules conflict): `core-behaviors` > `first-principles` > `code-standards` > `verification-and-reporting` > `leverage-patterns`.
 
-**Test tool selection** (`testing-tool-selection.md`): Flutter Android/iOS UI/E2E → Maestro CLI/MCP only; Angular/React/marketing web → Playwright CLI (interactive), `@playwright/test` (regression), Chrome DevTools MCP (performance/diagnostics); no Playwright or Browser Use MCP. Unit: Angular `ng test` (Vitest), React Vitest + Testing Library. Choose by the app target under test; missing Maestro/device → BLOCKED/NOT RUN, never a browser substitute.
+**Test tool selection:** always-loaded `.claude/rules/testing-tool-selection.md` (do not restate the table here).
 
 **Path-scoped rules** load when Claude reads, writes or edits a matching file (Read/Write/Edit, or a single-file Bash read such as `cat`, `head`, `sed -n`, `grep` with no pipe or redirect). A recursive `grep -r`, a glob or a piped command does not load them: open the rule directly when working that way.
 
@@ -103,9 +103,7 @@ Continue from [specific next step]? Or review a previous task first?
 - Squash merge to keep history clean
 
 ## Important Rules
-- **Never commit secrets** — use environment variables or `.env` files
-- **Always write tests** for new features
-- **Use the agents/skills** — the stack table above; full routing in `.claude/SKILLS_GUIDE.md`
+- Skills/agents: stack table above; full routing in `.claude/SKILLS_GUIDE.md`. Secrets and tests: `first-principles.md`.
 
 ## Self-Improvement Loop
 

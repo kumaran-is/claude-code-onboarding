@@ -9,7 +9,7 @@ metadata:
   role: specialist
   scope: design
   output-format: document
-last-reviewed: "2026-11-26"
+last-reviewed: "2026-11-29"
 ---
 
 # Writing Skills
@@ -47,6 +47,8 @@ metadata:                              # Official Agent Skills map for kit extra
 ```
 
 **Note on `allowed-tools`:** This onboarding kit uses `allowed-tools` in 24 of 29 skills. It IS valid per the official spec. Always include it -- it makes tool availability explicit and prevents the skill from inheriting an unrestricted toolset.
+
+**Optional body sections** (see `references/skill-anatomy.md`): Common Rationalizations, Red Flags, and explicit Verify evidence. Add them only when they stop a skip ("the snippet is pasted / the fix looks obvious"). Do not retrofit the whole library.
 
 ## Progressive Disclosure (3 Levels)
 
@@ -136,7 +138,10 @@ The `description` gets the skill selected; the Iron Law prevents silent skips; t
 [] 2. DESCRIPTION -- includes all trigger words; passes CSO; name+description match
                      https://agentskills.io/specification (1–64 / 1–1024, name charset)
 [] 3. ALLOWED-TOOLS -- listed explicitly; minimum needed for the skill's tasks
-[] 4. BODY        -- Iron Law first; decision trees > prose; <=500 lines
+[] 4. BODY        -- Iron Law first; decision trees > prose; <=500 lines.
+                     If this skill is skipped when the work is pasted or
+                     "looks obvious", add Common Rationalizations, Red Flags,
+                     and Verify evidence (skill-anatomy.md). Otherwise omit.
 [] 5. REFERENCES  -- deep patterns offloaded to the skill's reference folder
                      (`reference/` is the common convention here; keep whichever
                      the skill already uses); each file < 300 lines
@@ -185,6 +190,7 @@ Keep the body stack-agnostic. Push all stack-specific code into reference files.
 ```bash
 python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --selftest
 bash .claude/scripts/lint-skills.sh --selftest
+python3 .claude/scripts/check-skill-ablation.py --selftest
 ```
 
 ## References
@@ -193,3 +199,4 @@ bash .claude/scripts/lint-skills.sh --selftest
 - `references/skill-anatomy.md` -- full frontmatter field spec, directory conventions
 - `references/skill-authoring-spec.md` -- condensed spec, under-trigger, what NOT to include, CSO rules
 - `scripts/check-skill-spec.py` -- spec + activation evaluator used by lint-skills and `/audit-skills`
+- `.claude/scripts/check-skill-ablation.py` -- fixture with-skill vs without-skill on the same CASES (not live agents)

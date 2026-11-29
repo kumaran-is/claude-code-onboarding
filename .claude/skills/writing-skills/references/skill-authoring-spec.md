@@ -26,7 +26,7 @@ Every token loaded into Claude's context window costs real money and occupies fi
 | Field | Type | Description |
 |-------|------|-------------|
 | `allowed-tools` | string | Comma-separated tool list; limits available tools |
-| `metadata` | map | Arbitrary key-value metadata |
+| `metadata` | map | Spec-legal home for kit extras (`triggers`, `related-skills`, `lifecycle`, `last-reviewed`). Official fields remain `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`. This kit also keeps top-level `last-reviewed` for the existing freshness reader; do not mass-migrate. |
 
 **Important:** The `allowed-tools` field IS valid per this spec. Some older skill samples incorrectly omit it -- always include it in new skills.
 
@@ -100,6 +100,8 @@ Examples from this codebase:
 - `writing-skills`: "NO SKILL AUTHORING WITHOUT READING AN EXISTING SKILL FIRST"
 
 The Iron Law appears first in the body, before any other content.
+
+Optional (only when they change behavior — typically TDD, review, debugging): Common Rationalizations, Red Flags, and Verify evidence. See `skill-anatomy.md`. Do not retrofit historical skills.
 
 ## Decision Trees over Prose
 

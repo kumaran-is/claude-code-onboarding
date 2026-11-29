@@ -49,6 +49,8 @@ if [[ "${1:-}" == "--selftest" ]]; then
   printf -- '---\nname: good\ndescription: "Use when: x happens. Covers a, b."\nmetadata:\n  triggers: x, y\nallowed-tools: Read\n---\n# Good\n\n## Iron Law\nx\n' > "$tmp/good/SKILL.md"
   out=$(bash "$self" --dir "$tmp/good" 2>&1); rc=$?
   fail=0
+  good_out=$out
+  good_rc=$rc
   if [[ $rc -eq 0 ]] && ! printf '%s' "$out" | grep -q "invalid YAML"; then echo "  ok   negative: valid frontmatter (quoted colon) passes"; else echo "  FAIL clean fixture: rc=$rc $out"; fail=1; fi
   printf -- '---\nname: bad\ndescription: Use when: x happens\nallowed-tools: Read\n---\n# Bad\n' > "$tmp/bad/SKILL.md"
   out=$(bash "$self" --dir "$tmp/bad" 2>&1); rc=$?
@@ -58,6 +60,13 @@ if [[ "${1:-}" == "--selftest" ]]; then
   if [[ $rc -eq 1 ]] && printf '%s' "$out" | grep -q "Agent Skills spec"; then echo "  ok   positive: spec-illegal name fails via check-skill-spec"; else echo "  FAIL planted spec name not caught: rc=$rc $out"; fail=1; fi
   spec_self=$(python3 "${SCRIPT_DIR}/../skills/writing-skills/scripts/check-skill-spec.py" --selftest 2>&1); spec_rc=$?
   if [[ $spec_rc -eq 0 ]] && printf '%s' "$spec_self" | grep -q "selftest PASS"; then echo "  ok   negative: check-skill-spec.py --selftest PASS"; else echo "  FAIL check-skill-spec selftest: rc=$spec_rc $spec_self"; fail=1; fi
+  if [[ $good_rc -eq 0 ]] && printf '%s' "$good_out" | grep -q "FRESHNESS:" && printf '%s' "$good_out" | grep -q "does not fail CI"; then echo "  ok   negative: missing last-reviewed is freshness WARN not lint FAIL"; else echo "  FAIL freshness must WARN without failing: rc=$good_rc $good_out"; fail=1; fi
+  mkdir -p "$tmp/collide/alpha-skill" "$tmp/collide/beta-skill"
+  collide_desc="Use when extracting PDF invoices with OCR glyphs, redacting watermarks, emitting XMP packets, normalizing ICC profiles, and stitching fax bitmaps."
+  printf -- '---\nname: alpha-skill\ndescription: "%s"\nallowed-tools: Read\n---\n# A\n\n## Iron Law\nx\n' "$collide_desc" > "$tmp/collide/alpha-skill/SKILL.md"
+  printf -- '---\nname: beta-skill\ndescription: "%s"\nallowed-tools: Read\n---\n# B\n\n## Iron Law\nx\n' "$collide_desc" > "$tmp/collide/beta-skill/SKILL.md"
+  out=$(bash "$self" --dir "$tmp/collide" 2>&1); rc=$?
+  if [[ $rc -eq 1 ]] && printf '%s' "$out" | grep -q "COLLISION:"; then echo "  ok   positive: identical descriptions fail via COLLISION ERROR"; else echo "  FAIL planted collision not caught: rc=$rc $out"; fail=1; fi
   rm -rf "$tmp"
   [[ $fail -eq 0 ]] && echo "selftest PASS" || echo "selftest FAIL"
   exit $fail
@@ -119,9 +128,13 @@ if [[ ! -f "$SPEC_HELPER" ]]; then
   echo "ERROR: missing Agent Skills spec checker: $SPEC_HELPER" >&2
   exit 1
 fi
-spec_report=$(python3 "$SPEC_HELPER" --dir "$SKILLS_DIR" --activation --machine 2>&1); spec_rc=$?
-if [[ $spec_rc -eq 2 ]]; then
-  echo "ERROR: check-skill-spec.py usage failure: $spec_report" >&2
+spec_report=$(python3 "$SPEC_HELPER" --dir "$SKILLS_DIR" --activation --machine --freshness 2>&1); spec_rc=$?
+if [[ $spec_rc -ne 0 && $spec_rc -ne 1 ]]; then
+  echo "ERROR: check-skill-spec.py exited ${spec_rc}: $spec_report" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$spec_report" | grep -q $'^ACTIVATION\t'; then
+  echo "ERROR: check-skill-spec.py produced no ACTIVATION lines (incomplete; not PASS)" >&2
   exit 1
 fi
 
@@ -242,19 +255,73 @@ echo ""
 echo "RESULT: ${passed} passed, ${warned} warned, ${failed} failed"
 
 act_fail=0
+act_skip=0
+act_pass=0
 while IFS=$'\t' read -r kind status cid detail; do
   [[ "$kind" == "ACTIVATION" ]] || continue
   if [[ "$status" == "FAIL" ]]; then
     act_fail=$((act_fail + 1))
     echo "   → ERROR: activation ${cid}: ${detail}"
-  elif [[ "$QUIET" -eq 0 && "$status" == "PASS" ]]; then
-    echo "   activation ${cid}: PASS"
+  elif [[ "$status" == "SKIP" ]]; then
+    act_skip=$((act_skip + 1))
+    echo "   → SKIP: activation ${cid}: ${detail}"
+  elif [[ "$status" == "PASS" ]]; then
+    act_pass=$((act_pass + 1))
+    if [[ "$QUIET" -eq 0 ]]; then
+      echo "   activation ${cid}: PASS"
+    fi
   fi
 done <<< "$(printf '%s\n' "$spec_report")"
+
+fresh_warn=0
+fresh_exc=0
+while IFS=$'\t' read -r kind path level detail; do
+  [[ "$kind" == "FRESHNESS" ]] || continue
+  if [[ "$level" == "WARN" ]]; then
+    fresh_warn=$((fresh_warn + 1))
+    warned=$((warned + 1))
+    echo "⚠️  freshness ${path}"
+    echo "   → WARN: ${detail}"
+  elif [[ "$level" == "EXCEPTION" ]]; then
+    fresh_exc=$((fresh_exc + 1))
+    if [[ "$QUIET" -eq 0 ]]; then
+      echo "ℹ️  freshness ${path} (${detail})"
+    fi
+  fi
+done <<< "$(printf '%s\n' "$spec_report")"
+if [[ "$fresh_warn" -gt 0 || "$fresh_exc" -gt 0 ]]; then
+  echo "FRESHNESS: ${fresh_warn} warning(s), ${fresh_exc} vendor/archived exception(s) (report-only; does not fail CI)"
+fi
 
 if [[ "$act_fail" -gt 0 ]]; then
   any_errors=1
   echo "ACTIVATION: ${act_fail} failed (Agent Skills trigger eval)"
+fi
+if [[ "$act_skip" -gt 0 && $((act_pass + act_fail)) -gt 0 ]]; then
+  any_errors=1
+  echo "ACTIVATION: ${act_skip} skipped (incomplete; not PASS)"
+fi
+
+coll_fail=0
+coll_warn=0
+while IFS=$'\t' read -r kind level left right detail; do
+  [[ "$kind" == "COLLISION" ]] || continue
+  if [[ "$level" == "ERROR" ]]; then
+    coll_fail=$((coll_fail + 1))
+    echo "   → ERROR: collision ${left} vs ${right}: ${detail}"
+  elif [[ "$level" == "WARN" ]]; then
+    coll_warn=$((coll_warn + 1))
+    warned=$((warned + 1))
+    echo "⚠️  collision ${left} vs ${right}"
+    echo "   → WARN: ${detail}"
+  fi
+done <<< "$(printf '%s\n' "$spec_report")"
+if [[ "$coll_fail" -gt 0 ]]; then
+  any_errors=1
+  echo "COLLISION: ${coll_fail} failed (description overlap)"
+fi
+if [[ "$coll_warn" -gt 0 ]]; then
+  echo "COLLISION: ${coll_warn} warning(s) (report-only; does not fail CI)"
 fi
 
 if [[ $any_errors -eq 1 ]]; then

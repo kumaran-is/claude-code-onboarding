@@ -18,6 +18,8 @@ Collect candidates from every source, not only corrections:
 | Successes | An approach that worked first time on something that usually fails (a debugging route, a test seam, a release step), noted by the user or in the PR's lessons step |
 | Post-ship | Since the last run: reverted PRs (`git log --oneline --grep='^Revert' --since=<date>`), fix commits that touch code merged in the window, incidents or bug reports the user names. Each one **must** run Step 0b. |
 | Agent memory | `.claude/agent-memory/**` (Step 2) |
+| Papercuts | Opt-in `.claude/papercuts.jsonl` via `python3 .claude/scripts/check-papercuts.py --report` (GAP-06). Deduped engineering friction; never auto-edit rules or open GitHub issues. |
+| Papercut → golden stub | `python3 .claude/scripts/check-papercuts.py --to-eval [--id HASH]` prints a review-required activation case. A human adds it to `check-skill-spec.py` CASES after editing the prompt. Never auto-insert. Never edit security, approval, or `/verify` rules from this path. |
 
 ## Step 0b: Escaped defect (mandatory when post-ship intake is non-empty)
 

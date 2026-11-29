@@ -1,6 +1,6 @@
 ---
 name: test-driven-development
-description: "Use when implementing new features or logic that requires tests — before writing implementation code. Covers Red-Green-Refactor cycle, stack-specific test patterns, test naming conventions, and mocking. Triggers: \"write tests first\", \"TDD\", \"test-driven\", \"failing test\", \"red-green-refactor\", \"how do I test X\"."
+description: "Use when implementing new features or logic that requires tests — write the failing test first, including when the snippet is inline and the change looks like a one-liner. Covers Red-Green-Refactor cycle, per-language test patterns, test naming conventions, and mocking. Triggers: \"write tests first\", \"TDD\", \"test-driven\", \"failing test\", \"red-green-refactor\", \"how do I test X\", \"inline snippet\"."
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 metadata:
   triggers: TDD, test-driven, write tests first, failing test, red-green-refactor, test first, unit test, TDD cycle
@@ -9,7 +9,7 @@ metadata:
   role: specialist
   scope: testing
   output-format: code
-last-reviewed: "2026-11-26"
+last-reviewed: "2026-11-29"
 ---
 
 # Test-Driven Development
@@ -94,3 +94,24 @@ Before claiming a test is real:
 - [ ] One assertion per logical outcome (not 10 assertions in one test)
 - [ ] Mocks are used for external dependencies only (not to avoid writing logic)
 - [ ] You did not delete the diff to "start over" — Superpowers-style delete-and-restart is forbidden here
+
+## Common Rationalizations
+
+| Excuse | Reality |
+|--------|---------|
+| "The snippet is pasted inline and the change is a one-liner" | Inline snippets still change behavior. Write the failing test first. |
+| "No time for TDD on an obvious fix" | Obvious fixes still need RED then GREEN. |
+| "I'll add tests after it works" | That is not TDD. Red first. |
+
+## Red Flags
+
+- Editing production code with no new failing test
+- Skipping TDD because the snippet was pasted or the change looked small
+- Deleting a test because it failed
+
+## Verify
+
+Evidence, not intent:
+- [ ] RED: the new test failed for the named behavior before the change
+- [ ] GREEN: the same test passed after the change (non-zero executed count)
+- [ ] Did not skip TDD because the snippet was inline or the fix looked obvious

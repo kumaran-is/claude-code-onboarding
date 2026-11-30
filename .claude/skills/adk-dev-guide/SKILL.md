@@ -319,7 +319,6 @@ Commit the recording — it becomes a regression baseline. CI replays it; no age
 
 ## Reference Files
 
-- **`adk-dev-lifecycle.md`** — Full detail on each phase, commands, common pitfalls
 - **`google-adk/SKILL.md`** — Agent patterns, tool API reference, ToolContext usage
 - **`adk-eval-guide` skill** — Evaluation strategy and eval dataset structure
 - **`adk-deploy-guide` skill** — Deployment to Cloud Run / Agent Engine, health checks, rollback

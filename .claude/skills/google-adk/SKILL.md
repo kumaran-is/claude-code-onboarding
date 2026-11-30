@@ -50,9 +50,11 @@ ADK offers **three complementary** multi-step styles ([adk.dev/graphs](https://a
 ### Option A: agent-starter-pack (Recommended for production)
 
 ```bash
-uvx agent-starter-pack create my-agent --agent adk --prototype --agent-guidance-filename CLAUDE.md -y
+uvx agent-starter-pack==0.41.3 create my-agent --agent adk --prototype --agent-guidance-filename CLAUDE.md -y
 # Templates: adk (default), adk_a2a (A2A protocol), agentic_rag (RAG)
 ```
+
+Pinned to 0.41.3, where these flags, templates and `enhance` were checked. 1.0.0 (2026-11-15) is an agents-cli wrapper with a different CLI (`scaffold enhance`, removed `data-ingestion`); move only after re-checking the templates.
 
 Generates project with Terraform, Dockerfile, CI/CD, eval harness. Use `enhance` to add deployment later.
 
@@ -70,7 +72,7 @@ uv add --dev "pytest==9.2.0" "pytest-asyncio==1.5.0" "httpx2==2.16.2" "aiosqlite
 ### Option C: Enhance existing project (add deployment to scaffolded project)
 
 ```bash
-uvx agent-starter-pack enhance .
+uvx agent-starter-pack==0.41.3 enhance .
 ```
 
 Choose deployment target when prompted: `cloud_run` or `agent_engine`.

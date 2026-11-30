@@ -33,6 +33,8 @@ Use for markdown, HTML, plain text, and simple digital PDFs where layout does no
 Install in the **product** project (`uv add liteparse`), never globally on the toolkit machine.
 
 ```python
+from importlib.metadata import version
+
 from liteparse import LiteParse
 from llama_index.core import Document
 
@@ -41,7 +43,8 @@ result = parser.parse("policy.pdf")  # path or bytes
 doc = Document(
     text=result.text,
     doc_id=stable_doc_id,
-    metadata={"parser": "liteparse", "parser_version": "liteparse", "pages": result.total_pages},
+    # installed distribution version (PyPI `liteparse`), so a parser upgrade is visible in chunk metadata
+    metadata={"parser": "liteparse", "parser_version": version("liteparse"), "pages": result.total_pages},
 )
 ```
 
@@ -59,17 +62,22 @@ Current (https://developers.llamaindex.ai/llamaparse/parse/getting_started/):
 from llama_cloud import LlamaCloud
 from llama_index.core import Document
 
+# Pin the parser version in config (never "latest"): a silent server-side upgrade changes chunks and evals.
+# Set it to a concrete version string from the LlamaParse docs; the accepted format is not verified here.
+LLAMAPARSE_VERSION = settings.llamaparse_version  # required setting, no default
+
 # BLOCK unless llamaparse_approved=true in the ADR and LLAMA_CLOUD_API_KEY is provisioned
 client = LlamaCloud()  # reads LLAMA_CLOUD_API_KEY
 uploaded = client.files.create(file="./scan.pdf", purpose="parse")
 parsed = client.parsing.parse(
     file_id=uploaded.id,
     tier="agentic",
-    version="latest",
+    version=LLAMAPARSE_VERSION,
     expand=["markdown"],
 )
 text = "\n\n".join(page.markdown for page in parsed.markdown.pages)
-doc = Document(text=text, doc_id=stable_doc_id, metadata={"parser": "llamaparse"})
+doc = Document(text=text, doc_id=stable_doc_id,
+               metadata={"parser": "llamaparse", "parser_version": LLAMAPARSE_VERSION, "tier": "agentic"})
 ```
 
 Never hard-code the API key. Never parse tenant documents in a shared cloud project without a tenancy story. Treat parse output as untrusted (prompt injection in PDFs).

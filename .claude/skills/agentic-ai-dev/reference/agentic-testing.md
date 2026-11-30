@@ -87,19 +87,25 @@ Scripted tests cannot tell you whether the model chooses the right tool or groun
 
 ## pytest configuration
 
+Tier markers are the eval-guide ones (canonical: `eval-guide/reference/pytest-harness.md`); only the loop scope differs here.
+
 ```toml
-[tool.pytest.ini_options]
+[tool.pytest]                                    # pytest 9 native table
+strict = true                                    # an unregistered tier marker fails collection instead of selecting nothing
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"   # PostgreSQL fixtures are session-scoped (python-testing-patterns/reference/postgres-integration-testing.md)
 asyncio_default_test_loop_scope = "session"      # tests must share that loop
 testpaths = ["tests"]
 markers = [
-    "integration: needs PostgreSQL",
-    "live: calls a real model provider (R2+); skipped => NOT RUN",
+  "r1: deterministic PR gate, no live model",
+  "r2: nightly live golden replay",
+  "r3: pre-release full held-out + safety set",
+  "r4: deployed canary probes",
+  "eval: calls a live model or judge",
 ]
 ```
 
-Run R1 locally and in CI: `uv run pytest -m "not live"`; live suites in their own job with credentials.
+Run R1 locally and in CI: `uv run pytest -m r1` (scripted models, real PostgreSQL); live suites (`-m r2`, `-m r3`, marked `eval`) in their own job with credentials, where a credential skip is NOT RUN.
 
 ## R1 golden cases (LangChain/LangGraph, offline)
 
@@ -111,7 +117,7 @@ Executed (langchain 1.5.2 / langgraph 1.2.24, scripted model, no live provider, 
 
 | Rule | Standard |
 |------|----------|
-| Model | `ScriptedModel` for R1; never `AsyncMock`; live only under the `live` marker |
+| Model | `ScriptedModel` for R1; never `AsyncMock`; live only under `r2`+ with the `eval` marker |
 | Checkpointer/store | Real PostgreSQL for route/HITL/memory tests; `InMemorySaver` only for pure graph-logic unit tests |
 | Entry point | Route tests through the lifespan with an overridden principal |
 | Required tests | Scope injection, recursion/timeout mapping, principal-bound threads, SSE framing, no exception text, HITL approve/reject, idempotency, contract lock |

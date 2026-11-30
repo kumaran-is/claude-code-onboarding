@@ -124,8 +124,8 @@ Model selection and routing (FAST/STANDARD/STRONG, approved-model registry, poli
 
 ```bash
 uvicorn src.main:create_app --factory --reload        # Run dev server (hot reload; app factory)
-uv run pytest -q -m "not live"                         # R1 tests (scripted models, real PostgreSQL)
-uv run pytest -q -m "not live" --cov=src --cov-report=term-missing
+uv run pytest -q -m r1                                 # R1 tests (scripted models, real PostgreSQL); tier markers: eval-guide/reference/pytest-harness.md
+uv run pytest -q -m r1 --cov=src --cov-report=term-missing
 ruff check --fix .                                     # Lint and auto-fix
 ruff format .                                          # Format code
 mypy src/                                              # Type check

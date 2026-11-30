@@ -26,4 +26,4 @@ Delegate to the `agentic-ai-dev` skill for all patterns, templates, and referenc
    - `uv sync --locked`
    - `uv run ruff check src tests`
    - `uv run mypy src`
-   - `uv run pytest -q -m "not live"` (needs the dev PostgreSQL; if it is not running, report NOT RUN, not PASS)
+   - `uv run pytest -q -m "not (r2 or r3 or r4 or eval)"` (every non-live test, unit included; tier markers per `eval-guide/reference/pytest-harness.md`; needs the dev PostgreSQL; if it is not running, report NOT RUN, not PASS)

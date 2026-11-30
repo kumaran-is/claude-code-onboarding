@@ -48,7 +48,7 @@ If the user wants a recommended starting point, this is it. Reasons and alternat
 | Framework | `framework=auto\|google-adk\|llamaindex\|langchain` — selector: `references/framework-selection.md` |
 | Parsing | Built-in readers for ordinary text; LiteParse for local PDF/Office; hosted LlamaParse only with explicit approval (`llamaindex/references/parse-choice.md`) |
 | Chunking | Document-aware (Markdown/PDF headers) + parent-child |
-| Chunk size | 500–1000 tokens, 10–15% overlap — but never above the smallest downstream window: reranker max input (often 512 tokens including the query; check your reranker) < embedding model max < LLM budget |
+| Chunk size | Set by the smallest downstream window: cap = reranker max input − longest expected query (also ≤ embedding model max). With a 512-token reranker (common; check yours) that means ~256–400 tokens; 500–1000 tokens only when the reranker and embedding model accept ≥ ~1,200 tokens. Overlap 10–15% of the chunk size (Step 2) |
 | Embeddings | Dense general-purpose (text-embedding-3-large, BGE-M3) |
 | Sparse retrieval | BM25 — include by default for text corpora |
 | Retrieval | Hybrid: dense top-50 + BM25 top-50 → RRF (k=60) |
@@ -61,13 +61,13 @@ If the user wants a recommended starting point, this is it. Reasons and alternat
 ## Step 2: Chunking decision tree
 
 ```
-Q1: Embedding model input limit ≤512 tokens?
-  YES → chunk: 256–400 tokens, overlap 40–80 → go to Q3
+Q1: Reranker input (minus longest query) or embedding model input limit ≤512 tokens?
+  YES → chunk: 256–400 tokens, overlap 10–15% (~25–60) → go to Q3
   NO  → continue Q2
 
 Q2: Documents primarily short (FAQs, support messages)?
   YES → keep natural unit, overlap 0, skip parent-child
-  NO  → chunk: 500–1000 tokens, overlap 50–150 → continue Q3
+  NO  → chunk: 500–1000 tokens (never above the cap), overlap 10–15% (50–150) → continue Q3
 
 Q3: Narrow questions need surrounding context?
   YES → PARENT-CHILD: children 200–400 tok, parents 1500–3000 tok

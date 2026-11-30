@@ -155,7 +155,7 @@ Every request must produce one log line with:
   "chunks_used": ["chunk_id_1", "chunk_id_2"],
   "retriever_scores": [0.92, 0.87],
   "reranker_scores": [0.95, 0.83],
-  "model": "gemini-1.5-pro",
+  "model": "<model-id>",
   "prompt_version": "v4",
   "latency_ms": {"retrieval": 120, "rerank": 45, "generation": 890},
   "abstained": false,

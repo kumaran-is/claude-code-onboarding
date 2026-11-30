@@ -211,6 +211,6 @@ Limit per **verified principal and org** (not IP alone), in shared storage or at
 | Metrics | `curl localhost:8000/metrics` | Prometheus format |
 | Lint | `ruff check src/` | No errors |
 | Types | `mypy src/` | No errors |
-| Tests | `uv run pytest -m "not live"` | All pass |
+| Tests | `uv run pytest -m "not (r2 or r3 or r4 or eval)"` | All pass, executed count > 0 |
 | Live gate | Live golden + failure matrix (`agentic-testing.md`) | PASS, or NOT RUN stated |
 | Security | No secrets in code or logs | Verified |

@@ -1,6 +1,6 @@
 ---
 description: Review code for quality, security, and maintainability. Dispatches all relevant reviewer agents in parallel and merges findings by severity.
-allowed-tools: Bash, Read, Glob, Grep, Task
+allowed-tools: Bash, Read, Glob, Grep, Agent
 disable-model-invocation: true
 ---
 
@@ -55,7 +55,7 @@ Scan the file list for tech signals and build a dispatch list:
 > **Dependency manifest changed** (`pyproject.toml`, `uv.lock`, `package.json`/lockfile, `pom.xml`): also run the stack's dependency audit and report PASS | FAIL | BLOCKED | NOT RUN from the tool's OWN exit code (`cmd > log 2>&1; echo "EXIT:$?"`). Python: the `/verify` pre-pr EXPORT + AUDIT lines (`pip-audit` on the exported `uv.lock`, not on the interpreter it runs in; no severity column, so never grep it for CRITICAL/HIGH; `pip audit` is not a command) — see `.claude/skills/deployment-ci-cd/reference/python-ci-supply-chain.md`. A missing tool or failed scan is BLOCKED, never a green.
 
 ### Step 3 — Dispatch in parallel
-First run `python3 .claude/scripts/check-verify-impact.py --stage iteration`, then `/verify quick` **only for the reached stacks**, and fix what it reports: reviewers spend their budget on judgement, not on compile and lint errors a tool finds in seconds. A quick-verify FAIL left unfixed is listed in the report, and the verdict cannot be APPROVE. `/verify quick` is never full/pre-pr evidence.
+First run `python3 .claude/scripts/check-verify-impact.py --stage iteration`, then `/verify quick` **only for the reached stacks**, and report each quick-verify FAIL as a finding (this review is read-only; the author fixes it): reviewers spend their budget on judgement, not on compile and lint errors a tool finds in seconds. While any quick-verify FAIL is open, the verdict cannot be APPROVE. `/verify quick` is never full/pre-pr evidence.
 
 Launch all identified agents simultaneously with the Agent tool (`run_in_background: true`).
 Give each reviewer its own slice of the file list from Step 2 (a stack reviewer gets that stack's files; `security-reviewer` gets auth, input, crypto and config files; `code-reviewer` gets the whole list) and name the files in its prompt. Paste the optional history JSON from Step 1 with the file list. A reviewer handed the whole diff spends its budget on files it cannot judge. Findings must cite `file:line` and the evidence they used (diff hunk, test output, missing AC, or a history `bug_signals` commit). Blocking findings require a fix and a re-run of this command — do not APPROVE with open CRITICAL/HIGH. History is optional context, never a substitute for those.

@@ -26,8 +26,10 @@ No `jacoco-maven-plugin` in `pom.xml` → BLOCKED (say so), never 0%.
 Detected by: `pyproject.toml` or `requirements.txt` containing `fastapi`
 
 ```bash
+# Sync from the lock first, then never let `uv run` re-sync (same as /verify)
+uv sync --locked > /tmp/sync.log 2>&1; echo "SYNC EXIT:$?"; tail -3 /tmp/sync.log
 # Capture pytest's OWN exit code: a --cov-fail-under failure is invisible behind `| grep`
-uv run pytest --cov=src --cov-report=term-missing --cov-fail-under=80 -q > /tmp/cov.log 2>&1; echo "COVERAGE EXIT:$?"
+uv run --no-sync pytest --cov=src --cov-report=term-missing --cov-fail-under=80 -q > /tmp/cov.log 2>&1; echo "COVERAGE EXIT:$?"
 tail -40 /tmp/cov.log
 # Files below threshold (reads the saved log; display only). Finds the Cover column by its % sign:
 # with `branch = true` the 4th column is BrPart, not Cover
@@ -60,7 +62,7 @@ Source: `.claude/skills/angular-spa/reference/testing-vitest.md`.
 Detected by: `package.json` containing `react` and `vitest` (no `angular.json`, no `@nestjs/core`)
 
 ```bash
-npx vitest run --coverage > /tmp/cov-react.log 2>&1; echo "COVERAGE EXIT:$?"
+npm exec --no -- vitest run --coverage > /tmp/cov-react.log 2>&1; echo "COVERAGE EXIT:$?"
 tail -40 /tmp/cov-react.log
 ```
 Missing `@vitest/coverage-v8` → BLOCKED. Coverage is unit/component only; E2E (Playwright) is not counted here — see `.claude/rules/testing-tool-selection.md`.

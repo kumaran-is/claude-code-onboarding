@@ -33,6 +33,6 @@ Generate stunning, animation-rich HTML slide presentations for investor pitches,
 
 ## Agent
 
-Uses `presentation-agent.md` with progressive disclosure — supporting references loaded only when needed.
+Uses `.claude/agents/presentation.md` with progressive disclosure — supporting references loaded only when needed.
 
 $ARGUMENTS

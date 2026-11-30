@@ -19,6 +19,8 @@ Create an A2UI renderer feature module in an existing Angular 22.x project.
 > `reference/canonical-catalog-angular.md` instead: `AngularCatalog` with the canonical IDs, ingest guard, action gateway
 > (allowlist, `Idempotency-Key` header, server-held approval) and `/genui-config.json` for `shared-backend` /
 > `standalone-backend`; optional AG-UI or CopilotKit (`reference/copilotkit-angular.md`: `@copilotkit/angular@0.6.0`, A2UI v0.9 only).
+>
+> **zod 3.25.76 audit:** it is an unresolved HIGH with no in-range fix, so `/verify pre-pr` (`npm audit --audit-level=high`) reports FAIL. Do not suppress the audit: record the accepted-risk justification in the PR (HIGH → NEEDS_REVIEW, Review Severity Policy in `.claude/rules/verification-and-reporting.md`).
 > Then gate it with `/validate-genui-feature` and `/audit-a2ui-parity`. The steps below scaffold the hand-built LEGACY v0.8 renderer — use them only when the agent
 > still emits v0.8. A custom design system does not rule out the SDK: register your own components in a v0.9 custom
 > catalog with `AngularCatalog` from `@a2ui/angular@0.16.0` (`.claude/skills/a2ui-angular/reference/canonical-catalog-angular.md`). Never mix protocol versions.

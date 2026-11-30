@@ -551,11 +551,13 @@ If overall verdict is READY, print:
   SETUP COMPLETE — What to do next
 ══════════════════════════════════════════════════════════
 
-1. COMMIT the new files to develop:
+1. COMMIT the new files on a feature branch and open a PR (never push to develop):
 
+   git switch -c feature/team-memory-setup
    git add .claude/memories/ .github/workflows/merge-memories.yml .gitignore
    git commit -m "chore: add claude-mem-sync team memory infrastructure"
-   git push origin develop
+   git push -u origin feature/team-memory-setup
+   → then run /create-pr (target: develop)
 
 2. SHARE with every teammate:
    → Each teammate runs: /setup-team-memory

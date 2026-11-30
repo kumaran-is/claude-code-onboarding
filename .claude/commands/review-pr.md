@@ -1,6 +1,6 @@
 ---
 description: "Run a 6-role PR review covering comment accuracy, test coverage, error handling, type design, code quality, and simplification. Dispatches specialized agents by concern — not by tech stack. Use before creating a PR or reviewing someone else's changes. Optional topic filter: comments, tests, errors, types, code, simplify (default: all 6 roles)."
-allowed-tools: Bash, Read, Glob, Grep, Task
+allowed-tools: Bash, Read, Glob, Grep, Agent
 disable-model-invocation: true
 ---
 
@@ -25,9 +25,13 @@ Run a concern-specific review of code changes. Each role examines a different di
 
 Before dispatching reviewers, calculate the PR risk score to calibrate review depth.
 
+Score the whole branch, not its last commit: diff against the merge-base with the PR's base branch (default `develop`; for an open PR, `gh pr view --json baseRefName -q .baseRefName`).
+
 ```bash
-git diff --shortstat HEAD~1
-git diff --name-status HEAD~1
+BASE_REF=${BASE_REF:-develop}
+MERGE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
+git diff --shortstat "$MERGE_BASE"
+git diff --name-status "$MERGE_BASE"
 ```
 
 Apply the Size Risk factor from `/pr-risk`:
@@ -41,7 +45,7 @@ Apply the Size Risk factor from `/pr-risk`:
 Check for security-sensitive patterns:
 
 ```bash
-git diff --name-only HEAD~1 | grep -iE "auth|login|token|jwt|crypto|secret|password|permission|role|guard"
+git diff --name-only "$MERGE_BASE" | grep -iE "auth|login|token|jwt|crypto|secret|password|permission|role|guard"
 ```
 
 If security-sensitive files changed: also dispatch the `security-reviewer` agent (flag it explicitly).

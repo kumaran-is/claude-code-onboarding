@@ -28,7 +28,7 @@ Run `/verify pre-pr` for stacks the impact JSON lists (FULL / unknown → every 
 
 ## Step 1b — Security Lock Document Check
 
-Before running any stack checks, verify a security approval exists for the current commit:
+Before running any stack checks, verify a security approval exists for the current commit. Order matters: make every commit first (including the version-bump and changelog commit), then run `/audit-security`, then `/ship`. The Lock Document is keyed on the short HEAD and is never committed: committing it, or any later commit, moves HEAD and this check reports `LOCK: missing`.
 
 ```bash
 COMMIT=$(git rev-parse --short HEAD)
@@ -57,7 +57,7 @@ pass --skip-security-lock with explicit justification.
 Every command below records its OWN exit code (`cmd > log 2>&1; echo "EXIT:$?"`, then `tail` the log); `cmd | tail; echo $?` reports `tail`'s status and turns a failure into a pass.
 
 ### All stacks — the `/verify pre-pr` gate
-Run every block of [`/verify`](verify.md) for the detected stacks with `MODE=pre-pr` (Spring, Python, Node — NestJS / TypeScript Node / MCP servers, Web — Angular and React, Flutter). `verify.md` is the single source of the gate commands; copy its per-check lines into the report rather than re-running different commands here. Any `FAIL` or `BLOCKED` makes the verdict **NOT READY**; `NOT RUN` is listed with its reason and never counted as passed; a detected stack or app the gate did not run is a blocker.
+Run every block of [`/verify`](verify.md) for the detected stacks with `MODE=pre-pr` (Spring, Python, Node — NestJS / TypeScript Node / MCP servers, Web — Angular and React, Flutter). `verify.md` is the single source of the gate commands; copy its per-check lines into the report rather than re-running different commands here. Any `FAIL` or `BLOCKED` makes the verdict **NOT READY**; `NOT RUN` is listed with its reason and never counted as passed; a stack or app the impact JSON lists (every present stack when the selection is FULL or unknown) that the gate did not run is a blocker.
 
 ### Ship-only additions (release artefacts and stricter checks `/verify` does not run)
 ```bash
@@ -79,7 +79,7 @@ Release gating for AI follows the eval strategy (§5.2 hard blockers, §7.12, §
 
 | Row | Check | Status rule |
 |---|---|---|
-| AI assets | `python3 .claude/scripts/check-ai-assets.py --root . --json ai-assets.json > ai-assets.log 2>&1; echo "EXIT:$?"` | 1 → NOT READY; 3 → BLOCKED (NOT READY); each REVIEW line listed with a decision |
+| AI assets | `AI_OUT=$(mktemp -d); python3 .claude/scripts/check-ai-assets.py --root . --json "$AI_OUT/ai-assets.json" > "$AI_OUT/ai-assets.log" 2>&1; echo "EXIT:$?"` (output outside the repo so the frozen tree stays clean) | 1 → NOT READY; 3 → BLOCKED (NOT READY); each REVIEW line listed with a decision |
 | R1 deterministic evals | the `/verify` AI block (`pytest -m r1`) | FAIL or executed 0 → NOT READY |
 | Release-candidate eval (R3) | the eval report for THIS commit names `dataset_name`, `dataset_version`, `prompt_version`, `model_name`, `tool_surface_hash` and passes the ratified thresholds: `uv run --script .claude/skills/eval-guide/scripts/eval_gate.py check --thresholds tests/eval/thresholds.yaml --results <report>` (exit 0 = pass, 1 = gate failed, 2 = invalid input) | no report, a report for another commit, or any hard blocker (isolation, injection success, unauthorized tool call, schema break, write tool without audit log, P95 latency or cost > 1.2× baseline) → NOT READY |
 | Prompt drift (prompt standard §17) | when `prompts/` exists and the release has a registry snapshot: `uv run --script .claude/skills/prompt-engineering-patterns/scripts/prompt_drift.py --prompts-root prompts --registry <snapshot.json> --mode prerelease > drift.log 2>&1; echo "EXIT:$?"` (0 = staging serves the Git release content, 1 = DRIFT_STAGING_MISMATCH, 2 = unreadable input or no prompt files) | no snapshot → NOT RUN (caps the verdict at NOT READY until supplied); 1 or 2 → NOT READY |

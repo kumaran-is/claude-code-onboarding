@@ -96,6 +96,8 @@ Run a comprehensive security audit on the codebase.
    - 50–69 → 🔶 **Partially Blocked** — fix HIGH/CRITICAL findings before deploy
    - 0–49 → ❌ **Blocked** — insecure, do not deploy
 
+   **Severity caps (override the score):** any unresolved CRITICAL → ❌ **Blocked**, whatever the score; any unresolved HIGH → at best 🔶 **Partially Blocked** (the NEEDS_REVIEW band). A CRITICAL in a low-weight domain never prints Approved.
+
 7. **Report findings**:
 
 ```
@@ -139,7 +141,7 @@ Run a comprehensive security audit on the codebase.
 - Score: N/100 | Verdict: [Approved / Approved with Caveats / Partially Blocked / Blocked]
 ```
 
-8. **Write Lock Document** (only when verdict is Approved or Approved with Caveats — 0 CRITICAL, 0 HIGH findings, and no step reported BLOCKED: an approval cannot cover a scan that did not run):
+8. **Write Lock Document** (only when the capped verdict is Approved or Approved with Caveats — 0 CRITICAL, 0 HIGH findings, and no step reported BLOCKED: an approval cannot cover a scan that did not run). Run this audit after the branch's last commit and do not commit the Lock Document: `/ship` looks it up by the short HEAD, so any later commit makes it report `LOCK: missing`:
 
    Write the file `docs/approvals/security-YYYY-MM-DD-<short-commit>.md` where:
    - `YYYY-MM-DD` is today's date

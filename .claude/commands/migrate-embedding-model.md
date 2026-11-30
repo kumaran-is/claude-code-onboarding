@@ -73,10 +73,7 @@ Plan and generate a safe embedding model migration using expand-deploy-contract.
    - Renames index
    - Down section with data-loss warning
 
-6. **Update application code references** — List every file that hardcodes the old model name. Provide sed command:
-   ```bash
-   sed -i 's/{from_model}/{to_model}/g' {file_list}
-   ```
+6. **Update application code references** — List every file that hardcodes the old model name (`grep -rn '{from_model}' {paths}`), then replace `{from_model}` with `{to_model}` in each with the Edit tool (`replace_all: true`). Never `sed -i`: its flag differs between GNU and BSD/macOS.
 
 7. **Run `pgvector-schema-reviewer` agent** on Phase 1 and Phase 3 migrations.
 

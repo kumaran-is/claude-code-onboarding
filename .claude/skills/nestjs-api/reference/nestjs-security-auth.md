@@ -286,9 +286,10 @@ and `nestjs-rate-limiting.md`. Corrections to older guidance:
 - Customise the tracker with the `getTracker` option and the 429 text with `errorMessage`. Overriding
   `throwThrottlingException(context): void` no longer compiles on v6 (`TS2416`; the base signature is
   `(context, throttlerLimitDetail) => Promise<void>`).
-- A tracker that reads `req.user` only works if the auth guard ran first. With the throttler registered before
-  authentication (recommended: rejects floods before signature verification), key on a hash of the bearer token
-  and fall back to the IP (`throttleTracker` in the baseline).
+- A tracker that reads the principal only works if the auth guard ran first. Register the IP-keyed `ThrottlerGuard`
+  before authentication (rejects floods before signature verification) and a per-principal guard keyed on the
+  verified `sub` after it (`PrincipalThrottlerGuard` in `nestjs-rate-limiting.md`). Never key a pre-auth bucket on
+  the bearer token or its hash: the token is unverified there, so random tokens get fresh buckets.
 
 ### Per-Endpoint Configuration
 

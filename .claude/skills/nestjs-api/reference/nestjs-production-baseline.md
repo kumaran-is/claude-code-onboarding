@@ -22,7 +22,7 @@ Full pins: `nestjs-config-npm-ts.md`.
 | Request validation | Global `StandardSchemaValidationPipe`; `@Body({ schema })` with `z.strictObject` | invalid body → 400 with field paths, no input echo, no stack; smuggled `tenantId` → 400; `strictObject` → `object` failed 2 tests |
 | Body size | Fastify `bodyLimit` | 4 KB body over a 2 KB limit → 413 |
 | Response serialization | Global `StandardSchemaSerializerInterceptor` + `@SerializeOptions({ schema })`; `z.object` strips undeclared fields | `passwordHash` never in `/users/me` although the handler returns the DB row; dropping the serializer failed e2e; a response that breaks the schema → opaque 500 |
-| Rate limiting (Fastify) | `ThrottlerGuard` registered before the auth guard; key = hashed bearer token, else IP | 21st request → 429; another credential has its own bucket |
+| Rate limiting (Fastify) | `ThrottlerGuard` (`ip` throttler, key = client IP) before the auth guard; `PrincipalThrottlerGuard` (`principal` throttler, key = verified `sub`) after it | **NOT RE-RUN** for this split; the earlier run proved a hashed-bearer-token key, withdrawn because a random token got a fresh bucket |
 | WebSocket auth | socket.io middleware (`afterInit` → `server.use`), not `handleConnection` | bad token → `connect_error: unauthorized`; valid token → tenant room |
 | OpenAPI from Zod | `@nestjs/swagger` 12 reads `{ schema }` and `@ApiOkResponse({ standardSchema })` | `/docs-json` has `CreateOrder` with exactly `sku`, `quantity` and `additionalProperties: false`; `UserResponse` has no `passwordHash` |
 | Health | Terminus 12 `HealthIndicatorService` + `PrismaHealthIndicator`, with timeouts | `/health` → `database` and `redis` up |
@@ -51,7 +51,8 @@ export const envSchema = z.object({
   JWT_ISSUER: z.url(),
   JWT_AUDIENCE: z.string().min(1),
   JWT_JWKS_URL: z.url(),
-  THROTTLE_LIMIT: z.coerce.number().int().positive().default(100),
+  THROTTLE_LIMIT: z.coerce.number().int().positive().default(100), // per verified principal
+  THROTTLE_IP_LIMIT: z.coerce.number().int().positive().default(1_000), // pre-auth, per client IP (NAT-shared)
   THROTTLE_TTL_MS: z.coerce.number().int().positive().default(60_000),
   BODY_LIMIT_BYTES: z.coerce.number().int().positive().default(65_536),
 });
@@ -504,7 +505,7 @@ import { Redis } from 'ioredis';
 import { createRemoteJWKSet } from 'jose';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { JWT_KEY_RESOLVER, JWT_VERIFY_OPTIONS, TokenVerifier } from './auth/token-verifier.js';
-import { throttleTracker } from './common/throttler-tracker.js';
+import { PrincipalThrottlerGuard, principalThrottler } from './common/principal-throttler.guard.js';
 import { type Env, envSchema } from './config/env.js';
 import { PrismaService } from './database/prisma.service.js';
 import { HEALTH_REDIS, HealthController } from './health/health.controller.js';
@@ -523,13 +524,16 @@ type Config = ConfigService<Env, true>;
     ConfigModule.forRoot({ isGlobal: true, cache: true, validationSchema: envSchema }),
     ThrottlerModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: Config) => ({
-        throttlers: [
-          { name: 'default', ttl: config.get('THROTTLE_TTL_MS', { infer: true }), limit: config.get('THROTTLE_LIMIT', { infer: true }) },
-        ],
-        getTracker: throttleTracker,
-        skipIf: (context) => context.getType() !== 'http',
-      }),
+      useFactory: (config: Config) => {
+        const ttl = config.get('THROTTLE_TTL_MS', { infer: true });
+        return {
+          throttlers: [
+            { name: 'ip', ttl, limit: config.get('THROTTLE_IP_LIMIT', { infer: true }) },
+            principalThrottler(ttl, config.get('THROTTLE_LIMIT', { infer: true })),
+          ],
+          skipIf: (context) => context.getType() !== 'http',
+        };
+      },
     }),
     TerminusModule.forRoot({ errorLogStyle: 'json' }),
     BullModule.forRootAsync({
@@ -585,9 +589,10 @@ type Config = ConfigService<Env, true>;
       inject: [Reflector],
       useFactory: (reflector: Reflector) => new StandardSchemaSerializerInterceptor(reflector),
     },
-    // Guard order = registration order: throttle first (cheap), then auth.
+    // Guard order = registration order: IP throttle (cheap), auth, then per-principal throttle.
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PrincipalThrottlerGuard },
   ],
 })
 export class AppModule implements OnApplicationShutdown {
@@ -599,25 +604,12 @@ export class AppModule implements OnApplicationShutdown {
 }
 ```
 
-```typescript
-// src/common/throttler-tracker.ts
-import { createHash } from 'node:crypto';
+`src/common/principal-throttler.guard.ts` (`principalThrottler`, `PrincipalThrottlerGuard`) is in
+`nestjs-rate-limiting.md`. The pre-auth `ThrottlerGuard` keys on the client IP only; never on the bearer token or its
+hash, which is unverified there (a random token would get a fresh bucket).
 
-/**
- * Throttle key: a fingerprint of the bearer credential when present, else the client IP.
- * The throttler runs BEFORE auth, so the raw token is hashed, never stored as the key.
- */
-export function throttleTracker(req: Record<string, unknown>): Promise<string> {
-  const headers = req['headers'] as Record<string, string | string[] | undefined>;
-  const auth = headers['authorization'];
-  if (typeof auth === 'string' && auth.startsWith('Bearer ') && auth.length > 7) {
-    return Promise.resolve('tok:' + createHash('sha256').update(auth.slice(7)).digest('hex').slice(0, 32));
-  }
-  return Promise.resolve('ip:' + String(req['ip']));
-}
-```
-
-Guard order is registration order: `ThrottlerGuard` first (cheap, rejects floods before any JWKS work), then `JwtAuthGuard`.
+Guard order is registration order: `ThrottlerGuard` first (cheap, rejects floods before any JWKS work), then
+`JwtAuthGuard`, then `PrincipalThrottlerGuard` (keyed on the verified `sub`).
 
 ## 6. WebSocket gateway authentication
 
@@ -1023,7 +1015,7 @@ async function newKeys(kid: string): Promise<Keys> {
 let trusted: Keys;
 let untrusted: Keys;
 
-/** Every token gets a fresh jti, so each one has its own throttle bucket. */
+/** Every token gets a fresh jti; the throttle bucket follows `sub`, so tokens for one subject share it. */
 function token(opts: { tenantId?: string; sub?: string; roles?: string[]; aud?: string; exp?: string | number; keys?: Keys } = {}) {
   const keys = opts.keys ?? trusted;
   return new SignJWT({ tenant_id: opts.tenantId ?? TENANT_A, roles: opts.roles ?? ['orders:write'] })
@@ -1201,15 +1193,16 @@ describe('Orders API (e2e, Fastify inject, real PostgreSQL + Redis)', () => {
   });
 
   describe('rate limiting', () => {
-    it('the 21st request with the same credential -> 429; another credential is unaffected', async () => {
-      const t = await token();
+    it('the 21st request for one subject -> 429 even with fresh tokens; another subject is unaffected', async () => {
+      const subject = randomUUID();
       const codes: number[] = [];
       for (let i = 0; i < 21; i++) {
+        const t = await token({ sub: subject }); // a new token per request must not reset the bucket
         codes.push((await app.inject({ method: 'GET', url: '/api/v1/orders', headers: { authorization: `Bearer ${t}` } })).statusCode);
       }
       expect(codes.slice(0, 20).every((c) => c === 200)).toBe(true);
       expect(codes[20]).toBe(429);
-      const other = await app.inject({ method: 'GET', url: '/api/v1/orders', headers: { authorization: `Bearer ${await token()}` } });
+      const other = await app.inject({ method: 'GET', url: '/api/v1/orders', headers: { authorization: `Bearer ${await token({ sub: randomUUID() })}` } });
       expect(other.statusCode).toBe(200);
     });
   });
@@ -1324,7 +1317,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: orders

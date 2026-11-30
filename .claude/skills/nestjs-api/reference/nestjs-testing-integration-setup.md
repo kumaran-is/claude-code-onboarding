@@ -99,7 +99,7 @@ async function newKeys(kid: string): Promise<Keys> {
 let trusted: Keys;
 let untrusted: Keys;
 
-/** Every token gets a fresh jti, so each one has its own throttle bucket. */
+/** Every token gets a fresh jti; throttle buckets key on the verified `sub`, never on the token. */
 function token(opts: { tenantId?: string; sub?: string; roles?: string[]; aud?: string; exp?: string | number; keys?: Keys } = {}) {
   const keys = opts.keys ?? trusted;
   return new SignJWT({ tenant_id: opts.tenantId ?? TENANT_A, roles: opts.roles ?? ['orders:write'] })
@@ -277,15 +277,17 @@ describe('Orders API (e2e, Fastify inject, real PostgreSQL + Redis)', () => {
   });
 
   describe('rate limiting', () => {
-    it('the 21st request with the same credential -> 429; another credential is unaffected', async () => {
-      const t = await token();
+    it('the 21st request for one verified subject -> 429 even with a fresh token each time; another subject is unaffected', async () => {
+      // A dedicated subject: the bucket is keyed on the verified `sub`, so other tests' USER_A calls do not count here.
+      const sub = randomUUID();
       const codes: number[] = [];
       for (let i = 0; i < 21; i++) {
+        const t = await token({ sub }); // new jti per request: rotating tokens must not reset the bucket
         codes.push((await app.inject({ method: 'GET', url: '/api/v1/orders', headers: { authorization: `Bearer ${t}` } })).statusCode);
       }
       expect(codes.slice(0, 20).every((c) => c === 200)).toBe(true);
       expect(codes[20]).toBe(429);
-      const other = await app.inject({ method: 'GET', url: '/api/v1/orders', headers: { authorization: `Bearer ${await token()}` } });
+      const other = await app.inject({ method: 'GET', url: '/api/v1/orders', headers: { authorization: `Bearer ${await token({ sub: randomUUID() })}` } });
       expect(other.statusCode).toBe(200);
     });
   });

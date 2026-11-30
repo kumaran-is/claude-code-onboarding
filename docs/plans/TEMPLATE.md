@@ -107,7 +107,7 @@ Record every change to this plan after it is APPROVED. Do NOT edit tasks silentl
 
 ## Implementation notes
 
-[Append-only, one dated line per decision too small for an ADR: `- YYYY-MM-DD: chose X over Y because Z (file:line)`. Add ` [needs human review]` to a line when the choice changes behaviour the plan did not specify, weakens a check, or was a guess; the PR body lists every flagged line and the human clears it there. `/promote-lessons` routes project facts here. Once this plan is committed, `git diff --numstat -- <this file>` must show `N	0` before each commit; before its first commit there is nothing to check.]
+[Do not log decisions in this plan. Decisions too small for an ADR go in `docs/plans/<issue-N>-implementation-notes.md` (or `<branch-slug>-implementation-notes.md` when there is no issue), append-only, using the entry schema in `.claude/skills/next-issue/references/implementation-notes.md` (Category, Files, Reversibility, Needs human review); validate with `python3 .claude/skills/next-issue/scripts/check-next-issue.py --check-notes <file>`. The PR body lists every entry flagged `needs human review: yes`. Link the notes file here: ]
 
 ---
 

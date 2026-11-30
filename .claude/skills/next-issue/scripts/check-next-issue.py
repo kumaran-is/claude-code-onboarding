@@ -40,6 +40,8 @@ SKILL_DIR = Path(__file__).resolve().parent.parent
 STATUSES_TODO = {"todo"}
 STATUSES_RESUME = {"in_progress"}
 STATUSES_DROP = {"done", "in_review"}
+# Adapter 0 sources found in the invoker's own checkout/session (discovery.md): no assignee needed.
+LOCAL_SOURCES = {"git-branch", "session-task", "local-plan"}
 LAYER_ORDER = ("foundation", "api", "agent", "frontend", "other")
 
 FOUNDATION_LABELS = {
@@ -213,6 +215,14 @@ def assigned_to_other(item: dict[str, Any], invoker: str) -> bool:
     return invoker.lower() not in assignees
 
 
+def owned_by_invoker(item: dict[str, Any], invoker: str) -> bool:
+    """Resumable as the invoker's own: assigned to them, or a local Adapter 0 source."""
+    assignees = [str(a).lower() for a in item.get("assignees") or [] if a]
+    if assignees:
+        return invoker.lower() in assignees
+    return str(item.get("source") or "") in LOCAL_SOURCES
+
+
 def is_epic(item: dict[str, Any]) -> bool:
     if item.get("is_epic") is True:
         return True
@@ -265,7 +275,9 @@ def pick_next(
     mine_in_progress = [
         i
         for i in normalized
-        if i["status"] in STATUSES_RESUME and not assigned_to_other(i, invoker)
+        if i["status"] in STATUSES_RESUME
+        and owned_by_invoker(i, invoker)
+        and (wave is None or i["wave"] == wave)
     ]
     failed = [i for i in mine_in_progress if i["verification"] == "fail"]
     if failed:
@@ -289,6 +301,9 @@ def pick_next(
         if not include_assigned_to_others and assigned_to_other(i, invoker):
             continue
         if resolved_wave is not None and i["wave"] is not None and i["wave"] != resolved_wave:
+            continue
+        if wave is not None and i["wave"] is None:
+            # Explicit --wave N restricts to wave N (SKILL.md); wave-less items are out.
             continue
         pool.append(i)
 
@@ -732,6 +747,38 @@ def selftest() -> int:
     ]
     pick = pick_next(items, invoker)
     check("positive-lowest-wave", pick["id"] if pick else None, "1")
+
+    # Negative: unassigned GitHub In Progress is not the invoker's to resume
+    items = [
+        {"id": "3", "number": 3, "title": "nobody's wip", "status": "in_progress", "source": "github-project", "assignees": []},
+        {"id": "7", "number": 7, "title": "free", "status": "todo"},
+    ]
+    pick = pick_next(items, invoker)
+    check("negative-unassigned-in-progress-not-resumed", pick["id"] if pick else None, "7")
+
+    # Positive: local Adapter 0 in-flight branch resumes without an assignee
+    items = [
+        {"id": "b", "number": 4, "title": "branch", "status": "in_progress", "source": "git-branch"},
+        {"id": "7", "number": 7, "title": "free", "status": "todo"},
+    ]
+    pick = pick_next(items, invoker)
+    check("positive-local-branch-resumes", pick["id"] if pick else None, "b")
+
+    # Negative: --wave N ignores in-progress work from another wave
+    items = [
+        {"id": "4", "number": 4, "title": "w1 wip", "status": "in_progress", "wave": 1, "assignees": [invoker]},
+        {"id": "6", "number": 6, "title": "w2 todo", "status": "todo", "wave": 2},
+    ]
+    pick = pick_next(items, invoker, wave=2)
+    check("negative-resume-honours-wave", pick["id"] if pick else None, "6")
+
+    # Negative: --wave N drops items with no wave
+    items = [
+        {"id": "1", "number": 1, "title": "no wave", "status": "todo"},
+        {"id": "5", "number": 5, "title": "w3", "status": "todo", "wave": 3},
+    ]
+    pick = pick_next(items, invoker, wave=3)
+    check("negative-explicit-wave-drops-waveless", pick["id"] if pick else None, "5")
 
     # Negative: open blocker skipped
     items = [

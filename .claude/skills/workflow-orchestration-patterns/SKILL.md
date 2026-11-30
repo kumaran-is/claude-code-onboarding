@@ -69,12 +69,12 @@ Multi-step AND touches external systems?
 | Pattern | When to Use | Reference |
 |---------|-------------|-----------|
 | Saga + Compensation | Distributed transactions needing rollback | `reference/implementation-playbook.md#saga` |
-| Entity Workflow (Actor) | One workflow per entity lifecycle (cart, account, order) | `reference/implementation-playbook.md#entity` |
-| Fan-Out / Fan-In | Parallel execution of N tasks with result aggregation | `reference/implementation-playbook.md#fanout` |
-| Async Callback / Signal | Waiting for external event or human approval | `reference/implementation-playbook.md#signals` |
+| Entity Workflow (Actor) | One workflow per entity lifecycle (cart, account, order) | `reference/implementation-playbook-patterns.md#entity` |
+| Fan-Out / Fan-In | Parallel execution of N tasks with result aggregation | `reference/implementation-playbook-patterns.md#fanout` |
+| Async Callback / Signal | Waiting for external event or human approval | `reference/implementation-playbook-patterns.md#signals` |
 | Activity Heartbeat | Long-running activities (>30s) with progress tracking | `reference/implementation-playbook-operations.md#heartbeat` |
 | Workflow Versioning | Safe code changes while old executions still running | `reference/implementation-playbook-operations.md#versioning` |
-| Child Workflows | Decompose large workflows for scalability (1M tasks = 1K x 1K) | `reference/implementation-playbook-operations.md#child` |
+| Child Workflows | Decompose large workflows for scalability (1M tasks = 1K x 1K) | `reference/implementation-playbook-patterns.md#child` |
 
 ## Workflow vs Activity Decision Rule
 
@@ -104,7 +104,7 @@ Agent-side patterns: `agentic-ai-dev/reference/tool-execution-safety.md` (§2 au
 
 ## Conventions & Rules
 
-> For per-SDK implementation templates (Java, Python, NestJS), read `reference/implementation-playbook.md` and `reference/implementation-playbook-operations.md`
+> For per-SDK implementation templates (Java, Python, NestJS), read `reference/implementation-playbook.md`, `reference/implementation-playbook-patterns.md` and `reference/implementation-playbook-operations.md`
 
 ## Documentation Sources
 
@@ -122,8 +122,9 @@ Before generating code, consult these sources for current SDK APIs:
 
 | File | Content | When to Use |
 |------|---------|-------------|
-| `reference/implementation-playbook-operations.md` | Heartbeat, Versioning, Child Workflow, retry policies, client code, common pitfalls (Java, Python, NestJS) | Long-running activities, deploys, retries, starting workflows |
-| `reference/implementation-playbook.md` | SDK setup + Saga, Entity, Fan-out, Signal patterns for Java, Python, NestJS | Any Temporal implementation |
+| `reference/implementation-playbook-operations.md` | Heartbeat, Versioning, retry policies, client code, common pitfalls (Java, Python, NestJS) | Long-running activities, deploys, retries, starting workflows |
+| `reference/implementation-playbook.md` | SDK setup + Saga pattern for Java, Python, NestJS | Any Temporal implementation |
+| `reference/implementation-playbook-patterns.md` | Entity, Fan-out, Signal and Child Workflow patterns (Python, Java) | Entity lifecycles, parallel work, human approval, decomposing large workflows |
 
 ## Common Commands
 

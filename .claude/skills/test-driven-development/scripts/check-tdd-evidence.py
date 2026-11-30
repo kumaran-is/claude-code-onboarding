@@ -36,6 +36,11 @@ COMPILE = (
     "undeclared identifier",
     "not a statement",
     "javac:",
+    # The test module never loaded (pytest collection / Node resolution): not a behavioral RED.
+    "modulenotfounderror",
+    "importerror",
+    "error collecting",
+    "cannot find module",
 )
 CONFIG = (
     "no tests found",
@@ -160,6 +165,22 @@ def selftest() -> int:
     check(
         "javac is compile",
         classify("Compilation failure\n[ERROR] cannot find symbol\n  symbol:   method foo()"),
+        "compile",
+    )
+    check(
+        "pytest collection ImportError is compile, not behavioral",
+        classify(
+            "============================= test session starts ==============================\n"
+            "_______________ ERROR collecting tests/test_foo.py _______________\n"
+            "ImportError while importing test module 'tests/test_foo.py'.\n"
+            "E   ModuleNotFoundError: No module named 'app.foo'\n"
+            "FAILED tests/test_foo.py"
+        ),
+        "compile",
+    )
+    check(
+        "vitest Cannot find module is compile",
+        classify("vitest run\nError: Cannot find module '../src/foo' imported from test/foo.test.ts\nTest Files  1 failed"),
         "compile",
     )
     check(

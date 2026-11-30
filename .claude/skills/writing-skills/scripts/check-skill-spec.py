@@ -27,6 +27,13 @@ NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 NAME_MAX = 64
 DESC_MAX = 1024
 LIFECYCLE = frozenset({"ACTIVE", "REVIEW_REQUIRED", "DEPRECATED", "ARCHIVED"})
+# Indented keys that may follow a multi-line description (metadata.* in this library).
+META_KEYS = frozenset(
+    """
+    triggers lifecycle related-skills scope role domain output-format source version
+    risk date_added author upstream-version-label last-reviewed
+    """.split()
+)
 MIN_ACTIVATE_HITS = 2
 STOP = frozenset(
     """
@@ -250,7 +257,9 @@ def parse_frontmatter(text: str) -> dict[str, str]:
                 flush()
                 data["related-skills"] = rel_indented.group(1).strip().strip("\"'")
                 continue
-            if re.match(r"^\s+[A-Za-z0-9_-]+:", raw):
+            # Only a known metadata key ends the block; "  Note: ..." is prose.
+            meta_key = re.match(r"^\s+([A-Za-z0-9_-]+):", raw)
+            if meta_key and meta_key.group(1) in META_KEYS:
                 flush()
                 continue
             acc.append(raw.strip().strip("\"'"))
@@ -607,6 +616,15 @@ def selftest() -> int:
         "negative: plain multiline description keeps continuation lines",
         "TypeScript" in plain.get("description", "") and "Fastify" in plain.get("description", ""),
     )
+    colon = parse_frontmatter(
+        "---\nname: mcp-builder\ndescription: Use when building MCP servers.\n"
+        "  Note: covers Fastify transports too.\nmetadata:\n  triggers: MCP server\n---\n# B\n"
+    )
+    check(
+        "negative: indented 'Word:' prose line stays in the description",
+        "Fastify transports" in colon.get("description", "") and colon.get("triggers") == "MCP server",
+        str(colon),
+    )
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -813,6 +831,17 @@ def selftest() -> int:
             skills,
         )
         check("negative: ad-hoc Flutter prompt activates flutter-mobile only", adhoc["status"] == "PASS", str(adhoc))
+        rc_unknown, unknown_lines = run_scan(
+            root,
+            activation=True,
+            machine=True,
+            extra_case={"id": "adhoc", "prompt": "Add a Flutter screen", "must": ("no-such-skill",), "must_not": ()},
+        )
+        check(
+            "positive: ad-hoc --expect of a skill not in --dir exits 2 (SKIP is not a pass)",
+            rc_unknown == 2,
+            f"rc={rc_unknown} " + " | ".join(x for x in unknown_lines if "adhoc" in x),
+        )
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -872,7 +901,7 @@ def selftest() -> int:
         )
 
     print("selftest PASS" if fail == 0 else "selftest FAIL")
-    return 1 if fail else 0
+    return 2 if fail else 0
 
 
 def run_scan(
@@ -902,6 +931,7 @@ def run_scan(
     act_fail = 0
     act_pass = 0
     act_skip = 0
+    adhoc_skipped = False
     if activation:
         by_name = {s["name"]: s for s in skills if s.get("name")}
         cases = list(CASES)
@@ -916,6 +946,8 @@ def run_scan(
                 act_pass += 1
             else:
                 act_skip += 1
+                if case is extra_case:
+                    adhoc_skipped = True
             if machine:
                 lines.append(f"ACTIVATION\t{status}\t{result['id']}\t{result['detail']}")
             else:
@@ -961,6 +993,9 @@ def run_scan(
     rc = 1 if spec_fail or act_fail or coll_fail else 0
     if activation and extra_case is None and act_skip > 0 and (act_pass + act_fail) > 0:
         rc = 1
+    if adhoc_skipped:
+        # An ad-hoc --expect/--forbid naming a skill not in --dir evaluated nothing: usage error.
+        rc = 2
     if not machine:
         lines.append(
             f"RESULT: spec_fail={spec_fail} activation_pass={act_pass} "

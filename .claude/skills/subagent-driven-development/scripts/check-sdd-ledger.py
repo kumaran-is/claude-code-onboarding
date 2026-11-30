@@ -457,7 +457,16 @@ def review_round(
     round_name: str,
     verdict: str,
     signature: str | None,
+    lpath: Path | None = None,
 ) -> dict[str, Any]:
+    def halt(msg: str) -> None:
+        # Persist the blocked status and attempt count before exiting, so a
+        # later invocation cannot record a 4th round on a fresh-looking ledger.
+        data["updated_at"] = utc_now()
+        if lpath is not None:
+            dump_json(lpath, data)
+        die(msg, 1)
+
     if round_name not in {"spec", "quality"}:
         die("--review-round must be spec or quality", 2)
     found = next((t for t in data["tasks"] if t["id"] == task_id), None)
@@ -470,14 +479,18 @@ def review_round(
     sig = (signature or "").strip()
     if norm != "pass" and not sig:
         die("--review-round FAIL/BLOCK requires --signature so stagnation is detectable", 2)
+    if found.get("status") == "blocked":
+        die(
+            f"refusing {round_name} review round on blocked task {task_id}; escalate to the human",
+            1,
+        )
     attempts = int(rev.get(attempts_key) or 0) + 1
     prev_sig = rev.get(sig_key) or ""
 
     if attempts > MAX_REVIEW_ATTEMPTS:
         found["status"] = "blocked"
-        die(
-            f"refusing {round_name} review round {attempts}: cap is {MAX_REVIEW_ATTEMPTS} (3-attempt hard stop); escalate",
-            1,
+        halt(
+            f"refusing {round_name} review round {attempts}: cap is {MAX_REVIEW_ATTEMPTS} (3-attempt hard stop); escalate"
         )
 
     stagnated = bool(sig and prev_sig and sig == prev_sig and norm != "pass" and attempts >= 2)
@@ -487,20 +500,14 @@ def review_round(
     if stagnated:
         rev[round_name] = "fail"
         found["status"] = "blocked"
-        die(
-            f"{round_name} review stagnated (same signature {sig!r} on attempt {attempts}); escalate",
-            1,
-        )
+        halt(f"{round_name} review stagnated (same signature {sig!r} on attempt {attempts}); escalate")
     if norm == "pass":
         rev[round_name] = "pass"
     else:
         rev[round_name] = "fail"
         if attempts >= MAX_REVIEW_ATTEMPTS:
             found["status"] = "blocked"
-            die(
-                f"{round_name} review failed {attempts} times without PASS; escalate (3-attempt hard stop)",
-                1,
-            )
+            halt(f"{round_name} review failed {attempts} times without PASS; escalate (3-attempt hard stop)")
     data["updated_at"] = utc_now()
     return data
 
@@ -799,6 +806,27 @@ Do stuff.
         again = load_json(ledger_path(tmp, plan))
         check("re-init preserves task 1 complete", again["tasks"][0]["status"] == "complete")
 
+        # CLI path: the 3rd FAIL must persist blocked + attempts, and a 4th round is refused.
+        cli = ["--root", str(tmp), "--plan", str(plan), "--mark", "2", "--review-round", "spec"]
+        cli_rcs = []
+        for n in (1, 2, 3):
+            try:
+                cli_rcs.append(main([*cli, "--verdict", "FAIL", "--signature", f"cli-sig-{n}"]))
+            except SystemExit as e:
+                cli_rcs.append(int(e.code))
+        t2 = load_json(ledger_path(tmp, plan))["tasks"][1]
+        check(
+            "CLI 3rd FAIL persists blocked status and attempts",
+            cli_rcs == [0, 0, 1] and t2["status"] == "blocked" and t2["review"].get("spec_attempts") == 3,
+            f"rcs={cli_rcs} status={t2['status']} attempts={t2['review'].get('spec_attempts')}",
+        )
+        rc = 0
+        try:
+            main([*cli, "--verdict", "PASS", "--signature", "spec-ok"])
+        except SystemExit as e:
+            rc = int(e.code)
+        check("CLI 4th review round on blocked task refused", rc == 1, f"rc={rc}")
+
     skill_findings = scan_skill()
     check("scan-skill clean", skill_findings == [], str(skill_findings))
     print("PASS" if fail == 0 else f"FAIL {fail}")
@@ -908,7 +936,7 @@ def main(argv: list[str] | None = None) -> int:
             die("--review-round requires --mark TASK_ID", 2)
         if not args.verdict:
             die("--review-round requires --verdict PASS|FAIL|BLOCK", 2)
-        data = review_round(data, args.mark, args.review_round, args.verdict, args.signature)
+        data = review_round(data, args.mark, args.review_round, args.verdict, args.signature, lpath)
         dump_json(lpath, data)
         if not (args.mark_status or args.mark_status_alt):
             print_status(data)

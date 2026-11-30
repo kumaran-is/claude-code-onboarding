@@ -43,7 +43,7 @@ Write each candidate as a pair: **avoid X, do Y, because Z**. A candidate that c
 | Prohibition, recurring | `[x3]`, or the same class on 2+ branches | The rule file (table below), then delete the lesson |
 | Mechanically detectable | One regex on a tool call, or one checkable file shape | A deterministic control: Hookify rule (below) or a `check-*` script with `--selftest`, edit-hook advisory and CI caller (`hook-and-gate-authoring.md`, one detector three callers). Prefer this over prose once it recurs |
 | Procedure | A sequence of steps that worked | The owning skill's `reference/`, through `/skill-create`'s improve path and `skill-reviewer` |
-| Decision on one issue | Why this design, for this change | The plan's implementation notes (`plan-mode-review`), not a lesson |
+| Decision on one issue | Why this design, for this change | `docs/plans/<issue-N>-implementation-notes.md` (schema: `next-issue/references/implementation-notes.md`), not a lesson |
 | Success | "Do Y" with no prior mistake | The owning skill's reference as a "what works" line, or nothing if it is already there |
 | One-off fact | Coordinates, ids, a person's preference | Nothing (or user memory) |
 

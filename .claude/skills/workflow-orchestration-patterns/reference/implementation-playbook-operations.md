@@ -1,6 +1,6 @@
 # Temporal Implementation Playbook — Operations
 
-Second half of `implementation-playbook.md` (SDK setup, saga, entity, fan-out, signals). Same evidence: the Python code is executed on temporalio 1.36.1 / Python 3.14.10 (time-skipping test server); Java and NestJS snippets are illustrative.
+Companion to `implementation-playbook.md` (SDK setup, saga) and `implementation-playbook-patterns.md` (entity, fan-out, signals, child workflows). Same evidence: the Python code is executed on temporalio 1.36.1 / Python 3.14.10 (time-skipping test server); Java and NestJS snippets are illustrative.
 
 ---
 
@@ -98,42 +98,6 @@ public String processOrder(OrderInput input) {
     }
     // ... rest of workflow
 }
-```
-
----
-
-## Child Workflows {#child}
-
-Decompose large workflows for scalability and isolation.
-
-### Python — Parent Dispatching Child Workflows
-
-```python
-import asyncio
-
-from temporalio import workflow
-from temporalio.workflow import ParentClosePolicy
-
-@workflow.defn
-class BulkNotificationWorkflow:
-    @workflow.run
-    async def run(self, user_ids: list[str], message: str) -> dict[str, str]:
-        # Decompose into batches of 1000 to stay under history limits
-        batch_size = 1000
-        batches = [user_ids[i:i + batch_size] for i in range(0, len(user_ids), batch_size)]
-
-        handles = [
-            await workflow.start_child_workflow(
-                NotificationBatchWorkflow,
-                args=[batch, message],
-                id=f"notify-batch-{idx}",
-                parent_close_policy=ParentClosePolicy.TERMINATE,
-            )
-            for idx, batch in enumerate(batches)
-        ]
-
-        results = await asyncio.gather(*[h.result() for h in handles])
-        return {"total_batches": len(batches), "results": results}
 ```
 
 ---

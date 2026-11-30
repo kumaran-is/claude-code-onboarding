@@ -36,6 +36,8 @@ Path-scoped: loads only when hook, script or workflow files are touched. A gate 
 - **One detector, three callers.** Put the check in one script with `--selftest` (`.claude/scripts/check-*.sh` or a Python module); the edit hook calls it as an advisory, a local target and CI call it as a blocking gate. A second copy "kept in sync" inside a hook drifts.
 - **A probe that emulates a gate sources the gate's helpers** (or calls the gate with different inputs); a re-implementation drifts.
 - **A prose scraper matches a shape, not a finding:** ordinary words (HIGH, CRITICAL) in tables become false findings; anchor on the reviewer's own finding format and pin negative controls.
+- **Fail closed on missing input.** A gate that only reports problems it is told about returns ALLOW on `{}`: require every fact the verdict depends on (head SHA, required checks, verify stamp) and make its absence BLOCKED; pin an empty-payload negative control in `--selftest`.
+- **Gate snippets meant to be pasted into the user's shell run under `bash <<'NAME'`.** zsh (the macOS login shell) makes `status` read-only, does not word-split unquoted lists, and aborts the helper with no verdict line.
 - **CI workflows:** the same rules apply to `run:` steps (read the tool's exit code, no `| tail` after the gate), and a path-filtered workflow that runs tests must also trigger on `conftest.py`, `pyproject.toml` and the lockfile. See `.claude/skills/deployment-ci-cd/reference/python-ci-supply-chain.md`.
 
 Evidence rules for claims about gates live in `verification-and-reporting.md`.

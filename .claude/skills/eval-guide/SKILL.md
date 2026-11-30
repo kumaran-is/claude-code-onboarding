@@ -86,7 +86,7 @@ Inventory first (features, corpora with embedding model + dimension, tools with 
 
 | Job | Default here (pinned, Python 3.14.10) | Alternatives |
 |---|---|---|
-| Trajectory + final response | Framework-native: `adk eval` / `AgentEvaluator` (google-adk 2.15.0, `adk-eval-guide`); LangGraph: `llm-evaluation/reference/trajectory-evaluation.md` | LangSmith evals, OpenAI Evals |
+| Trajectory + final response | Framework-native: `adk eval` / `AgentEvaluator` (google-adk 2.15.1, `adk-eval-guide`); LangGraph: `llm-evaluation/reference/trajectory-evaluation.md` | LangSmith evals, OpenAI Evals |
 | Test harness | pytest 9.2.0 + markers per tier (`reference/pytest-harness.md`); Vitest for TS | — |
 | Judge metrics, agent metrics | DeepEval 4.3.4 (`reference/deepeval-patterns.md`) | Ragas agent metrics, custom rubric |
 | RAG retrieval + grounding | Ragas 0.4.4 (`reference/ragas-patterns.md`) + canonical rank metrics (`llm-evaluation`) | DeepEval RAG metrics |
@@ -148,7 +148,7 @@ R1-R4 detail and gate implementation: `reference/ci-tiers.md`. Thresholds are AD
 | `assets/schemas/` | 9 closed JSON Schemas: dataset_manifest, trajectory/rag/tool/redteam/regression cases, eval_result (= baseline format), thresholds, r1_routing |
 | `assets/golden-scaffold/tests/{golden,eval}/` | Validator-clean example tree with `thresholds.yaml`, `r1-routing.yaml` and baselines |
 | `assets/red-team/promptfoo/` | `promptfooconfig.r1-regression.yaml` (deterministic asserts, fixture target: R1) and `promptfooconfig.redteam-r2.yaml` (generated attacks: R2/R3) |
-| `scripts/validate_golden.py`, `scripts/eval_gate.py` | Golden validator (GD001-GD020); gate `check` (EG002-EG014) and `route` (EG020). PEP 723 uv scripts, Python >=3.14,<3.15, `--selftest` |
+| `scripts/validate_golden.py`, `scripts/eval_gate.py` | Golden validator (GD001-GD020); gate `check` (EG002-EG015; a thresholded feature with no results blocks, scope with `--expected-features`) and `route` (EG020). PEP 723 uv scripts, Python >=3.14,<3.15, `--selftest` |
 
 ## Example layout (not commands that exist in your repo)
 

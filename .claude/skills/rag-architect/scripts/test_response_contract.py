@@ -116,6 +116,13 @@ class CitationValidation(unittest.IsolatedAsyncioTestCase):  # RAG-13.1-01
         out = await validate_answer(GROUNDED, CHUNKS, checker)
         self.assertEqual((out.status, out.verified, out.claims), ("ANSWERED", False, GROUNDED.claims))
 
+    async def test_checker_outage_after_rejection_drops_rejected_claim(self):
+        # claim 1 scored 0.1 (< 0.7) before the checker failed on claim 2: claim 1 must not ship
+        checker = ScriptedChecker({"Refunds take 14 days.": 0.1, "A receipt is needed.": None})
+        out = await validate_answer(GROUNDED, CHUNKS, checker)
+        self.assertEqual((out.status, out.verified, out.text), ("PARTIAL", False, "A receipt is needed."))
+        self.assertIn(CANNOT_CONFIRM, out.limitations)
+
 
 class ExactSpelling(unittest.TestCase):
     def test_outcomes_are_upper_case_standard_spelling(self):

@@ -113,16 +113,19 @@ async def validate_answer(answer: Answer, chunks_by_id: Mapping[str, str], suppo
         return abstention(fallback, "cited a source that was not retrieved")
     threshold = GROUNDING_THRESHOLD_HIGH_STAKES if high_stakes else GROUNDING_THRESHOLD
     kept: list[Claim] = []
-    for claim in answer.claims:
+    verified = True
+    for i, claim in enumerate(answer.claims):
         score = await support_check(claim.text, [chunks_by_id[cid] for cid in claim.chunk_ids])
         if score is None:                                   # checker down: citation-only, labelled unverified
             logger.warning("grounding checker unavailable; answer shipped unverified")
-            return replace(answer, verified=False)
+            kept.extend(answer.claims[i:])                  # unchecked claims stay; already-rejected ones do not
+            verified = False
+            break
         if score >= threshold:
             kept.append(claim)
     if not kept:
         return abstention(fallback, "no claim is supported by its cited source")
     if len(kept) < len(answer.claims):                      # strip unsupported claims (§13.1)
-        return replace(answer, status="PARTIAL", claims=tuple(kept),
+        return replace(answer, status="PARTIAL", claims=tuple(kept), verified=verified,
                        limitations=(*answer.limitations, CANNOT_CONFIRM))
-    return answer
+    return answer if verified else replace(answer, verified=False)

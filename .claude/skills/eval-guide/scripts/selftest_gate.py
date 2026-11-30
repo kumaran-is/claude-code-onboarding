@@ -50,6 +50,11 @@ def no_thresholds(thr: dict, res: dict, base: dict) -> tuple[Bases, bool]:
     return {}, False
 
 
+def thresholded_feature_without_results(thr: dict, res: dict, base: dict) -> tuple[Bases, bool]:
+    thr["features"]["support-escalation"] = dict(thr["features"]["support-answer"])   # ratified, no results file
+    return {}, False
+
+
 def ratified_violation(thr: dict, res: dict, base: dict) -> tuple[Bases, bool]:
     res["metrics"]["faithfulness"] = 0.85
     return {}, False
@@ -134,6 +139,7 @@ GATE_MUTATIONS: dict[str, tuple[Mutation, str]] = {
     "critical-case-skipped": (critical_skipped, "EG003"),
     "regular-case-unscored": (regular_unscored, "EG004"),
     "feature-without-thresholds": (no_thresholds, "EG005"),
+    "thresholded-feature-without-results": (thresholded_feature_without_results, "EG015"),
     "ratified-threshold-violated": (ratified_violation, "EG006"),
     "proposed-threshold-is-advisory": (proposed_violation, "!EG006"),
     "ratified-metric-missing": (metric_missing, "EG007"),

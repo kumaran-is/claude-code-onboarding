@@ -9,14 +9,15 @@ release gates, and R1 path routing. Inputs are validated against ../assets/schem
 
 check: every results file is one feature's run (eval_result.schema.json); baselines are stored results of
        the same shape. Only `status: ratified` thresholds gate; `proposed` ones are advisories. A judge or
-       aggregate score never clears a hard blocker or a critical-class case.
+       aggregate score never clears a hard blocker or a critical-class case. Every thresholded feature (or
+       each one named in --expected-features) must have a results file; a missing one blocks (EG015).
 route: maps changed paths to R1 suites (union of matching rules + `always`); refuses a routing file that
        sends a never-on-PR suite into R1.
 
 Exit codes: 0 pass, 1 gate failed, 2 usage or invalid input.
 Run:  uv run --script eval_gate.py check --thresholds tests/eval/thresholds.yaml --results r1.json [...]
           [--baseline-current b.json ...] [--baseline-release b.json ...] [--baseline-anchor b.json ...]
-          [--release --approved-dataset NAME@VERSION ...] [--json report.json]
+          [--release --approved-dataset NAME@VERSION ...] [--expected-features NAME ...] [--json report.json]
       uv run --script eval_gate.py route --routing tests/eval/r1-routing.yaml --changed-files changed.txt|-
       uv run --script eval_gate.py --selftest
 """
@@ -84,11 +85,20 @@ def worse_by(metric: str, bound: dict, current: float, base: float) -> float:
 
 
 def check(thresholds: dict, results: list[dict], baselines: dict[str, list[dict]], release: bool,
-          approved: set[str]) -> list[Finding]:
+          approved: set[str], expected: set[str] | None = None) -> list[Finding]:
     out: list[Finding] = []
     policy = thresholds["baseline_policy"]
     runs = by_feature(results, "results")
     bases = {kind: by_feature(files, kind) for kind, files in baselines.items()}
+    # A thresholded feature with no results file must not pass by absence. `expected` (from
+    # --expected-features) narrows the set when a run legitimately covers only some features.
+    for feat in sorted((set(thresholds["features"]) if expected is None else expected) - set(runs)):
+        spec = thresholds["features"].get(feat)
+        if spec is None:
+            out.append(Finding("EG005", "BLOCK", feat, "expected feature has no thresholds entry (fail closed)"))
+        else:
+            out.append(Finding("EG015", "BLOCK" if spec["status"] == "ratified" else "REVIEW", feat,
+                               "thresholded feature has no results file: the run is incomplete"))
     for feat, run in sorted(runs.items()):
         def add(rule: str, sev: str, msg: str, f: str = feat) -> None:
             out.append(Finding(rule, sev, f, msg))
@@ -223,6 +233,13 @@ def selftest() -> int:
             sys.stdout.write(f"ok   {name} -> {expected or 'no BLOCK'} (blocks: {sorted(got)})\n")
         else:
             failures.append(f"{name}: expected {expected}, got {sorted(got)}")
+    scoped = copy.deepcopy(THRESHOLDS)
+    scoped["features"]["support-escalation"] = dict(scoped["features"]["support-answer"])
+    approved = {f"{BASE_RESULT['dataset_name']}@{BASE_RESULT['dataset_version']}"}
+    if any(f.rule == "EG015" for f in check(scoped, [BASE_RESULT], {}, False, approved, {"support-answer"})):
+        failures.append("--expected-features did not scope the missing-results check")
+    else:
+        sys.stdout.write("ok   --expected-features support-answer -> no EG015 for the unlisted feature\n")
     result, findings = route(ROUTING, ["src/ai/support-answer/agent.py", "prompts/support.md"])
     if findings or "support-answer-critical" not in result["suites"] or "prompt-redteam" not in result["suites"]:
         failures.append(f"route union wrong: {result} {findings}")
@@ -252,6 +269,8 @@ def main(argv: list[str]) -> int:
         c.add_argument(f"--baseline-{kind}", type=Path, nargs="+", default=[])
     c.add_argument("--release", action="store_true")
     c.add_argument("--approved-dataset", nargs="+", default=[])
+    c.add_argument("--expected-features", nargs="+", default=None,
+                   help="features this run must cover (default: every feature in the thresholds file)")
     c.add_argument("--json", type=Path, dest="json_out")
     r = sub.add_parser("route")
     r.add_argument("--routing", type=Path, required=True)
@@ -271,7 +290,8 @@ def main(argv: list[str]) -> int:
         results = [load(p, "eval_result.schema.json") for p in args.results]
         baselines = {kind: [load(p, "eval_result.schema.json") for p in getattr(args, f"baseline_{kind}")]
                      for kind in ("current", "release", "anchor")}
-        findings = check(thresholds, results, baselines, args.release, set(args.approved_dataset))
+        expected = None if args.expected_features is None else set(args.expected_features)
+        findings = check(thresholds, results, baselines, args.release, set(args.approved_dataset), expected)
     except (InputError, OSError) as exc:
         sys.stderr.write(f"{TOOL}: invalid input: {exc}\n")
         return 2

@@ -99,7 +99,7 @@ REQUIRED_SKILL_MARKERS = (
     "NEVER start implementing",
     "blocked_by_open",
     "/verify",
-    "/ship",
+    "/ship-check",
     "--plan",
     "implementation-notes",
     "--fix-loop",

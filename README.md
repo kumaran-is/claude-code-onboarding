@@ -67,7 +67,7 @@ Clone it, install Claude Code, run `/next`.
 
 - **`/next` engineering loop** — pick the next GitHub issue or local plan, implement, verify, review, and stop at a human merge gate.
 - **Stack specialists** — skills and agents for Java, NestJS, Python, Angular, React, and Flutter, routed from [`.claude/SKILLS_GUIDE.md`](.claude/SKILLS_GUIDE.md).
-- **Evidence over claims** — `/verify` and `/ship` are binary PASS/FAIL; independent reviewers do not implement the change.
+- **Evidence over claims** — `/verify` and `/ship-check` are binary PASS/FAIL; independent reviewers do not implement the change.
 - **Guardrails** — hooks catch common destructive commands and secret edits; git refuses secret-bearing commits. They are not an absolute security boundary.
 
 [Changelog](CHANGELOG.md) · [Notes](docs/articles.md) · [Full docs](docs/README.md) · [Official Claude Code](https://code.claude.com/docs/en/overview)
@@ -191,7 +191,7 @@ flowchart LR
   plan --> build[Build]
   build --> verify["/verify"]
   verify --> review["/review-code"]
-  review --> ship["/ship"]
+  review --> ship["/ship-check"]
   ship --> pr[Human opens PR]
 ```
 
@@ -202,7 +202,7 @@ flowchart LR
 | **E2E** | Same `/next` contract on Flutter and web: plan coverage from AC, update tests for changed journeys, run on a real device (Maestro) or browser (`playwright test`), classify failures, never weaken assertions. Playwright Test Agents are optional in product Angular/React apps; there are no extra Maestro agents. |
 | **Verify** | `/verify` runs impact-aware compile/lint/tests (including that E2E gate). `/verify quick` is not PR evidence. `/verify pre-pr` runs on a frozen tree. |
 | **Review** | `/review-code` dispatches independent reviewers. The implementer is not the approver. |
-| **Ship** | `/ship` is a **readiness** report. It does not merge. `/create-pr` prints `gh pr create`; you run it. Merge is a human keyword. |
+| **Ship** | `/ship-check` is a **readiness** report. It does not merge. `/create-pr` prints `gh pr create`; you run it. Merge is a human keyword. |
 
 Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt-in exact flag, explicit scope required — until the live GitHub PR/CI/merge path is validated. Natural language never enables `--auto`. Neither `/next` nor `/aidlc` starts the other.
 
@@ -214,7 +214,7 @@ Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt
 | `/next --auto` | **Experimental.** Multi-story coordinator; exact flag only |
 | `/verify` | Binary build + test for stacks the diff can reach |
 | `/review-code` | Independent multi-agent review |
-| `/ship` | Pre-deploy readiness. Does not merge |
+| `/ship-check` | Pre-deploy readiness. Does not merge |
 | `/new-project` | Route a description to the right scaffold |
 | `/startup-design` | Stitch → `DESIGN.md` → prototype (standalone or after AI-DLC Inception) |
 | `/setup-aidlc` | Plan and (after approval) install official AWS AI-DLC |
@@ -310,7 +310,7 @@ Do not inventory every file here — counts rot. Use [`.claude/SKILLS_GUIDE.md`]
 - Hooks are **guardrails, not a security boundary**. They block common `rm -rf`, force-push to main, `DROP DATABASE`, piping curl to a shell, and **Write/Edit** of `.env`, keys, and lockfiles. Wrappers such as `bash -c`, `env`, `time`, and `pnpm exec` can skip some `nx init` / raw-scaffold checks. `CC_NX_INIT=1` is a transcript marker, not a cryptographic gate.
 - Update lockfiles with the package manager in Bash (`npm install`, `uv lock`, `flutter pub get`). Hooks block Claude from **Write/Edit** of those files so they are not hand-edited; they do not block legitimate package-manager updates.
 - Install the git secrets hook after clone (`git-hooks/pre-commit-secrets.sh`). Never `--no-verify` around it.
-- `/verify` and `/ship` require executed evidence. Independent review is required before READY.
+- `/verify` and `/ship-check` require executed evidence. Independent review is required before READY.
 - `/next --auto` still cannot self-approve, `--force` merge, or skip the human for production secrets.
 - Do **not** use `--dangerously-skip-permissions` on real projects, CI, or shared machines.
 
@@ -324,7 +324,7 @@ Details and checklist: [docs/security.md](docs/security.md).
 
 | Command | Owner |
 |---|---|
-| `/next`, `/verify`, `/ship`, Ralph, SDD | this toolkit |
+| `/next`, `/verify`, `/ship-check`, Ralph, SDD | this toolkit |
 | `/startup-design` | this toolkit (design slice; `--mode aidlc` consumes Inception, Construction stays `/aidlc`) |
 | `/aidlc` after setup | AWS AI-DLC |
 

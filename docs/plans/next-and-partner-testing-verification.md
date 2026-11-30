@@ -7,12 +7,12 @@ Toolkit: claude-code-onboarding
 
 | Capability | Reference implementation | Existing Toolkit | Gap | Action | Verification |
 |---|---|---|---|---|---|
-| `/next` | Skill `next-issue`: GitHub Project waves, assignee/blocker filters, layer buckets, `--plan`/`--build`/`--finish`, implement→CI→merge (product `make` gates, env-preflight) | Empty stub `.claude/skills/next-issue/`; `/status-check`, `/project-status`, `/checkpoint`, `/verify`, `/ship` are **not** equivalent | No pick-next orchestrator; stub directory had no SKILL.md | Filled `next-issue` as framework-agnostic `/next`; ranking in `scripts/check-next-issue.py`; handoff to existing `/verify` + `/ship` (no duplicate merge pipeline, no product paths) | Selftest PASS; independent fixture picked `#10` foundation over blocked/assigned/epic/frontend; `lint-skills` PASS; skill-reviewer PASS |
+| `/next` | Skill `next-issue`: GitHub Project waves, assignee/blocker filters, layer buckets, `--plan`/`--build`/`--finish`, implement→CI→merge (product `make` gates, env-preflight) | Empty stub `.claude/skills/next-issue/`; `/status-check`, `/project-status`, `/checkpoint`, `/verify`, `/ship-check` are **not** equivalent | No pick-next orchestrator; stub directory had no SKILL.md | Filled `next-issue` as framework-agnostic `/next`; ranking in `scripts/check-next-issue.py`; handoff to existing `/verify` + `/ship-check` (no duplicate merge pipeline, no product paths) | Selftest PASS; independent fixture picked `#10` foundation over blocked/assigned/epic/frontend; `lint-skills` PASS; skill-reviewer PASS |
 | Partner Testing | Skill `test-partner`: paired device QA, pass/fail/shot, ledger, product docker/seed/Stripe/Drift/personas, Maestro + dart-mcp | `browser-testing`, Maestro routing, `/debug` — scripted E2E or known-defect RCA, not a live QA partner | No paired-walk protocol, ledger, fix/retest loop, or QA report | Added `test-partner` + `/test-partner`; adapters Flutter→Maestro, web→Playwright, CDP diagnostics; gitignored ledger under `.claude/state/` | Selftest PASS (detect, Maestro vs Playwright negatives, ledger); `lint-testing-tools` 0 violations; skill-reviewer PASS |
 
 ## What was reused (not duplicated)
 
-- `/verify`, `/ship`, `plan-mode-review`, SKILLS_GUIDE stack dispatch
+- `/verify`, `/ship-check`, `plan-mode-review`, SKILLS_GUIDE stack dispatch
 - `browser-testing` for scripted web E2E; Maestro via `testing-tool-selection.md`
 - `systematic-debugging` / `/debug` as Phase 5 RCA
 - `.claude/state/` already gitignored

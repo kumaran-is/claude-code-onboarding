@@ -1,6 +1,6 @@
 # `/next --fix-loop` — opt-in bounded fix/retest (not a new harness)
 
-Loaded by `next-issue`. Uses existing `/ralph-loop`, `/verify`, `/review-code`, and `/ship`.
+Loaded by `next-issue`. Uses existing `/ralph-loop`, `/verify`, `/review-code`, and `/ship-check`.
 Does **not** start the next issue after this one. Does **not** commit, push, or merge.
 
 ## When it runs
@@ -72,7 +72,7 @@ Promise-only completion is disabled. After 5 iterations or 3 identical
 failures, the hook writes **ESCALATED** — do not emit a false promise.
 
 Then `/review-code` (required independent review; scoped re-review) → freeze →
-`check-verify-impact.py --stage frozen` → `/verify pre-pr` → `/ship` (readiness;
+`check-verify-impact.py --stage frozen` → `/verify pre-pr` → `/ship-check` (readiness;
 does not merge) → `/create-pr` (prints `gh pr create`; does not run it) → **stop**.
 Merge still needs an explicit human keyword. Do not start the next issue. Do not
 invoke `/next` again on your own.

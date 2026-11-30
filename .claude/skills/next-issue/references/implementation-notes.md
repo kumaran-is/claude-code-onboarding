@@ -51,7 +51,7 @@ Supersede a prior entry by appending a new one that cites its timestamp. Never e
 ## Wiring
 
 - `/next` Step 5b seeds the file; Step 6 appends as decisions happen.
-- End of implementation: print a summary (counts by category + every `needs human review: yes` line) into the PR concerns section (`/create-pr` / `/ship`). One place for reviewers — not a second report.
+- End of implementation: print a summary (counts by category + every `needs human review: yes` line) into the PR concerns section (`/create-pr` / `/ship-check`). One place for reviewers — not a second report.
 - A `deviation` the human rejects becomes a `/promote-lessons` candidate.
 - Session wrap: `/end-session` lists open human-review flags.
 

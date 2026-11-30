@@ -78,7 +78,7 @@ Reuse HITL steps; only the human gates are replaced.
 8. **Independent review** `/review-code` (Opus reviewers). Scoped re-review.
    Round cap 3; then `BLOCKED`.
 9. **Remediate**, re-verify, re-review within caps.
-10. **Frozen gates** `--stage frozen`, `/verify pre-pr`, security lock, `/ship`
+10. **Frozen gates** `--stage frozen`, `/verify pre-pr`, security lock, `/ship-check`
     READY TO SHIP. Enforcement-kit stamps must be VALID.
 11. **Create PR** after `/create-pr` has written the body: this mode **runs**
     `gh pr create` (HITL still only prints it). Idempotent: reuse an open PR

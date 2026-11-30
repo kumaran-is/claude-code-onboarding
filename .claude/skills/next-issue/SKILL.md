@@ -20,12 +20,12 @@ last-reviewed: "2026-11-27"
 
 ## How this skill is organised
 
-This SKILL.md is the spine. Detailed discovery and the implement/ship handoff live in `references/`:
+This SKILL.md is the spine. Detailed discovery and the implement/ship-check handoff live in `references/`:
 
 | Reference | Covers |
 |---|---|
 | `references/discovery.md` | Adapters: resume current work, GitHub Project, GitHub Issues, local plans. Candidate JSON. Blocker collection. |
-| `references/plan-and-handoff.md` | `--plan` gates, reuse-first, AC-to-live-code, stack dispatch, impact `/verify` + `/ship` readiness + `/create-pr` (no duplicated merge pipeline; `/ship` does not merge). |
+| `references/plan-and-handoff.md` | `--plan` gates, reuse-first, AC-to-live-code, stack dispatch, impact `/verify` + `/ship-check` readiness + `/create-pr` (no duplicated merge pipeline; `/ship-check` does not merge). |
 | `references/loop-and-qualify.md` | Opt-in `--fix-loop`: GO/NO-GO, real `--verify-cmd`, Ralph max 5, no next-issue chaining. |
 | `references/auto-loop.md` | Opt-in `/next --auto` only. HITL `/next` must not load this. |
 | `references/implementation-notes.md` | Sub-ADR decision log (`docs/plans/<N>-implementation-notes.md`). The `needs human review` flag is the product. |
@@ -41,7 +41,7 @@ Mechanical ranking is `scripts/check-next-issue.py` — do not re-implement the 
 | `/next --wave N` | Restrict discovery to wave N when a Wave field exists |
 | `/next #N` / `--plan #N` | Skip discovery; plan or take over that item |
 | `/next --build #N` | Load saved plan → implement → impact `/verify` → `/create-pr` → **stop at merge** |
-| `/next --finish #N` | After merge approval: `/ship` readiness (does not merge); after the human merges: board Done, unblock dependents |
+| `/next --finish #N` | After merge approval: `/ship-check` readiness (does not merge); after the human merges: board Done, unblock dependents |
 | `/next --fix-loop` | After a failing `/verify`: qualify (GO/NO-GO), then bounded Ralph fix/retest (max 5, required shell `--verify-cmd`). Still stops at merge. Never starts the next issue. |
 | `/next --auto --wave N` (or `--milestone` / `#N #M`) | Opt-in coordinator: bounded dependency-ordered stories. Load `references/auto-loop.md`. |
 
@@ -106,7 +106,7 @@ Do not write code, create a branch, or touch files until the user replies `appro
 
 ## Step 4 — Load the stack skill
 
-Dispatch from SKILLS_GUIDE (`references/plan-and-handoff.md`). Both UI stacks follow the same **E2E quality contract** there: plan coverage → implement → update E2E → run on a real browser/device → classify failures → never weaken assertions → `/review-code` → `/ship` → human merge. Flutter Android/iOS uses `flutter-mobile` + Maestro CLI/MCP (no Maestro Planner/Generator/Healer agents). Web uses Playwright CLI/Test; product Playwright Test Agents are conditional specialists only (`browser-testing/reference/playwright-test-agents.md`). Chrome DevTools MCP is diagnostics, not a substitute.
+Dispatch from SKILLS_GUIDE (`references/plan-and-handoff.md`). Both UI stacks follow the same **E2E quality contract** there: plan coverage → implement → update E2E → run on a real browser/device → classify failures → never weaken assertions → `/review-code` → `/ship-check` → human merge. Flutter Android/iOS uses `flutter-mobile` + Maestro CLI/MCP (no Maestro Planner/Generator/Healer agents). Web uses Playwright CLI/Test; product Playwright Test Agents are conditional specialists only (`browser-testing/reference/playwright-test-agents.md`). Chrome DevTools MCP is diagnostics, not a substitute.
 
 ## Step 5–8 — Branch, implement, verify, ship
 
@@ -116,8 +116,8 @@ See `references/plan-and-handoff.md`. Short form:
 5b. Seed `docs/plans/<N>-implementation-notes.md` if missing (`references/implementation-notes.md`). Append-only after that. Never `Write` over an existing log. Each entry has **Files** scope; this is not a second plan.
 6. Implement via the stack skill. Reuse-first. No silent scope creep. Log sub-ADR decisions as they happen; auto-flag `needs human review: yes` on every `deviation`.
 6b. Plan ↔ diff evidence, then `python3 .claude/scripts/check-verify-impact.py --stage iteration` and `/verify` on reached stacks (unknown → all present). On FAIL, default **stop**. `--fix-loop` only after GO from `references/loop-and-qualify.md` (real shell `--verify-cmd`, max 5, `require_verify=true`). NO-GO → human. Do not pass `/verify` to Ralph. Do not start the next issue.
-7. Domain reviewers from SKILLS_GUIDE (`/review-code`). Independent review is required before `/ship`; SDD tasks also need ledger spec+quality PASS (`check-sdd-ledger.py --review-round`). Re-review is scoped (finding owners + newly appearing stacks + security when still applicable).
-8. Freeze the tree, `check-verify-impact.py --stage frozen`, `/verify pre-pr`, `/ship` for readiness (does not merge), `/create-pr` to print `gh pr create` (does not run it). **Stop.** Merge only after an explicit human keyword. Do not run `gh pr merge`. (`/next --auto` is the sole exception: `references/auto-loop.md`.)
+7. Domain reviewers from SKILLS_GUIDE (`/review-code`). Independent review is required before `/ship-check`; SDD tasks also need ledger spec+quality PASS (`check-sdd-ledger.py --review-round`). Re-review is scoped (finding owners + newly appearing stacks + security when still applicable).
+8. Freeze the tree, `check-verify-impact.py --stage frozen`, `/verify pre-pr`, `/ship-check` for readiness (does not merge), `/create-pr` to print `gh pr create` (does not run it). **Stop.** Merge only after an explicit human keyword. Do not run `gh pr merge`. (`/next --auto` is the sole exception: `references/auto-loop.md`.)
 
 ## Not this skill
 
@@ -128,7 +128,7 @@ See `references/plan-and-handoff.md`. Short form:
 | Session snapshot | `/checkpoint` |
 | Build+test exit codes | `/verify` |
 | Open PR (print `gh pr create`; does not run it) | `/create-pr` |
-| Readiness (does not merge) | `/ship` |
+| Readiness (does not merge) | `/ship-check` |
 | Paired manual QA | `/test-partner` |
 | Session wrap | `/end-session` |
 
@@ -144,7 +144,7 @@ A pick is valid only when:
 - [ ] Selftest and scan exit 0
 - [ ] The full issue or plan was read before any write
 - [ ] `--plan` stopped at `PLAN READY` until approval
-- [ ] Merge waited for an explicit human keyword; `/ship` is readiness (does not merge); `/create-pr` does not run `gh pr create`
+- [ ] Merge waited for an explicit human keyword; `/ship-check` is readiness (does not merge); `/create-pr` does not run `gh pr create`
 - [ ] `--fix-loop` ran only after GO, with a shell `--verify-cmd` (not `/verify`) and max 5 iterations
 - [ ] `--auto` ran only when the exact `--auto` flag was present, with an explicit wave/milestone/issue scope
 - [ ] Implementation notes exist for the issue (or an explicit “no sub-ADR decisions”) and every `deviation` is flagged `needs human review: yes`

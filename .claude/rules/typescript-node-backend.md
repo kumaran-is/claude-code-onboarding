@@ -19,7 +19,7 @@ Path-scoped: loads for NestJS, Node service and MCP server files only. Globs avo
 **Verification that can fail**
 - Type-check with `tsc -p tsconfig.json --noEmit`. The Nest CLI build config (`tsconfig.build.json`) excludes `**/*spec.ts` and `test/`, so `npm run build` passes a type error in a spec; a solution config (`"files": []`) needs `-p` per reference or `tsc -b`.
 - A test run counts only when executed tests > 0: Vitest exits 0 when every test is skipped, Jest exits 1 when no test file matches. Never add `--passWithNoTests` to a gate.
-- Use `/verify` (Node/NestJS and MCP server blocks) and `/ship`; each check reports PASS / FAIL / BLOCKED / NOT RUN from its own exit code.
+- Use `/verify` (Node/NestJS and MCP server blocks) and `/ship-check`; each check reports PASS / FAIL / BLOCKED / NOT RUN from its own exit code.
 
 **Code**
 - No `as any`, no `: any` parameters, no swallowed `catch`: log with context, then rethrow or return a typed error. Validate every external input (HTTP body, env, tool arguments) at the boundary with a schema: NestJS 12 → Zod through `StandardSchemaValidationPipe` (`@Body({ schema })`) and a response schema via `@SerializeOptions({ schema })`; class-validator DTOs only in existing codebases; plain Node → zod.

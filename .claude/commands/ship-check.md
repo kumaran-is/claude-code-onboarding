@@ -28,7 +28,7 @@ Run `/verify pre-pr` for stacks the impact JSON lists (FULL / unknown → every 
 
 ## Step 1b — Security Lock Document Check
 
-Before running any stack checks, verify a security approval exists for the current commit. Order matters: make every commit first (including the version-bump and changelog commit), then run `/audit-security`, then `/ship`. The Lock Document is keyed on the short HEAD and is never committed: committing it, or any later commit, moves HEAD and this check reports `LOCK: missing`.
+Before running any stack checks, verify a security approval exists for the current commit. Order matters: make every commit first (including the version-bump and changelog commit), then run `/audit-security`, then `/ship-check`. The Lock Document is keyed on the short HEAD and is never committed: committing it, or any later commit, moves HEAD and this check reports `LOCK: missing`.
 
 ```bash
 COMMIT=$(git rev-parse --short HEAD)
@@ -42,7 +42,7 @@ LOCK=$(find docs/approvals -maxdepth 1 -name "security-*-${COMMIT}.md" 2>/dev/nu
 ❌ BLOCKED: No security approval found for commit [COMMIT].
 
 Run /audit-security first. The Lock Document (docs/approvals/security-*-[COMMIT].md)
-must exist before /ship can proceed. This ensures the security audit was not skipped.
+must exist before /ship-check can proceed. This ensures the security audit was not skipped.
 
 If this is a staging deploy and you intentionally want to skip the security gate,
 pass --skip-security-lock with explicit justification.
@@ -198,10 +198,10 @@ Action Items (if NOT READY):
 ## Usage
 
 ```
-/ship                    # Full check, auto-detect target from branch name
-/ship --target=staging   # Explicit target label in report
-/ship --quick            # Blockers only (skip high priority + recommended)
-/ship --stack=nestjs     # Force single stack (skip auto-detect)
+/ship-check                    # Full check, auto-detect target from branch name
+/ship-check --target=staging   # Explicit target label in report
+/ship-check --quick            # Blockers only (skip high priority + recommended)
+/ship-check --stack=nestjs     # Force single stack (skip auto-detect)
 ```
 
 **Branch to target mapping (auto):**
@@ -214,7 +214,7 @@ Action Items (if NOT READY):
 - Run before opening a PR, not just before merging
 - After the PR opens, watch its CI: `gh pr checks <PR> --watch --fail-fast --interval 30; echo "CHECKS EXIT:$?"` (gh 2.87: 0 = every check passed, 1 = a check failed or none were reported (read the message), 8 = still pending because the watch was interrupted). Report that exit code; a failure goes to the `iterate-pr` skill. CI that was not watched is reported as NOT RUN, never as green. No hook polls CI for you.
 - `--quick` runs Step 2 only — fastest signal when iterating. Step 2 is still `/verify pre-pr` on the frozen reached set; `--quick` does not mean `/verify quick`.
-- A clean `/ship` does not replace `/audit-security` for major releases
+- A clean `/ship-check` does not replace `/audit-security` for major releases
 
 ## Related Commands
 

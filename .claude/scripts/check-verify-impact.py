@@ -56,7 +56,7 @@ DOC_MARKERS = {
         "newly appearing",
         "security-reviewer",
     ),
-    KIT / "commands" / "ship.md": (
+    KIT / "commands" / "ship-check.md": (
         "readiness",
         "/create-pr",
         "does not merge",

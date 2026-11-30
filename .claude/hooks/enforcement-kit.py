@@ -273,7 +273,7 @@ FIXES = {
     "verify": "run `/verify full` or `/verify pre-pr` on the current tree (it writes the stamp with "
               "`python3 .claude/scripts/review_state.py stamp write verify --mode <full|pre-pr> --note \"<checks and counts>\"` after every check PASSES)",
     "review": rs.REVIEW_FIX,
-    "lessons": "run the end-of-PR lessons review (/create-pr Step 2.3 or /ship) and record it with "
+    "lessons": "run the end-of-PR lessons review (/create-pr Step 2.3 or /ship-check) and record it with "
                "`python3 .claude/scripts/review_state.py stamp write lessons --note \"<N routed | no new lesson>\"`",
 }
 

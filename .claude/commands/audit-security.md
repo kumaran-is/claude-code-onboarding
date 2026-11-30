@@ -141,7 +141,7 @@ Run a comprehensive security audit on the codebase.
 - Score: N/100 | Verdict: [Approved / Approved with Caveats / Partially Blocked / Blocked]
 ```
 
-8. **Write Lock Document** (only when the capped verdict is Approved or Approved with Caveats — 0 CRITICAL, 0 HIGH findings, and no step reported BLOCKED: an approval cannot cover a scan that did not run). Run this audit after the branch's last commit and do not commit the Lock Document: `/ship` looks it up by the short HEAD, so any later commit makes it report `LOCK: missing`:
+8. **Write Lock Document** (only when the capped verdict is Approved or Approved with Caveats — 0 CRITICAL, 0 HIGH findings, and no step reported BLOCKED: an approval cannot cover a scan that did not run). Run this audit after the branch's last commit and do not commit the Lock Document: `/ship-check` looks it up by the short HEAD, so any later commit makes it report `LOCK: missing`:
 
    Write the file `docs/approvals/security-YYYY-MM-DD-<short-commit>.md` where:
    - `YYYY-MM-DD` is today's date
@@ -201,6 +201,6 @@ Run a comprehensive security audit on the codebase.
    - Do NOT write the Lock Document
    - State clearly: "Lock Document not written — score [N]/100 ([verdict]). Resolve all CRITICAL and HIGH findings, then re-run /audit-security."
 
-Use instead when: `/security-sast` — static scanners only; `/security-dependencies` — CVEs and SBOM only; `/xss-scan` — Angular/React XSS sinks only; `/security-hardening` — fix findings across layers (writes code). Only this command writes the Lock Document that `/ship` requires.
+Use instead when: `/security-sast` — static scanners only; `/security-dependencies` — CVEs and SBOM only; `/xss-scan` — Angular/React XSS sinks only; `/security-hardening` — fix findings across layers (writes code). Only this command writes the Lock Document that `/ship-check` requires.
 
 $ARGUMENTS

@@ -58,7 +58,7 @@ CASES = (
         "kind": "selftest",
         "script": NEXT,
         "needle": "ok   skill scan clean",
-        "claim": "STATIC: /next skill still forbids merge and requires /ship readiness",
+        "claim": "STATIC: /next skill still forbids merge and requires /ship-check readiness",
     },
     {
         "id": "W2-06-flutter-maestro-not-playwright",

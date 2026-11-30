@@ -93,7 +93,7 @@ Before writing code:
   → MCP consulted for the relevant framework (code-standards.md)
 
 Before opening a PR:
-  → /ship gate passed (all items green)
+  → /ship-check gate passed (all items green)
   → Change description written (CHANGES MADE / DIDN'T TOUCH / CONCERNS)
 
 Before any architecture change:

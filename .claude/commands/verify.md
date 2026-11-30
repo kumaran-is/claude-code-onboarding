@@ -6,7 +6,7 @@ allowed-tools: Bash, Read, Glob, Grep
 
 # /verify — Binary Build + Test Verification
 
-Runs the fastest **safe** verification for stacks the diff can reach. Returns binary PASS/FAIL with counts. Unknown impact → broader (all present stacks). `/verify quick` is never evidence for `/create-pr` or `/ship`.
+Runs the fastest **safe** verification for stacks the diff can reach. Returns binary PASS/FAIL with counts. Unknown impact → broader (all present stacks). `/verify quick` is never evidence for `/create-pr` or `/ship-check`.
 
 ## Impact selection (run first)
 
@@ -15,7 +15,7 @@ Never skip a gate the diff can reach. Print each skip with its reason.
 ```bash
 # implement / review-fix loops — cheapest safe set for the current diff
 python3 .claude/scripts/check-verify-impact.py --stage iteration
-# source tree frozen (version, changelog, PR body done) before /ship or /create-pr
+# source tree frozen (version, changelog, PR body done) before /ship-check or /create-pr
 python3 .claude/scripts/check-verify-impact.py --stage frozen
 ```
 
@@ -26,7 +26,7 @@ Read the JSON. `/verify quick` runs `cheap_gates` only. `/verify full` and `/ver
 | `/verify` / `/verify quick` | `iteration` | Compile + lint of **reached** stacks. No tests. Not PR evidence. |
 | `/verify full` during implement or review-fix | `iteration` | Compile + lint + tests of reached stacks (and path-dep consumers). |
 | `/verify pre-commit` | `iteration` | Quick of reached stacks + staged TODO/FIXME scan. Not PR evidence. |
-| `/verify pre-pr`, `/ship`, `/create-pr` | `frozen` | Mandatory full + security of reached stacks on a **frozen** tree. Unknown → all present stacks. |
+| `/verify pre-pr`, `/ship-check`, `/create-pr` | `frozen` | Mandatory full + security of reached stacks on a **frozen** tree. Unknown → all present stacks. |
 
 ## Modes
 
@@ -35,7 +35,7 @@ Read the JSON. `/verify quick` runs `cheap_gates` only. `/verify full` and `/ver
 | `/verify` (default: quick) | Compile + lint of reached stacks. No test execution. Fastest feedback. Never substitutes for full/pre-pr. |
 | `/verify full` | Compile + lint + tests of reached stacks + parity checks (env, l10n, deprecations, Alembic). On a frozen tree, use `pre-pr` instead. |
 | `/verify pre-commit` | Quick verify + check for TODO/FIXME/console.log in staged files. |
-| `/verify pre-pr` | Frozen-tree full verify + security scan + coverage check. Required before `/create-pr` / `/ship`. |
+| `/verify pre-pr` | Frozen-tree full verify + security scan + coverage check. Required before `/create-pr` / `/ship-check`. |
 
 ## Test-log summary
 
@@ -706,4 +706,4 @@ Pattern matches are not blocking (human decides) but must be acknowledged. `LINT
 
 ## Related
 
-Use instead when: `/ship` — release readiness (runs this gate plus release builds and the security Lock Document check); `/test-coverage` — coverage percentages per stack; `/validate-changes` — advisory LLM judgement of the staged diff (never a substitute for this gate); `/status-check` — feature-level WORKS / BROKEN report backed by this evidence.
+Use instead when: `/ship-check` — release readiness (runs this gate plus release builds and the security Lock Document check); `/test-coverage` — coverage percentages per stack; `/validate-changes` — advisory LLM judgement of the staged diff (never a substitute for this gate); `/status-check` — feature-level WORKS / BROKEN report backed by this evidence.

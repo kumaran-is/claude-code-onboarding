@@ -76,7 +76,7 @@ Each technology has a skill (patterns, templates, MCP sources), usually a builde
 docker-compose up -d                 # Start all services
 docker-compose down                  # Stop all services
 
-# AI asset gate (BLOCK/REVIEW/ADVISORY/NOT_APPLICABLE; used by /verify, /ship, /review-code)
+# AI asset gate (BLOCK/REVIEW/ADVISORY/NOT_APPLICABLE; used by /verify, /ship-check, /review-code)
 python3 .claude/scripts/check-ai-assets.py --root .
 ```
 ## Task Management

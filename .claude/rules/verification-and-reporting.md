@@ -161,7 +161,7 @@ behavior), every non-trivial claim MUST carry an explicit confidence level.
 
 ## Review Severity Policy
 
-One policy for every review: `/review-code`, `/verify`, `/ship`, `/create-pr`, reviewer agents and CI.
+One policy for every review: `/review-code`, `/verify`, `/ship-check`, `/create-pr`, reviewer agents and CI.
 
 | Highest unresolved finding | Verdict | Merge |
 |---|---|---|
@@ -208,7 +208,7 @@ Before declaring any workflow type complete, the following gates must pass. Thes
 
 ### Release / Merge Gate
 - [ ] `/review-code` verdict = **APPROVE** (NEEDS_REVIEW requires written justification in PR; BLOCK = hard block)
-- [ ] `/audit-security` verdict = **APPROVED** — Lock Document exists at `docs/approvals/security-YYYY-MM-DD-<commit>.md` (no file = audit was not run or failed; `/ship` will block without it)
+- [ ] `/audit-security` verdict = **APPROVED** — Lock Document exists at `docs/approvals/security-YYYY-MM-DD-<commit>.md` (no file = audit was not run or failed; `/ship-check` will block without it)
 - [ ] CLAUDE.md tech stack versions still accurate
 - [ ] No TODOs or stub implementations in changed files
 

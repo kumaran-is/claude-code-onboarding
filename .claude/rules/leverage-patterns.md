@@ -10,7 +10,7 @@ UNDERSTAND (restate, flag ambiguity) → PLAN (3–5 steps, each with `→ verif
 
 Plans, task subjects, dispatch prompts and PR descriptions name counts and items ("add 4 tests: [happy path, expired token, missing token, invalid signature]"), never vague categories ("add some tests"). If you cannot name the items, clarify the scope first.
 
-Trigger words set the mode: "what if / options / compare" → `/brainstorm`, no code yet; "not working / error / failing" → `/debug` (root cause before fixes); "review / check / audit" → the stack's reviewer agent; "deploy / ship / ready to merge" → `/ship`. Mixed signals: ask which to start with.
+Trigger words set the mode: "what if / options / compare" → `/brainstorm`, no code yet; "not working / error / failing" → `/debug` (root cause before fixes); "review / check / audit" → the stack's reviewer agent; "deploy / ship / ready to merge" → `/ship-check`. Mixed signals: ask which to start with.
 
 ## Test-First
 

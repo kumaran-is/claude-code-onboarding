@@ -29,7 +29,7 @@ Firebase project ID should be stored in an environment variable (e.g. `FIREBASE_
    ```bash
    npx -y firebase-tools@15.37.0 --version
    ```
-   Requires Node.js (the workspace pins Node 24); `npx` downloads the pinned CLI on first use.
+   Requires Node.js (the workspace pins Node 26); `npx` downloads the pinned CLI on first use.
 
 2. **Authentication:**
    ```bash

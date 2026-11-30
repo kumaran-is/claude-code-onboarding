@@ -78,10 +78,10 @@ In a Melos workspace, place the shared Dio instance with auth + retry intercepto
 Before creating or modifying any widget, screen, or visual component:
 
 1. **Run MFRI scoring** — read `reference/mfri-scoring.md` and complete the checkpoint template. Score < 3 = stop and redesign. Score 3-5 = add a validation milestone.
-2. **Load `ui-standards-tokens` skill** — read `reference/ui-design-tokens.md` for spacing, color, typography, radius tokens
+2. **Load `ui-standards-tokens` skill** — read `.claude/skills/ui-standards-tokens/reference/ui-design-tokens.md` for spacing, color, typography, radius tokens
 3. **Verify token awareness** — can you name the spacing token (`AppSpacing.md`), color approach (`Theme.of(context).colorScheme`), and typography pattern (`Theme.of(context).textTheme`) you will use?
 4. If not → read the reference file before writing any widget code
-5. For accessibility: read `reference/ui-accessibility-patterns.md` before adding interactive elements
+5. For accessibility: read `.claude/skills/ui-standards-tokens/reference/ui-accessibility-patterns.md` before adding interactive elements
 
 ## Process
 
@@ -161,7 +161,7 @@ For iOS-specific workflows, use the `xcodebuild` MCP server instead of raw CLI c
 | Debug a crash or inspect state | `debug_attach_sim` → `debug_variables` (MCP) | Manual Xcode debugging |
 | Capture runtime logs | `start_sim_log_cap` / `stop_sim_log_cap` (MCP) | Reading console manually |
 | Check signing/scheme config | `show_build_settings` / `list_schemes` (MCP) | `xcodebuild -showBuildSettings` (Bash) |
-| UI interaction (tap, swipe, type) | `tap`, `swipe`, `type_text` (MCP) | Not available via Bash |
+| UI interaction (tap, swipe, type) on the Flutter app | Maestro (`maestro` MCP `run`, or `maestro test`) | XcodeBuildMCP UI automation (Maestro only: `.claude/rules/testing-tool-selection.md`) |
 | Build Android | `flutter build apk` (Bash) | N/A — XcodeBuildMCP is iOS/macOS only |
 
 ### iOS Debug Workflow
@@ -193,8 +193,8 @@ For cross-platform E2E testing, use the `maestro` MCP server. It runs test flows
 
 | Test Type | Tool | When |
 |-----------|------|------|
-| Widget/unit tests | `flutter test` (Bash) or `dart-mcp-server` `run_tests` | Every feature — fast, isolated, no device needed |
-| iOS build + quick visual check | `xcodebuild` MCP (`build_run_sim`, `screenshot`) | Spot-checking a screen during development |
+| Widget/unit tests | `flutter test` (Bash) | Every feature — fast, isolated, no device needed |
+| iOS build, launch, logs, debugging | `xcodebuild` MCP (`build_run_sim`, `start_sim_log_cap`) | Building and diagnosing; screen checks and interaction go through `maestro` MCP |
 | Repeatable E2E flows | `maestro` MCP | Login, checkout, CRUD journeys — saved and rerunnable |
 | Cross-platform E2E | `maestro` MCP | Same YAML flow runs on iOS simulator AND Android emulator |
 | CI/CD regression suite | `maestro test <app>/.maestro/` (Bash) | Pre-merge gate in GitHub Actions |

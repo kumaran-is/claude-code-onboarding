@@ -62,7 +62,7 @@ Stay on `python:3.14.10-slim-trixie@sha256:...` for builder and runtime. `gcr.io
 
 ---
 
-## NestJS / TypeScript / Fastify (Node 24)
+## NestJS / TypeScript / Fastify (Node 26)
 
 ### Lazy Module Loading
 
@@ -71,12 +71,19 @@ Stay on `python:3.14.10-slim-trixie@sha256:...` for builder and runtime. `gcr.io
 @Module({ imports: [HeavyModule] })
 export class AppModule {}
 
-// GOOD — lazy load modules not needed for every request
-@Module({
-  imports: [LazyModuleLoader],
-})
-export class AppModule {}
-// In handler: await this.lazyModuleLoader.load(() => import('./heavy/heavy.module'))
+// GOOD — keep HeavyModule out of imports; LazyModuleLoader is an injectable provider, not a module
+@Injectable()
+export class ReportsService {
+  constructor(private readonly lazyModuleLoader: LazyModuleLoader) {}
+
+  async render(): Promise<void> {
+    const moduleRef = await this.lazyModuleLoader.load(() =>
+      import('./heavy/heavy.module.js').then((m) => m.HeavyModule),
+    );
+    const { HeavyService } = await import('./heavy/heavy.service.js'); // dynamic: keeps it out of startup
+    await moduleRef.get(HeavyService).render();
+  }
+}
 ```
 
 ### Tree-shaking and Bundle Size

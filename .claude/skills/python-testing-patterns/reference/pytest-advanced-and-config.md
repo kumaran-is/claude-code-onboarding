@@ -55,38 +55,37 @@ async def test_with_async_fixture(async_client):
 
 ```python
 # test_environment.py
-import os
 import pytest
-
-def get_database_url() -> str:
-    """Get database URL from environment."""
-    return os.environ.get("DATABASE_URL", "sqlite:///:memory:")
+from pydantic import ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-def test_database_url_default():
-    """Test default database URL."""
-    # Will use actual environment variable if set
-    url = get_database_url()
-    assert url
+class Settings(BaseSettings):
+    """Required config: no default URL, so a missing value fails at startup."""
+
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
+    database_url: str
 
 
-def test_database_url_custom(monkeypatch):
-    """Test custom database URL with monkeypatch."""
-    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/test")
-    assert get_database_url() == "postgresql://localhost/test"
+def test_database_url_from_env(monkeypatch):
+    """The fixture-provided env var is read."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://test:test@localhost:5432/test")
+    assert Settings().database_url == "postgresql+asyncpg://test:test@localhost:5432/test"
 
 
 def test_database_url_not_set(monkeypatch):
-    """Test when env var is not set."""
+    """A missing required value raises instead of silently falling back."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    assert get_database_url() == "sqlite:///:memory:"
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
 
 
 class Config:
     """Configuration class."""
 
-    def __init__(self):
-        self.api_key = "production-key"
+    def __init__(self, api_key: str):
+        self.api_key = api_key  # injected from Settings, never a literal in code
 
     def get_api_key(self):
         return self.api_key
@@ -94,7 +93,7 @@ class Config:
 
 def test_monkeypatch_attribute(monkeypatch):
     """Test monkeypatching object attributes."""
-    config = Config()
+    config = Config(api_key="placeholder-key")
     monkeypatch.setattr(config, "api_key", "test-key")
     assert config.get_api_key() == "test-key"
 ```
@@ -299,8 +298,8 @@ def test_known_bug():
 ### Coverage Reporting
 
 ```bash
-# Install coverage
-pip install pytest-cov
+# Install coverage (pinned dev dependency; pytest-cov 7.1.0 is the latest on PyPI as of 2026-11-29)
+uv add --dev "pytest-cov==7.1.0"
 
 # Run tests with coverage
 pytest --cov=myapp tests/

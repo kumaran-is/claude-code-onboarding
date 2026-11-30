@@ -76,6 +76,10 @@ Test the composition by making the dependency misbehave, not by mocking the poli
 
 ```javascript
 // Load/concurrency smoke against a stateless (SDK v2 createMcpHandler) server: N connections calling tools/call.
+// LEGACY PATH ONLY: a bare 2025-11-25 request, served via the default `legacy: 'stateless'` (fails on
+// `{ legacy: 'reject' }`). It does not load the 2026-07-28 path; for that, every request carries `_meta`
+// (`io.modelcontextprotocol/protocolVersion` = '2026-07-28', `clientCapabilities`, `clientInfo`) plus matching
+// `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers (node-mcp-advanced.md, modern vs legacy table).
 // usage: node scripts/load.js <baseUrl> [connections] [seconds] [p99BudgetMs]
 import autocannon from 'autocannon';
 

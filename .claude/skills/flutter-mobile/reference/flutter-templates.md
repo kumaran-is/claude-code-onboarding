@@ -61,7 +61,7 @@ Resolved together with `flutter pub get` and analyzed clean on Flutter 3.50.1 / 
 ```yaml
 environment:
   sdk: ^3.14.0
-  flutter: ">=3.50.1"
+  flutter: 3.50.1 # exact, never a range: CI's flutter-version-file reads it (deployment-ci-cd/reference/flutter-ci.md)
 
 dependencies:
   flutter:

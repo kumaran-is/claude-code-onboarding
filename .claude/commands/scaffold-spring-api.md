@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Scaffold Spring Boot 4.2 API
 
-**Arguments:** $ARGUMENTS — project name (default `my-api`); add `--webflux` only when the service streams, needs end-to-end backpressure or fans out heavy concurrent I/O (decision table: `java-spring-api` skill, ADR `docs/adr/0001-java25-spring-boot-4-mvc-default.md`). Without `--webflux` the stack is Spring MVC.
+**Arguments:** $ARGUMENTS — project name (default `my-api`); add `--webflux` only when the service streams, needs end-to-end backpressure or fans out heavy concurrent I/O (decision table: `java-spring-api` skill → "Choose the stack: Spring MVC or WebFlux"). Without `--webflux` the stack is Spring MVC.
 
 Use the `java-spring-api` skill for every template (read `reference/spring-boot-conventions.md`, `reference/spring-boot-config.md`, `reference/spring-boot-templates.md` first) and `java-coding-standard` for style.
 

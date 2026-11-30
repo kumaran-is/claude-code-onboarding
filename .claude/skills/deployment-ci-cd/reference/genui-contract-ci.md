@@ -97,10 +97,12 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
       - name: Catalog schema, fixtures, golden actions, stream replay
         run: |
-          uv run --python 3.14 tools/genui/validate_a2ui_contract.py --root contract > validate.log 2>&1
-          rc=$?
+          rc=0
+          uv run --python 3.14 tools/genui/validate_a2ui_contract.py --root contract > validate.log 2>&1 || rc=$?
           cat validate.log
           [ "$rc" -eq 0 ] || exit "$rc"
           grep -Eq '^scanned ([2-9]|[1-9][0-9]+) items: PASS$' validate.log || { echo "validator saw no inputs"; exit 1; }
@@ -252,6 +254,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
       - run: uv sync --locked
       - run: uv run ruff check .
       - name: Action authz (401/403), idempotency, approval, emitted messages validate, stream cancel

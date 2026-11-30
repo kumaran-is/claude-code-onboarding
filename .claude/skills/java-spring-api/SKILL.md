@@ -18,7 +18,7 @@ last-reviewed: "2026-11-24"
 
 # Java 25 + Spring Boot 4.2 REST API Skill
 
-Baseline (verified 2026-11-24 against the `spring-boot-dependencies` 4.2.0 BOM; decision: `docs/adr/0001-java25-spring-boot-4-mvc-default.md`):
+Baseline (verified 2026-11-24 against the `spring-boot-dependencies` 4.2.0 BOM; stack decision: "Choose the stack: Spring MVC or WebFlux" below):
 
 | Component | Version | Component | Version |
 |---|---|---|---|

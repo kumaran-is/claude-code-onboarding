@@ -358,14 +358,23 @@ def merge_gate(payload: dict[str, Any]) -> dict[str, Any]:
             reasons.append("self-approval is not an independent approval")
     if payload.get("blocking_findings"):
         reasons.append("unresolved blocking findings")
-    if payload.get("stale_verify") or payload.get("verify_stamp") in {"CHANGED", "EXPIRED", "MISSING", "INSUFFICIENT"}:
-        reasons.append("stale or missing verification evidence")
+    # Fail closed: every fact the merge depends on must be present. Absent data is BLOCKED, never ALLOW.
+    if payload.get("stale_verify") or payload.get("verify_stamp") != "VALID":
+        reasons.append(f"verify stamp is {payload.get('verify_stamp') or 'missing'}, not VALID")
     pr = payload.get("pr") or {}
     expected_base = payload.get("expected_base")
-    if expected_base and pr.get("baseRefName") and pr.get("baseRefName") != expected_base:
+    if not expected_base:
+        reasons.append("expected_base missing")
+    elif not pr.get("baseRefName"):
+        reasons.append("PR baseRefName missing")
+    elif pr.get("baseRefName") != expected_base:
         reasons.append(f"base branch {pr.get('baseRefName')} != {expected_base}")
     local_head = payload.get("local_head")
-    if local_head and pr.get("headRefOid") and pr.get("headRefOid") != local_head:
+    if not local_head:
+        reasons.append("local_head missing")
+    elif not pr.get("headRefOid"):
+        reasons.append("PR headRefOid missing")
+    elif pr.get("headRefOid") != local_head:
         reasons.append("PR head is not the current implementation SHA")
     if pr.get("isDraft") is True:
         reasons.append("draft PR cannot merge")
@@ -391,10 +400,16 @@ def merge_gate(payload: dict[str, Any]) -> dict[str, Any]:
         if str(c.get("state") or c.get("conclusion") or "").upper() in {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"}
     ]
     required = [str(x) for x in payload.get("required_checks") or []]
-    names = {str(c.get("name") or c.get("context") or "") for c in checks}
-    missing_required = [name for name in required if name not in names]
+    if not required:
+        reasons.append("required_checks missing: the gate cannot prove CI passed")
+    by_name = {str(c.get("name") or c.get("context") or ""): str(c.get("state") or c.get("conclusion") or "").upper() for c in checks}
+    missing_required = [name for name in required if name not in by_name]
     if missing_required:
         reasons.append(f"required checks missing: {missing_required}")
+    pending_states = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED"}
+    not_green = [n for n in required if n in by_name and by_name[n] != "SUCCESS" and by_name[n] not in pending_states]
+    if not_green:
+        reasons.append("required checks not SUCCESS: " + ", ".join(f"{n}={by_name[n] or 'UNKNOWN'}" for n in not_green))
     if failed:
         reasons.append("required checks failed: " + ", ".join(str(c.get("name") or c) for c in failed[:5]))
     elif pending:
@@ -449,16 +464,21 @@ def confirm_merge(payload: dict[str, Any]) -> dict[str, Any]:
     base = payload.get("target_branch")
     actual_base = payload.get("merged_into")
     reasons: list[str] = []
+    # Fail closed: a dependent story starts only on a fully proven merge.
     if not got:
         reasons.append("merge SHA missing")
-    elif expected and got != expected:
+    if not expected:
+        reasons.append("expected_sha missing")
+    elif got and got != expected:
         reasons.append(f"merge SHA {got} != expected {expected}")
-    if base and actual_base and actual_base != base:
+    if not base or not actual_base:
+        reasons.append("target_branch or merged_into missing")
+    elif actual_base != base:
         reasons.append(f"merged into {actual_base} != {base}")
-    if payload.get("target_contains_sha") is False:
-        reasons.append("target branch does not contain merge SHA")
-    if payload.get("pr_state") not in {None, "MERGED", "merged"}:
-        reasons.append(f"PR state is {payload.get('pr_state')}, not MERGED")
+    if payload.get("target_contains_sha") is not True:
+        reasons.append("target branch not proven to contain merge SHA")
+    if payload.get("pr_state") not in {"MERGED", "merged"}:
+        reasons.append(f"PR state is {payload.get('pr_state') or 'missing'}, not MERGED")
     if reasons:
         return {"verdict": "BLOCKED", "reasons": reasons}
     return {"verdict": "CONFIRMED", "merge_sha": got}
@@ -1135,6 +1155,7 @@ def selftest() -> int:
             {
                 "expected_base": "develop",
                 "local_head": "sha10",
+                "verify_stamp": "VALID",
                 "pr": {"baseRefName": "develop", "headRefOid": "sha10", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"},
                 "checks": [{"name": "ci", "state": "PENDING"}],
                 "required_checks": ["ci"],
@@ -1188,17 +1209,25 @@ def selftest() -> int:
         )
         check("negative-behind-no-force", behind["verdict"], "BLOCKED")
 
-        allow = merge_gate(
-            {
-                "expected_base": "develop",
-                "local_head": "sha10",
-                "reviews_required": 0,
-                "pr": {"baseRefName": "develop", "headRefOid": "sha10", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"},
-                "checks": [{"name": "ci", "state": "SUCCESS"}],
-                "required_checks": ["ci"],
-            }
-        )
+        allow_payload = {
+            "expected_base": "develop",
+            "local_head": "sha10",
+            "verify_stamp": "VALID",
+            "reviews_required": 0,
+            "pr": {"baseRefName": "develop", "headRefOid": "sha10", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"},
+            "checks": [{"name": "ci", "state": "SUCCESS"}],
+            "required_checks": ["ci"],
+        }
+        allow = merge_gate(allow_payload)
         check("positive-merge-allow", allow["verdict"], "ALLOW")
+        # Fail closed: missing facts never ALLOW.
+        check("negative-empty-payload-blocked", merge_gate({})["verdict"], "BLOCKED")
+        for missing in ("verify_stamp", "required_checks", "expected_base", "local_head", "checks"):
+            partial = {k: v for k, v in allow_payload.items() if k != missing}
+            check(f"negative-missing-{missing}-blocked", merge_gate(partial)["verdict"], "BLOCKED")
+        skipped = dict(allow_payload, checks=[{"name": "ci", "conclusion": "SKIPPED"}])
+        check("negative-required-check-skipped-blocked", merge_gate(skipped)["verdict"], "BLOCKED")
+        check("negative-confirm-empty-blocked", confirm_merge({"merge_sha": "abc"})["verdict"], "BLOCKED")
         check("positive-merge-args-no-admin", allow["merge_args"], ["--squash", "--delete-branch"])
         st = advance(st, {"event": "merged", "merge_sha": "sha10"}, wave_items)["state"]
         conf = confirm_merge({"expected_sha": "sha10", "merge_sha": "sha10", "target_branch": "develop", "merged_into": "develop", "pr_state": "MERGED", "target_contains_sha": True})

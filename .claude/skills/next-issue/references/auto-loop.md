@@ -115,6 +115,11 @@ validation.
 - Required checks completed successfully on the **current** revision.
 - Required external approvals present when configured.
 
+The gate fails closed: a payload missing `expected_base`, `local_head`, `pr.baseRefName`,
+`pr.headRefOid`, `required_checks`, a SUCCESS state for each required check, or
+`verify_stamp: "VALID"` is `BLOCKED`, never `ALLOW`. `--confirm-merge` likewise needs
+`expected_sha`, `target_branch`, `merged_into`, `target_contains_sha: true` and `pr_state: MERGED`.
+
 ## Stop conditions
 
 Stop and persist `blocked` / `cancelled` / `complete` when: scope done; NO-GO;

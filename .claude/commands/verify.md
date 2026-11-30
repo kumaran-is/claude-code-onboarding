@@ -381,7 +381,9 @@ Run this block once from the repo root with `MODE=quick`, `MODE=full` or `MODE=p
 | Audit (pre-pr) | `npm audit --audit-level=high` | same |
 
 ```bash
+MODE="${MODE:-quick}" bash <<'WEB_GATE'
 # Web gate: Angular + React (Vite / CRA / Next) apps, nested roots included. MODE=quick|full|pre-pr.
+# Runs under bash like the Node gate: zsh (the macOS login shell) makes `status` read-only and aborts the helpers.
 MODE="${MODE:-quick}"; WEB_FAIL=0; WEB_BLOCKED=0; WEB_NOTRUN=0; WEB_RAN=0; WEB_ROOTS=""; TOP=$(pwd)
 SUMMARIZE="$TOP/.claude/scripts/summarize-test-log.py"
 summarize_log() { # log rc [framework] [json] — display only; the runner's $rc is the gate
@@ -493,6 +495,7 @@ EOF_ROOTS
 if [ "$WEB_FAIL" -ne 0 ]; then v=FAIL; elif [ "$WEB_BLOCKED" -ne 0 ]; then v=BLOCKED; elif [ -z "$WEB_ROOTS" ]; then v="NOT APPLICABLE"; elif [ "$WEB_RAN" -eq 0 ]; then v="NOT RUN"; else v=PASS; fi
 echo "WEB VERDICT: $v; $WEB_NOTRUN check(s) NOT RUN (not passes: report each with its reason)"
 [ "$v" = PASS ] || [ "$v" = "NOT APPLICABLE" ]
+WEB_GATE
 ```
 
 Proven on 2026-11-23, `MODE=full`, Node 26.13.1, against an Angular 22.3.0 workspace (`ng new` 22.3 output: zoneless, `@angular/build:unit-test`, TypeScript 6.0.3, Vitest 5.1.1, jsdom 31.0.1, angular-eslint 22.8.0) and a create-vite 9.3.4 React SPA (React 19.3.1, Vite 8.3.8, TypeScript 6.0.3, Vitest 5.1.1, ESLint 10.15.0, Playwright 1.65.1): clean apps → PASS (e2e ran 8 Playwright tests in Chromium); planted `const n: number = "x"` → typecheck + build FAIL in both (plus `ng test`, which compiles the app, and the React Playwright run, whose `webServer` builds it); an unknown template binding (NG8002) passes `tsc` and FAILs `ng test` and `ng build`; one changed assertion → unit FAIL only (Angular 1 of 2, React 4 of 4 failed); no lint setup → NOT RUN with verdict PASS (Angular: no `lint` target in `angular.json` → NOT RUN even with an `eslint.config.js` and a `lint` script present, because Angular lint runs only as `ng lint`); a planted `any` → `ng lint` FAIL; an `eslint.config.js.bak` alone is not a config (it used to make ESLint exit 2); no `node_modules` → BLOCKED. The previous line `npm run build -- --configuration=production --silent 2>&1 | tail -5; echo "EXIT:$?"` printed `EXIT:0` on a broken build (`--silent` is also rejected by `ng build`). In a multi-project Angular workspace, run `ng test <project>` / `ng build <project>` per project (UNVERIFIED — check `ng test --help` before relying on the no-argument form). Web UI tool choice: `.claude/rules/testing-tool-selection.md`.
@@ -502,32 +505,60 @@ Proven on 2026-11-23, `MODE=full`, Node 26.13.1, against an Angular 22.3.0 works
 Capture each command's OWN exit code (a pipe into `tail` reports `tail`'s status, not the tool's). Do **not** run only at the repo root: `check-verify-impact.py` lists every reached package (path-dep consumers included). Mixing package roots in one `flutter test` fabricates failures.
 
 ```bash
-# packages from impact JSON (flutter_packages); fall back to every pubspec.yaml with a flutter: key
-for pkg in $FLUTTER_PACKAGES; do
-  (
-    cd "$pkg" || exit 1
-    grep -q 'build_runner:' pubspec.yaml && { dart run build_runner build > /tmp/codegen-$pkg.log 2>&1; echo "CODEGEN EXIT ($pkg):$?"; tail -5 /tmp/codegen-$pkg.log; }
-    dart format --output=none --set-exit-if-changed . > /tmp/fmt-$pkg.log 2>&1; echo "FORMAT EXIT ($pkg):$?"; tail -5 /tmp/fmt-$pkg.log
-    flutter analyze --no-pub > /tmp/analyze-$pkg.log 2>&1; echo "ANALYZE EXIT ($pkg):$?"; tail -5 /tmp/analyze-$pkg.log
-    [ "$MODE" = quick ] && exit 0
-    flutter test > /tmp/test-$pkg.log 2>&1; rc=$?; echo "TEST EXIT ($pkg):$rc"
-    python3 .claude/scripts/summarize-test-log.py --log /tmp/test-$pkg.log --exit-code "$rc" --framework flutter
-  )
-done
-
-# Maestro — explicit executable step when configured (frozen, or iteration when flows exist).
-# Playwright is never a Flutter Android/iOS substitute.
-if [ "$MAESTRO_REQUIRED" = 1 ]; then
-  if command -v maestro >/dev/null 2>&1; then
-    for flow in $MAESTRO_FLOWS; do
-      maestro test "$flow" > /tmp/maestro.log 2>&1; rc=$?; echo "MAESTRO EXIT ($flow):$rc"
-    done
-  else
-    echo "MAESTRO: BLOCKED — maestro CLI not on PATH (device/emulator also required)"
-  fi
-else
-  echo "MAESTRO: NOT RUN — no flows configured or not a Flutter UI change (not a pass)"
+MODE="${MODE:-quick}" bash <<'FLUTTER_GATE'
+# Flutter gate, one run per package (nested included). MODE=quick|full|pre-pr. Runs under bash: zsh does not
+# word-split an unquoted list, and a package path such as apps/mobile must not become part of a log file name.
+set -u
+TOP=$(pwd); LOGS=$(mktemp -d); FL_FAIL=0; FL_BLOCKED=0; FL_RAN=0
+STAGE=iteration; [ "$MODE" = pre-pr ] && STAGE=frozen
+IMPACT=$(python3 "$TOP/.claude/scripts/check-verify-impact.py" --stage "$STAGE") || { echo "FLUTTER VERDICT: BLOCKED (check-verify-impact.py failed)"; exit 1; }
+jq_py() { printf '%s' "$IMPACT" | python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+PACKAGES=$(jq_py 'print("\n".join(d.get("flutter_packages") or []))')
+if [ -z "$PACKAGES" ]; then # fallback: every pubspec.yaml that depends on the Flutter SDK
+  PACKAGES=$(find . -maxdepth 4 \( -name .dart_tool -o -name build -o -name .git -o -name node_modules \) -prune -o -name pubspec.yaml -print \
+    | while IFS= read -r p; do grep -q 'sdk: flutter' "$p" && dirname "$p"; done)
 fi
+MAESTRO_REQUIRED=$(jq_py 'print(1 if (d.get("maestro") or {}).get("required") else 0)')
+MAESTRO_FLOWS=$(jq_py 'print("\n".join((d.get("maestro") or {}).get("flows") or []))')
+step() { # pkg label log cmd... -> the command's OWN exit code
+  local pkg="$1" label="$2" log="$3" rc; shift 3
+  (cd "$pkg" && "$@") > "$log" 2>&1; rc=$?
+  echo "$label EXIT ($pkg):$rc"; FL_RAN=$((FL_RAN + 1))
+  [ "$rc" -eq 0 ] || { tail -5 "$log"; FL_FAIL=1; }
+  return "$rc"
+}
+[ -n "$PACKAGES" ] || echo "FLUTTER: NOT APPLICABLE (no Flutter package found)"
+while IFS= read -r pkg <&3; do
+  [ -n "$pkg" ] || continue
+  safe=${pkg//\//_}
+  grep -q 'build_runner:' "$pkg/pubspec.yaml" && step "$pkg" CODEGEN "$LOGS/codegen-$safe.log" dart run build_runner build
+  step "$pkg" FORMAT "$LOGS/fmt-$safe.log" dart format --output=none --set-exit-if-changed .
+  step "$pkg" ANALYZE "$LOGS/analyze-$safe.log" flutter analyze --no-pub
+  [ "$MODE" = quick ] && continue
+  step "$pkg" TEST "$LOGS/test-$safe.log" flutter test; rc=$?
+  python3 "$TOP/.claude/scripts/summarize-test-log.py" --log "$LOGS/test-$safe.log" --exit-code "$rc" --framework flutter
+done 3<<EOF_PKGS
+$PACKAGES
+EOF_PKGS
+
+# Maestro: explicit executable step when the impact JSON requires it. Playwright is never a Flutter Android/iOS substitute.
+if [ "$MODE" = quick ]; then echo "MAESTRO: NOT RUN (quick mode; not a pass)"
+elif [ "$MAESTRO_REQUIRED" != 1 ]; then echo "MAESTRO: NOT RUN (impact JSON: not required for this change; not a pass)"
+elif [ -z "$MAESTRO_FLOWS" ]; then echo "MAESTRO: BLOCKED (required by the impact JSON but no flows are configured)"; FL_BLOCKED=1
+elif ! command -v maestro >/dev/null 2>&1; then echo "MAESTRO: BLOCKED (maestro CLI not on PATH; a device/emulator is also required)"; FL_BLOCKED=1
+else
+  while IFS= read -r flow <&3; do
+    [ -n "$flow" ] || continue
+    maestro test "$flow" > "$LOGS/maestro.log" 2>&1; rc=$?; echo "MAESTRO EXIT ($flow):$rc"
+    [ "$rc" -eq 0 ] || { tail -15 "$LOGS/maestro.log"; FL_FAIL=1; }
+  done 3<<EOF_FLOWS
+$MAESTRO_FLOWS
+EOF_FLOWS
+fi
+if [ "$FL_FAIL" -ne 0 ]; then v=FAIL; elif [ "$FL_BLOCKED" -ne 0 ]; then v=BLOCKED; elif [ -z "$PACKAGES" ]; then v="NOT APPLICABLE"; elif [ "$FL_RAN" -eq 0 ]; then v="NOT RUN"; else v=PASS; fi
+echo "FLUTTER VERDICT: $v (logs: $LOGS)"
+[ "$v" = PASS ] || [ "$v" = "NOT APPLICABLE" ]
+FLUTTER_GATE
 ```
 
 Count `error`, `warning` AND `info` findings from `flutter analyze`: on Flutter 3.50.1 it exits 1 on a single info, e.g. the
@@ -561,10 +592,11 @@ Exit 0 = PASS (or `NOT APPLICABLE` when no UI source exists) · 1 = FAIL (litera
 ### AI assets and evals (golden data, `prompts/`, governance records or AI code present; otherwise NOT APPLICABLE)
 
 ```bash
-python3 .claude/scripts/check-ai-assets.py --root . --json ai-assets.json > ai-assets.log 2>&1; echo "AI ASSETS EXIT:$?"; tail -20 ai-assets.log
+AI_OUT=$(mktemp -d) # outside the repo: gate output must not dirty the frozen tree
+python3 .claude/scripts/check-ai-assets.py --root . --json "$AI_OUT/ai-assets.json" > "$AI_OUT/ai-assets.log" 2>&1; echo "AI ASSETS EXIT:$?"; tail -20 "$AI_OUT/ai-assets.log"
 # full+ (Python AI services): the deterministic R1 tier only, scripted fake model, never a live provider
-uv run --no-sync pytest -m r1 -q --junit-xml=reports/pytest-r1.xml > r1.log 2>&1; rc=$?; echo "R1 EXIT:$rc"
-python3 .claude/scripts/summarize-test-log.py --log r1.log --exit-code "$rc" --framework pytest --junit reports/pytest-r1.xml
+uv run --no-sync pytest -m r1 -q --junit-xml="$AI_OUT/pytest-r1.xml" > "$AI_OUT/r1.log" 2>&1; rc=$?; echo "R1 EXIT:$rc"
+python3 .claude/scripts/summarize-test-log.py --log "$AI_OUT/r1.log" --exit-code "$rc" --framework pytest --junit "$AI_OUT/pytest-r1.xml"
 ```
 
 `check-ai-assets.py`: exit 0 = PASS, REVIEW (list each item for the human) or NOT_APPLICABLE · 1 = a BLOCK finding (missing dataset manifest, invalid manifest, prompt card or governance record, secret in a prompt, golden, notebook or eval-report file, prompt label `latest`) → FAIL; REVIEW includes unpinned model ids and LiteLLM fallback defaults · 3 = BLOCKED (a delegate validator is missing or crashed). ADVISORY lines are pattern-only and never count as pass or fail. R1: no `r1` marker → NOT RUN; executed count 0 → FAIL. Judged (R2), red-team and live-provider suites are NOT RUN here (`eval-guide/reference/ci-tiers.md`).

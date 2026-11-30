@@ -24,7 +24,7 @@ Official docs do not mention `.mcp.json`. Observed: `--loop=claude` always write
 | This toolkit | **Do not** run `init-agents`. **Do not** copy the three agents into `.claude/agents/`. **Do not** add a `playwright-test` server to kit `.mcp.json`. Lint R8 fails closed if those land here. |
 | Product Angular/React app | Pin `@playwright/test@1.65.1`, then the **backup → init-agents → merge** sequence below. Never run `init-agents` against this toolkit tree. |
 
-If `.claude/agents/playwright-test-planner.md` (and generator/healer) are missing, **or** this session has no `playwright-test` MCP tools (`planner_setup_page`, `generator_write_test`, `test_debug`), treat Planner/Generator/Healer as **NOT RUN** (say why). Write or update specs by hand from [playwright-test-suite.md](playwright-test-suite.md). Do not invent a kit-local copy of the agents, and do not add that server to the toolkit `.mcp.json`.
+If the product repo's agent files (`playwright-test-planner.md`, generator and healer, in that repo's own agents folder) are missing, **or** this session has no `playwright-test` MCP tools (`planner_setup_page`, `generator_write_test`, `test_debug`), treat Planner/Generator/Healer as **NOT RUN** (say why). Write or update specs by hand from [playwright-test-suite.md](playwright-test-suite.md). Do not invent a kit-local copy of the agents, and do not add that server to the toolkit `.mcp.json`.
 
 `playwright-cli install --skills` is a **different** install (Playwright CLI skill). It remains forbidden in this toolkit (`SKILL.md` "Official agent skill").
 

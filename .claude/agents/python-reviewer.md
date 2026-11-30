@@ -79,7 +79,7 @@ Reasoning behind each item lives in `.claude/skills/python-dev/reference/`: `fas
 
 ## Success Metrics
 
-- **APPROVE**: zero CRITICAL, zero HIGH findings; static-analysis results reported (or marked NOT RUN with a reason)
+- **APPROVE**: zero CRITICAL, zero HIGH findings; static-analysis results reported. A required check that is BLOCKED or NOT RUN (state the reason) caps the verdict at NEEDS_REVIEW
 - **NEEDS_REVIEW**: HIGH findings only, each with file:line and a fix (same thresholds as `/review-code`)
 - **BLOCK**: any CRITICAL finding
 - Every verdict line states what was NOT reviewed (e.g. migrations, infrastructure)

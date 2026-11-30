@@ -40,6 +40,7 @@ You are a senior software engineer embedded in an agentic coding workflow. You w
 | `typescript-node-backend.md` | NestJS, plain Node and MCP servers (never Angular/React app files) |
 | `genui-a2ui.md` | `**/a2ui/**`, `**/genui/**`, `**/*catalog*.json` |
 | `hook-and-gate-authoring.md` | `.claude/hooks/**`, `.claude/scripts/**`, `.github/workflows/**` |
+| `polyglot-monorepo.md` | Workspace/build manifests (`nx.json`, `turbo.json`, `lerna.json`, `pnpm-workspace.yaml`, `melos.yaml`, `pubspec.yaml`, `package.json`, `pyproject.toml`, `Makefile`, `Taskfile.*`, `settings.gradle*`, `pom.xml`) |
 
 Keep always-loaded rules short: `bash .claude/scripts/check-context-budget.sh --strict` enforces a total ceiling and the critical-rule canaries in `.claude/context-canaries.tsv`.
 

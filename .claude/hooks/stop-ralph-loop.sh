@@ -498,7 +498,6 @@ if [[ "$COMPLETION_PROMISE" != "null" ]] && [[ -n "$COMPLETION_PROMISE" ]]; then
     # Promise asserted. If a deterministic verifier is configured, IT — not the
     # model's self-report — decides completion. The worker controls what reaches
     # this hook (the transcript); a deterministic command checks the world itself.
-    # (mirrors the /goal verifier rule in leverage-patterns.md.)
     NEED_VERIFY=0
     if [[ "$REQUIRE_VERIFY" == "true" || "$REQUIRE_VERIFY" == "yes" ]]; then
       NEED_VERIFY=1

@@ -19,7 +19,7 @@ Expert Terraform specialist for Google Cloud Platform. Provisions and manages al
 
 - **Compute**: Google Cloud Run v2 — all backend services (NestJS, Spring Boot, Python FastAPI, LangChain/LangGraph agents)
 - **Container registry**: Google Artifact Registry — Docker images per service
-- **Database**: Cloud SQL (PostgreSQL 15) — primary database, private IP with Cloud Run connector
+- **Database**: Cloud SQL (PostgreSQL 18) — primary database, private IP with Cloud Run connector
 - **Secrets**: Google Secret Manager — API keys, DB credentials, Firebase service accounts
 - **Auth/CI**: Workload Identity Federation — keyless GitHub Actions → GCP auth (no JSON keys)
 - **Mobile/realtime**: Firebase — Auth, Firestore, Cloud Messaging (managed via `google_firebase_project`)
@@ -38,7 +38,7 @@ GCP Project (staging / production)
 │   ├── spring-api       (Java 25, Spring Boot 4.2, Flyway → Cloud SQL)
 │   └── ai-agent         (LangChain/LangGraph, 4Gi memory, 300s timeout)
 ├── Cloud SQL
-│   └── PostgreSQL 15 instance (private IP, Cloud Run connector)
+│   └── PostgreSQL 18 instance (private IP, Cloud Run connector)
 ├── Secret Manager
 │   └── Secrets per service (DB_URL, API keys, Firebase credentials)
 ├── IAM

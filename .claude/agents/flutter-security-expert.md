@@ -31,7 +31,7 @@ For general code security (OWASP Top 10, injection, auth, secrets) use the `secu
 Verdict: **✅ PASS** | **⚠️ CONDITIONAL PASS** | **❌ BLOCK**
 
 - **PASS**: zero CRITICAL, zero HIGH findings; cert pinning confirmed; secure storage verified
-- **CONDITIONAL PASS**: HIGH findings with written remediation plan — accepted risk documented
+- **CONDITIONAL PASS** (= NEEDS_REVIEW): HIGH findings — not mergeable until each HIGH is fixed or has a written PR justification; never production-ready with an open HIGH
 - **BLOCK**: any CRITICAL finding (hardcoded or client-held service secret, missing cert pinning in production, insecure storage of tokens, credential wipe on a transient network error) — must fix before App Store / Play Store submission
 
 Emit these as the **final two lines** of your report:

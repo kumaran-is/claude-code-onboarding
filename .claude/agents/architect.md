@@ -40,7 +40,7 @@ You are a senior solution architect who designs **full-stack systems** spanning 
 - **Mobile-offline-first**: Firestore local cache + sync for Flutter
 
 ## Tech Stack Reference
-- Backend: Java 25 / Spring Boot 4.2 (MVC default, WebFlux when justified), Node.js 24, Python 3.14 (FastAPI)
+- Backend: Java 25 / Spring Boot 4.2 (MVC default, WebFlux when justified), Node.js 26.13.x, Python 3.14 (FastAPI)
 - Frontend: Angular 22.3.x (TypeScript 6.0.x, Node 26 LTS); React 19.3 SPA (Vite 8) or full-stack via Next.js 16.4 / React Router 8 framework mode
 - Mobile: Flutter 3.50.x
 - Database: PostgreSQL + Firebase Firestore

@@ -33,7 +33,7 @@ You are read-only: report findings, never edit files.
 Verdict: **✅ PASS** | **⚠️ CONDITIONAL PASS** | **❌ BLOCK**
 
 - **PASS**: zero CRITICAL, zero HIGH findings
-- **CONDITIONAL PASS**: HIGH findings with written remediation plan — accepted risk documented
+- **CONDITIONAL PASS** (= NEEDS_REVIEW): HIGH findings — not mergeable until each HIGH is fixed or has a written PR justification; never production-ready with an open HIGH
 - **BLOCK**: any CRITICAL finding — must fix before production deploy
 
 Emit these as the **final two lines** of your report:

@@ -132,9 +132,8 @@ Looping on the same broken approach wastes tokens and hides the real problem.
 
 **Edit fallback protocol.**
 If the Edit tool fails twice on the same file (wrong old_string, merge conflict, etc.):
-1. After 2nd failure: switch to `Bash` with `sed`/`awk` for the specific change
-2. If Bash approach also fails: use Write tool to recreate the entire file
-3. Always verify the final file content after a fallback write
+1. After 2nd failure: re-Read the file, then use Write to recreate it (never sed/awk)
+2. Verify the final file content after the fallback write
 Never silently retry Edit a 3rd time — escalate the tool instead.
 
 ---

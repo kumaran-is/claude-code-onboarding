@@ -2,6 +2,10 @@
 
 Angular 22+ validation patterns, error messages, and accessibility for forms using daisyUI 5.8.2 + Tailwind CSS 4.3.5.
 
+> **Scope:** validator examples target typed reactive forms (`FormBuilder`, `Validators`) and are for existing
+> reactive-forms code. New forms use Signal Forms (`@angular/forms/signals`, stable in v22) with `[formField]` and
+> schema validators: `angular/references/signal-forms.md`.
+
 ---
 
 ## Section B: Validation Timing Strategy

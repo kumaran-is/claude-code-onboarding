@@ -67,10 +67,9 @@ Use this skill when configuring Tailwind v4, using CSS-first theme and design to
 
 ```css
 @theme {
-  /* Colors - use semantic names */
-  --color-primary: oklch(0.7 0.15 250);
-  --color-surface: oklch(0.98 0 0);
-  --color-surface-dark: oklch(0.15 0 0);
+  /* App-only colour tokens. Role colours (primary, base-*, error…) belong to the UI kit:
+     daisyUI → @plugin "daisyui/theme" (§7); Spartan → its :root / :root.dark variables. One name for light and dark. */
+  --color-brand: oklch(0.7 0.15 250);
 
   /* Spacing: keep the single multiplier; p-4 = calc(var(--spacing) * 4) */
   --spacing: 0.25rem;
@@ -179,7 +178,7 @@ Use logical utilities so the layout mirrors under `dir="rtl"`: `ms-*`/`me-*` (no
 
 ## 5. Dark Mode
 
-The workspace standard is **daisyUI semantic colours switched by `data-theme` on `<html>`**. v3's `darkMode: 'class' | 'media' | 'selector'` config no longer exists in v4.
+The dark switch depends on the Angular UI mode (`bash .claude/scripts/angular-ui-mode.sh detect <workspace>`; `angular-spa/reference/ui-mode-selection.md` §1): `daisyui` and `hybrid` use **`data-theme` on `<html>`** (hybrid redefines the `dark` variant onto it, §6 there); `spartan` uses the **`.dark` class on `<html>`** (the preset declares `@custom-variant dark (&:is(.dark *))` and the variables switch on `:root.dark`, §3 there). v3's `darkMode: 'class' | 'media' | 'selector'` config no longer exists in v4. The rest of this section is the daisyUI mode.
 
 | Mechanism | Behaviour |
 |---|---|
@@ -197,6 +196,7 @@ The workspace standard is **daisyUI semantic colours switched by `data-theme` on
 The theme service (stored choice, else `prefers-color-scheme`; guarded `localStorage`; `data-theme` on
 `<html>` via `DOCUMENT`) is canonical in `angular-spa/reference/daisyui-v5-components.md` → Theme System.
 Do not write a second one: a service that always starts at `'light'` switches off a user's dark preference.
+Spartan mode reuses the same service logic with `classList.toggle('dark', isDark)` instead of `setAttribute('data-theme', …)`.
 
 **Prevent the theme flash.** The service runs after bootstrap, so the first paint uses the default theme. Add a tiny blocking script in `index.html` `<head>` that sets `data-theme` before paint. Under a strict CSP, allow it with a `'sha256-…'` hash, not `'unsafe-inline'`.
 
@@ -393,7 +393,7 @@ Before delivering any Tailwind changes:
 1. Confirm no `tailwind.config.js` was created — v4 uses `@theme {}` in CSS only
 2. Grep changed templates: `grep -n "bg-blue-\|text-blue-\|bg-red-" <file>` — zero raw primitive colors in Angular templates
 3. Grep for arbitrary values: `grep -c "\[" <file>` — minimize; each must be justified
-4. Confirm dark mode uses `data-theme` (daisyUI). If `dark:` utilities exist, `styles.css` declares the `@custom-variant dark` line
+4. Confirm dark mode matches the UI mode (`bash .claude/scripts/angular-ui-mode.sh detect <workspace>`): `daisyui`/`hybrid` → `data-theme` on `<html>`, and if `dark:` utilities exist `styles.css` declares the `@custom-variant dark` line on `data-theme`; `spartan` → `.dark` class on `<html>` (preset variant, no `data-theme`)
 5. No `--spacing-xs/sm/md/lg/xl` tokens in `@theme`; legacy/global CSS is imported with `layer(base)`; every `@import` precedes other rules
 6. No daisyUI 4 classes (`input-bordered`, `form-control`, `label-text`, `btn … loading`, `card-bordered`, `btn-group`); v5 equivalents are `input`, `fieldset`/`fieldset-legend`, `label`, `<span class="loading loading-spinner">` inside the button, `card-border`, `join`
 7. Run `ng build` and grep the output CSS for one daisyUI class (for example `.btn-primary`). If `@plugin` appears verbatim in the output, PostCSS is misconfigured (`angular-spa/reference/tailwind-v4-config.md`)

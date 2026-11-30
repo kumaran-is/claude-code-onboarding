@@ -14,7 +14,7 @@ metadata:
 
 # Angular Developer Guidelines
 
-> **House override (this repo):** create workspaces only with `/scaffold-angular-app` (pinned `@angular/cli@22.3.0`, never `@latest`, UI mode question); E2E is Playwright only. Everything else below applies as written.
+> **House override (this repo):** create workspaces only with `/scaffold-angular-app` (pinned `@angular/cli@22.3.0`, never `@latest`, UI mode question); E2E is Playwright only. Unit tests run with `ng test` on Vitest (`@angular/build:unit-test`), not Karma, wherever a reference names Karma. `console.log` in reference examples is illustrative only; production code logs through the app's logger (no `console.*`). Everything else below applies as written.
 
 ## Iron Law
 

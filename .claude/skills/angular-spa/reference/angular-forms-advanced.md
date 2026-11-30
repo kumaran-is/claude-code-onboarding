@@ -3,6 +3,10 @@
 Multi-step forms, dynamic fields, form arrays, and file upload patterns.
 Angular 22+ with daisyUI 5.8.2 + Tailwind CSS 4.3.5. Standalone, OnPush, signal-based.
 
+> **Scope:** the form examples use typed reactive forms (`FormBuilder`, `ReactiveFormsModule`) and are for existing
+> reactive-forms code. New forms use Signal Forms (`@angular/forms/signals`, stable in v22) with `[formField]`:
+> `angular/references/signal-forms.md`.
+
 ---
 
 ## Section D: Multi-Step Wizard Pattern

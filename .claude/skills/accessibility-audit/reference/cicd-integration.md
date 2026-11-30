@@ -4,17 +4,25 @@ GitHub Actions workflows for automated accessibility testing. Add to existing pi
 
 ## Angular — Add to Existing CI Pipeline
 
-Add these steps to your existing Angular GitHub Actions workflow (after `ng build`):
+Add the scan tools as pinned devDependencies once, so `npm ci` installs them from the lockfile and CI never downloads an unpinned package (verified latest stable 2026-11-29):
+
+```bash
+npm i -D -E pa11y-ci@5.0.0 wait-on@9.5.1 serve@14.2.8
+```
+
+Add these steps to your existing Angular GitHub Actions workflow (after `ng build --configuration=production`). They scan the built `dist/` output, not a dev server:
 
 ```yaml
 # In your existing .github/workflows/ci.yml — add these steps after build
 
-      - name: Start Angular dev server for a11y scan
-        run: npx ng serve --configuration=production &
+      - name: Serve the production build for a11y scan
+        # Angular 22 application builder output: dist/<project>/browser; -s = SPA fallback to index.html
+        run: npm exec --no -- serve -s dist/<project>/browser -l 4200 &
         working-directory: ./frontend  # adjust to your Angular app path
 
-      - name: Wait for Angular server
-        run: npx wait-on http://localhost:4200 --timeout 60000
+      - name: Wait for the static server
+        run: npm exec --no -- wait-on http://localhost:4200 --timeout 60000
+        working-directory: ./frontend
 
       - name: Run axe accessibility scan
         run: npm run test:a11y
@@ -23,7 +31,7 @@ Add these steps to your existing Angular GitHub Actions workflow (after `ng buil
         # The spec uses .withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']) (angular-a11y-automated.md §1)
 
       - name: Run pa11y-ci scan
-        run: npx pa11y-ci --config .pa11yci.json
+        run: npm exec --no -- pa11y-ci --config .pa11yci.json
         working-directory: ./frontend
 
       - name: Upload a11y report
@@ -34,7 +42,7 @@ Add these steps to your existing Angular GitHub Actions workflow (after `ng buil
           path: frontend/a11y-report/
           retention-days: 14
 
-      - name: Stop Angular server
+      - name: Stop static server
         if: always()
         run: kill $(lsof -t -i:4200) || true
 ```
@@ -111,8 +119,8 @@ on:
 
 jobs:
   a11y-angular:
+    # Scoped by `on.pull_request.paths` above; `pull_request.changed_files` is a count, not a list of paths.
     runs-on: ubuntu-latest
-    if: contains(github.event.pull_request.changed_files, 'frontend/')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
@@ -135,15 +143,16 @@ jobs:
         run: npx playwright install --with-deps chromium
         working-directory: ./frontend
 
-      - name: Start server and run axe scan
+      - name: Serve the build and run axe scan
+        # pa11y-ci, wait-on and serve are pinned devDependencies (see the Angular section above)
         run: |
-          npx ng serve --configuration=production &
-          npx wait-on http://localhost:4200 --timeout 60000
+          npm exec --no -- serve -s dist/<project>/browser -l 4200 &
+          npm exec --no -- wait-on http://localhost:4200 --timeout 60000
           npm run test:a11y
         working-directory: ./frontend
 
       - name: Run pa11y-ci
-        run: npx pa11y-ci --config .pa11yci.json
+        run: npm exec --no -- pa11y-ci --config .pa11yci.json
         working-directory: ./frontend
 
       - name: Upload report

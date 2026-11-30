@@ -2,7 +2,7 @@
 name: spartan
 description: "Manages spartan/ui, the Angular UI library - adding, composing, fixing, debugging, and styling UI with the Brain (headless primitives) and Helm (styled) layers. Provides project context, component APIs, and usage examples. Applies when working with spartan/ui, @spartan-ng/brain, @spartan-ng/helm, the @spartan-ng/cli generators, or any Angular project with a components.json file. Not for React/shadcn projects (shadcn skill). Also triggers for \"spartan init\", \"add a spartan component\", or \"set up spartan/ui\"."
 user-invocable: false
-source: "official (spartan-ng/spartan skills/spartan at tag v1.10.1, commit 1905e03; MIT). Body vendored with house edits: the 1.10.1 pin paragraph, healthcheck --autoFix only after approval, and pinned installs in cli.md, mcp.md and customization.md; frontmatter: description joined onto one line (same text) and source, last-reviewed, metadata added; plus a house Iron Law"
+source: "official (spartan-ng/spartan skills/spartan at tag v1.10.1, commit 1905e03; MIT). Body vendored with house edits: the 1.10.1 pin paragraph, healthcheck --autoFix only after approval, the quick-reference init/ui-theme house note, and pinned installs in cli.md, mcp.md and customization.md; frontmatter: description joined onto one line (same text) and source, last-reviewed, metadata added; plus a house Iron Law"
 last-reviewed: "2026-11-24"
 metadata:
   triggers: spartan, spartan/ui, spartan-ng, @spartan-ng/brain, @spartan-ng/helm, @spartan-ng/cli, helm component, brain primitive, components.json, hlmBtn
@@ -163,7 +163,7 @@ Read the rule file before doing the related work:
 ## Quick reference
 
 ```bash
-# Initialize (creates components.json, wires Tailwind + preset)
+# Initialize (wires Tailwind + preset; see the house note below about components.json)
 npx nx g @spartan-ng/cli:init
 ng g @spartan-ng/cli:init
 
@@ -180,3 +180,8 @@ npx nx g @spartan-ng/cli:ui-theme
 # Scan + auto-fix deprecated APIs/imports after an upgrade
 npx nx g @spartan-ng/cli:healthcheck            # report only; add --autoFix only after the human approves the changes
 ```
+
+> **House note (local edit, not upstream):** in 1.10.1 `init` does **not** write `components.json` (`cli.md` → `init`);
+> non-interactive runs write it before the first `ui` run. Run `init --theme=<name>` once and do **not** also run
+> `ui-theme`: it is not idempotent and appends a second copy of the imports and variables. Canonical sequence:
+> `angular-spa/reference/ui-mode-selection.md` §3.

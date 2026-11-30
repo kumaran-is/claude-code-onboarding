@@ -1,8 +1,9 @@
 # Form Patterns & Dialog/Modal Patterns
 
-Forms here use **typed reactive forms** — the production default on Angular 22.x. Signal Forms
-(`@angular/forms/signals`) are stable in v22 and the default for new forms; see `angular/references/signal-forms.md` before
-using them. Field-level validation catalogues live in `angular-spa/reference/angular-forms-validation.md`.
+Forms here use **typed reactive forms**: this pattern is for existing reactive-forms code. New forms use Signal Forms
+(`@angular/forms/signals`, stable in v22) with `[formField]`; see `angular/references/signal-forms.md`. The in-flight guard,
+server-error mapping and dialog patterns below apply to both. Field-level validation catalogues live in
+`angular-spa/reference/angular-forms-validation.md`.
 
 ## Form with Validation, In-Flight Guard and Server Errors
 

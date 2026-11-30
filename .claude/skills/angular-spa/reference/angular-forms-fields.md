@@ -3,6 +3,10 @@
 Angular 22+ form field components using daisyUI 5.8.2 + Tailwind CSS 4.3.5.
 All components use standalone, OnPush, and signal-based APIs.
 
+> **Scope:** the form examples use typed reactive forms (`FormBuilder`, `ReactiveFormsModule`) and are for existing
+> reactive-forms code. New forms use Signal Forms (`@angular/forms/signals`, stable in v22) with `[formField]`:
+> `angular/references/signal-forms.md`.
+
 ---
 
 ## Section A: Component Selection Framework

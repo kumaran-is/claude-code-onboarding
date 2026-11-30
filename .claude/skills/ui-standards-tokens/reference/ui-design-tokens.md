@@ -92,7 +92,7 @@ class ResponsiveLayout extends StatelessWidget {
 
 ## Design Token Taxonomy (7 Categories)
 
-Each category is shown with Flutter (Dart) and Angular (CSS variables) equivalents.
+Each category is shown with its Flutter (Dart) and Angular (Tailwind / UI-mode) equivalent.
 
 ### 1. Color Tokens (3-Tier Hierarchy)
 
@@ -101,77 +101,31 @@ Primitive → Semantic → Component
 ```
 
 - **Flutter:** `ThemeData.colorScheme` exposes Material 3 color roles — `primary`, `onPrimary`, `secondary`, `surface`, `error`, `surfaceContainerHighest`, etc.
-- **Angular/CSS:**
-  ```css
-  /* Primitive */
-  --color-blue-500: #3B82F6;
-
-  /* Semantic */
-  --color-primary: var(--color-blue-500);
-
-  /* Component */
-  --button-bg-primary: var(--color-primary);
-  ```
+- **Angular:** no hand-written primitive/semantic CSS layer and no hex values; the workspace UI mode (`bash .claude/scripts/angular-ui-mode.sh detect`) names the one authority (`design-system/reference/token-governance.md` §1):
+  - `daisyui`: role colours (`--color-primary`, `--color-base-100`…) live in `@plugin "daisyui/theme"` blocks in `src/styles.css` (`angular-spa/reference/daisyui-v5-components.md`); components use `bg-primary`, `text-base-content`.
+  - `spartan`: the `:root` / `:root.dark` CSS variables `init --theme` writes, mapped in `@theme inline` (`angular-spa/reference/ui-mode-selection.md` §3); components use `bg-primary`, `text-muted-foreground`.
+  - `hybrid`: daisyUI's theme owns the values and Spartan's variables are mapped onto it (`ui-mode-selection.md` §6).
 - **Rule:** NEVER use primitive colors directly in components — always go through the semantic layer.
 
 ### 2. Spacing Tokens
 
 - **Flutter:** `AppSpacing.xs/sm/md/lg/xl/xxl` (see above). All values follow a 4px base scale.
-- **Angular/CSS:**
-  ```css
-  /* Primitive */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-4: 16px;
-  --space-6: 24px;
-  --space-8: 32px;
-
-  /* Semantic (prefixed names; see the warning below) */
-  --space-gutter: var(--space-4);
-  --space-section: var(--space-8);
-  ```
-  Tailwind 4: the scale is one multiplier, `@theme { --spacing: 0.25rem; }`, so `p-2` = 8px, `p-4` = 16px, `p-6` = 24px. Numeric utilities **are** the token scale. Never define `--spacing-xs/sm/md/lg/xl` inside `@theme`: Tailwind then compiles `max-w-md` to `max-width: var(--spacing-md)` and every `max-w-*` container collapses (verified, Tailwind 4.3.5). Details: `tailwind-patterns` §2.
+- **Angular (all UI modes):** no `--space-*` px variables; spacing is the Tailwind scale (`token-governance.md` §1). Tailwind 4: the scale is one multiplier, `@theme { --spacing: 0.25rem; }`, so `p-2` = 8px, `p-4` = 16px, `p-6` = 24px. Numeric utilities **are** the token scale. Never define `--spacing-xs/sm/md/lg/xl` inside `@theme`: Tailwind then compiles `max-w-md` to `max-width: var(--spacing-md)` and every `max-w-*` container collapses (verified, Tailwind 4.3.5). Details: `tailwind-patterns` §2.
 
 ### 3. Typography Tokens
 
 - **Flutter:** `Theme.of(context).textTheme.*` — 15 roles from `displayLarge` down to `labelSmall`. Never use raw `TextStyle(fontSize: ...)`.
-- **Angular/CSS:**
-  ```css
-  --font-sans: 'Inter', sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-  --font-size-sm: 0.875rem;
-  --font-size-base: 1rem;
-  --font-size-lg: 1.125rem;
-  --font-size-xl: 1.25rem;
-  --font-weight-normal: 400;
-  --font-weight-semibold: 600;
-  --font-weight-bold: 700;
-  ```
-  Never use hardcoded `px` font sizes in Angular component CSS.
+- **Angular (all UI modes):** the Tailwind type scale is the token set: `text-sm`/`text-base`/`text-lg`, `font-semibold`. Only the font families are app-defined, once, in `@theme` (`--font-sans`, `--font-mono`); no hand-written `--font-size-*` layer (`token-governance.md` §1). Never use hardcoded `px` font sizes in Angular component CSS.
 
 ### 4. Border & Radius Tokens
 
 - **Flutter:** `AppRadius.sm/md/lg/xl/full` (see above).
-- **Angular/CSS:**
-  ```css
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-full: 9999px;
-  ```
-  daisyUI mapping: `rounded-sm`, `rounded-md`, `rounded-lg`, `rounded-full`.
+- **Angular:** Tailwind radius utilities (`rounded-sm`, `rounded-md`, `rounded-lg`, `rounded-full`); no px `--radius-*` layer. Component radii belong to the UI-mode authority: daisyUI's `--radius-box` / `--radius-field` / `--radius-selector` in `@plugin "daisyui/theme"`, Spartan's `--radius` variable (`spartan/customization.md`; hybrid maps it to `--radius-box`, `ui-mode-selection.md` §6).
 
 ### 5. Shadow Tokens
 
 - **Flutter:** `Theme.of(context).cardTheme.elevation` for card elevation, or `BoxShadow` via `ThemeData` extensions. Never hardcode `BoxShadow` values inline.
-- **Angular/CSS:**
-  ```css
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.05);
-  --shadow-md: 0 4px 6px rgb(0 0 0 / 0.1);
-  --shadow-lg: 0 10px 15px rgb(0 0 0 / 0.1);
-  --shadow-focus-primary: 0 0 0 3px var(--color-primary);
-  ```
-  daisyUI utilities: `shadow-sm`, `shadow-md`, `shadow-xl`.
+- **Angular:** Tailwind shadow utilities (`shadow-sm`, `shadow-md`, `shadow-xl`) and focus rings via `ring-*` on semantic colours (`focus-visible:ring-2 ring-primary`); no hand-written `--shadow-*` values.
 
 ### 6. Motion Tokens
 
@@ -183,30 +137,13 @@ Primitive → Semantic → Component
   ```
   Always respect `MediaQuery.disableAnimationsOf(context)` — skip or shorten animations when true. Start/stop looping
   controllers in `didChangeDependencies`, not in `build()`, because the setting can change while the screen is open.
-- **Angular/CSS:**
-  ```css
-  --duration-fast: 150ms;
-  --duration-normal: 200ms;
-  --duration-slow: 300ms;
-  --ease-out: cubic-bezier(0, 0, 0.2, 1);
-
-  @media (prefers-reduced-motion: reduce) {
-    --duration-fast: 0ms;
-    --duration-normal: 0ms;
-    --duration-slow: 0ms;
-  }
-  ```
+- **Angular:** Tailwind transition utilities (`duration-150`, `duration-200`, `duration-300`, `ease-out`) and the `motion-safe:` / `motion-reduce:` variants (`motion-reduce:transition-none`) to honour `prefers-reduced-motion`.
 
 ### 7. Z-Index Tokens (Angular Only)
 
 Flutter uses `Stack` and `Overlay` for layering — there are no z-index tokens.
 
-```css
---z-dropdown:       1000;
---z-modal-backdrop: 1040;
---z-modal:          1050;
---z-tooltip:        1070;
-```
+Use Tailwind `z-*` utilities (`z-10` … `z-50`) and keep the layering order in one place; daisyUI and Spartan overlays (modal, dropdown, tooltip) already set their own stacking, so do not add a parallel `--z-*` scale.
 
 ---
 
@@ -229,19 +166,15 @@ Component token format (both platforms):
 
 ## Theme Switching
 
-### Angular (CSS custom properties)
+### Angular (per UI mode)
 
-```css
-:root {
-  --color-primary: #3B82F6;
-  --color-background: #FFFFFF;
-}
+Light and dark values live in the mode's one token authority (`design-system/reference/token-governance.md` §1), never in a hand-written `:root[data-theme="dark"]` block:
 
-:root[data-theme="dark"] {
-  --color-primary: #60A5FA;
-  --color-background: #111827;
-}
-```
+| UI mode | Dark switch | Where the values live |
+|---|---|---|
+| `daisyui` | `data-theme` on `<html>` | `@plugin "daisyui/theme"` blocks (`angular-spa/reference/daisyui-v5-components.md` → Theme System) |
+| `spartan` | `.dark` class on `<html>` | `:root` / `:root.dark` variables written by `init --theme` (`angular-spa/reference/ui-mode-selection.md` §3) |
+| `hybrid` | `data-theme` drives both | daisyUI theme, Spartan variables mapped onto it (`ui-mode-selection.md` §6) |
 
 ### Flutter (ThemeData / brightness)
 

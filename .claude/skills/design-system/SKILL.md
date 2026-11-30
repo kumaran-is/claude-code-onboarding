@@ -54,8 +54,14 @@ What are you working on?
     |
     +-- Angular (src/app/**/*.ts|html|scss)
     |   |
-    |   +-- Component styling (daisyUI classes, semantic tokens)
+    |   +-- FIRST: detect the UI mode → bash .claude/scripts/angular-ui-mode.sh detect <workspace>
+    |   |   → Read: .claude/skills/angular-spa/reference/ui-mode-selection.md (modes, component owner per mode)
+    |   |
+    |   +-- Component styling, daisyui mode (daisyUI classes, semantic tokens)
     |   |   → Read: .claude/skills/angular-spa/reference/daisyui-v5-components.md
+    |   |
+    |   +-- Component styling, spartan / hybrid mode (Helm components, Spartan variables; hybrid ownership §4/§6)
+    |   |   → Load the spartan skill + ui-mode-selection.md
     |   |
     |   +-- Tailwind config (spacing, breakpoints, CSS vars)
     |   |   → Read: .claude/skills/angular-spa/reference/tailwind-v4-config.md
@@ -68,6 +74,12 @@ What are you working on?
     |   |
     |   +-- Tailwind 4 / daisyUI 5 patterns (themes, dark mode, layers, RTL utilities)
     |       → Read: .claude/skills/tailwind-patterns/SKILL.md
+    |
+    +-- React (src/**/*.tsx|jsx)
+    |   |
+    |   +-- Tokens, theming, shadcn/ui components (Tailwind 4, Base UI)
+    |       → Read: .claude/skills/react-spa/reference/tailwind-shadcn.md
+    |       → Load the shadcn skill (CLI, components.json, registry)
     |
     +-- Cross-stack (interaction contracts, states, i18n, accessibility, visual direction)
         |
@@ -122,7 +134,8 @@ These are non-negotiable. Hookify rules warn at write time (advisory: the write 
 - **NEVER** hardcode hex values (`#3b82f6`, `Color(0xFF...)`)
 - **NEVER** use `rgb()`, `rgba()`, `hsl()`, `hsla()` literals
 - **Flutter:** Use `Theme.of(context).colorScheme.*`; `Color.withOpacity` is deprecated — use `withValues(alpha: ...)`. State colours use `WidgetStateProperty`/`WidgetState` (`MaterialStateProperty` is deprecated). Import widgets from `package:material_ui/material_ui.dart` (Flutter >= 3.47)
-- **Angular:** Use daisyUI semantic tokens (`bg-primary`, `text-base-content`)
+- **Angular:** Use the UI mode's semantic tokens: daisyUI (`bg-primary`, `text-base-content`); Spartan / hybrid (`bg-primary`, `text-muted-foreground`; hybrid maps Spartan variables onto daisyUI's theme)
+- **React:** Use shadcn semantic tokens (`bg-primary`, `text-muted-foreground`) from `src/index.css`
 
 ### Spacing
 - **NEVER** use raw numeric spacing in Flutter (`EdgeInsets.all(16)`) or arbitrary values on the web (`p-[13px]`, `style="margin: 12px"`)

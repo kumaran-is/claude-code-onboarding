@@ -401,7 +401,7 @@ I applied the same rules: my only repo write is this report, and every probe ran
 
 ## 8. P2 close-gaps round (2026-11-26)
 
-Implementer notes (independent review follows). Durable matrix: [`design-system-requirements-matrix.md`](design-system-requirements-matrix.md). No commit/push this round. Property Harbor untouched. Always-loaded budget unchanged at 60,342 / 62,000.
+Implementer notes (independent review follows). Durable matrix: [`design-system-requirements-matrix.md`](design-system-requirements-matrix.md). No commit/push this round. Always-loaded budget unchanged at 60,342 / 62,000.
 
 ### Commands
 | Command | Exit | Result |

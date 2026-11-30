@@ -54,7 +54,7 @@ Do not merge their lifecycle orchestration.
 
 ## Steps
 
-Run from the **target project root** (not Property Harbor, not a random extra repo
+Run from the **target project root** ( not a random extra repo
 unless the user named it).
 
 ```bash

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Select the smallest safe /verify gate set from a git diff.
 
-Principles (Property Harbor optimized-verification-loop, not its Makefile):
+Principles (optimized-verification-loop, not its Makefile):
   never skip a gate the diff can reach; unknown impact → FULL (broader);
   docs/comments-only with zero code files → app suites NOT APPLICABLE;
   shared path-deps fan out to consumers; OpenAPI fans out to generated clients.

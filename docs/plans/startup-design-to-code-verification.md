@@ -1,6 +1,6 @@
 # Startup design-to-code — verification (2026-11-26)
 
-Orchestration skill for G0–G10. Does not commit. Property Harbor untouched. Always-loaded budget unchanged (60,342 / 62,000).
+Orchestration skill for G0–G10. Does not commit. Always-loaded budget unchanged (60,342 / 62,000).
 
 ## 1. Workflow → skill / command
 

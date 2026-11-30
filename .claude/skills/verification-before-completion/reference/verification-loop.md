@@ -14,7 +14,7 @@ implement → narrow verify (`python3 .claude/scripts/check-verify-impact.py --s
 → every finding CLOSED
 → FREEZE the tree (code, version bump, CHANGELOG, PR body all done)
 → `python3 .claude/scripts/check-verify-impact.py --stage frozen`, then each expensive gate the diff can reach, once, serially (`/verify pre-pr`; `/verify quick` is never this evidence)
-→ `/ship` readiness (does not merge) → `/create-pr` (prints `gh pr create`; does not run it)
+→ `/ship-check` readiness (does not merge) → `/create-pr` (prints `gh pr create`; does not run it)
 ```
 
 - **Cheap tier** (formatter check, linter, analyzer, grep gates, unit tests of the touched package) runs after every edit batch, unscoped.

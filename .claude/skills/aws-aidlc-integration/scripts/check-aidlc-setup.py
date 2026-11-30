@@ -40,7 +40,7 @@ DOCS_LIFECYCLE = "https://awslabs.github.io/aidlc-workflows/guide/18-install-and
 TOOLKIT_COMMANDS = (
     "next.md",
     "verify.md",
-    "ship.md",
+    "ship-check.md",
     "ralph-loop.md",
     "review-code.md",
     "create-pr.md",
@@ -370,7 +370,7 @@ def compatibility(root: Path, plan: dict[str, Any] | None = None) -> dict[str, A
         "notes": notes,
         "toolkit_present": toolkit_present(root),
         "independence": {
-            "toolkit_owns": ["/next", "/verify", "/ship", "Ralph", "SDD", "stack skills"],
+            "toolkit_owns": ["/next", "/verify", "/ship-check", "Ralph", "SDD", "stack skills"],
             "aidlc_owns": ["/aidlc", "AI-DLC phases", "aidlc/ workspace", "upstream updates"],
             "do_not_merge_orchestrators": True,
         },

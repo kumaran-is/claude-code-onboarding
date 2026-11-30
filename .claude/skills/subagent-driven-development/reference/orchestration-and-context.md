@@ -77,7 +77,7 @@ When a request contains these trigger words, adopt the corresponding behavior au
 | "not working", "error", "bug", "failing", "broken", "crash", "exception", "why does" | **DEBUG** | Use `/debug` — load `systematic-debugging`, root cause first, no fixes before investigation |
 | "review", "check", "audit", "is this right", "look at" | **REVIEW** | Load tech-specific reviewer agent, severity-bucketed findings |
 | "explain", "how does", "what is", "teach me", "help me understand" | **TEACH** | Fundamentals first, analogy, example, then technical detail |
-| "deploy", "release", "ship", "production", "ready to merge" | **SHIP** | Run `/ship` — full pre-deploy gate across all stacks |
+| "deploy", "release", "ship", "production", "ready to merge" | **SHIP** | Run `/ship-check` — full pre-deploy gate across all stacks |
 
 **Important:** These are defaults, not locks. If the request mixes signals (e.g. "explain then build"), acknowledge both and ask which to start with.
 

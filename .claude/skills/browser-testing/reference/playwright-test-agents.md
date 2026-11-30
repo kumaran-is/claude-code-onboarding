@@ -39,7 +39,7 @@ Do **not** invoke all three on every change. Unrelated edits, copy/token tweaks,
 | **Healer** (`playwright-test-healer`) | A Playwright failure has been **diagnosed as a test/selector/timing defect** (stale locator, missing `toPass`, seed drift) | The failure is an **application bug**; diagnosis is incomplete; you have not reproduced with `playwright test` |
 | **Regular Playwright** | Any Angular/React change that `/verify` impact selects | Never skip the gate for a reached web app that has `playwright.config.*` |
 
-## `/next` → `/verify` → `/review-code` → `/ship`
+## `/next` → `/verify` → `/review-code` → `/ship-check`
 
 ```
 /next --plan     → Planner (if journey changed) → human approve
@@ -50,7 +50,7 @@ implement        → angular-spa / react-spa (production code)
                  → Healer only for a verified test defect
                  → application bugs go to the stack skill / --fix-loop, never Healer
 /review-code     → pr-test-analyzer + code-reviewer (healer edits included)
-/ship            → same Playwright gate as /verify; agents are not evidence
+/ship-check            → same Playwright gate as /verify; agents are not evidence
 human PR/merge
 ```
 

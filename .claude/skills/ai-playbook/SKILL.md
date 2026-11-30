@@ -71,7 +71,7 @@ The AI engineering domains name commands that this toolkit deliberately does not
 | `/audit-ai-guardrails` | `/review-code` AI rows + `/ai-launch-check` | G1–G24 review; guardrail contract tests |
 | `/assess-ai-risk` | `/ai-decision-record` + `ai-governance` | risk tier, autonomy declaration |
 | `/audit-ai-governance` | `/ai-audit` (governance mode) + `ai-governance` validator | governance records validated |
-| `/review-ai-production-readiness` | `/ai-launch-check` + `/ship` AI release gate | launch gate + R3 report + readiness record |
+| `/review-ai-production-readiness` | `/ai-launch-check` + `/ship-check` AI release gate | launch gate + R3 report + readiness record |
 | `/audit-model-routing` | `agentic-llm-routing.md` + `llm-inference-and-model-routing.md` | `validate_model_registry.py`; MODEL_UNPINNED / LITELLM_ROUTER_FALLBACK checks |
 | `/scaffold-model-router` | `/scaffold-agentic-ai` or `/scaffold-google-adk` + `agentic-ai-dev/assets/reference-router/` | central model client; reference router tests |
 | `/review-prompt` | `prompt-engineering-patterns` review checklist + `eval-reviewer` | `validate_prompts.py` via the gate |

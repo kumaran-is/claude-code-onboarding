@@ -5,7 +5,7 @@ for Claude Code; it does not replace `/next`.
 
 | Surface | This toolkit | AWS AI-DLC | Rule |
 |---|---|---|---|
-| Story pick / implement / verify / ship | `/next`, `/verify`, `/ship`, `/review-code` | — | Do not start `/aidlc` from `/next` |
+| Story pick / implement / verify / ship | `/next`, `/verify`, `/ship-check`, `/review-code` | — | Do not start `/aidlc` from `/next` |
 | Lifecycle phases, POD workflow | — | `/aidlc` | Do not start `/next` from `/aidlc` |
 | Ralph inner retry, `/next --auto` | toolkit Stop hooks | — | Leave registered; official config must **merge** hooks, not replace the block |
 | SDD execution ledger | `subagent-driven-development` | — | Not AI-DLC state |
@@ -14,11 +14,11 @@ for Claude Code; it does not replace `/next`.
 | `permissions.defaultMode` | `auto` in this kit | must not flip to skip-permissions | BLOCKED if dry-run changes it |
 | `permissions.allow` | kit uses `defaultMode` only | official config **merges** shipped allow entries | WARN + human review; never `--force` |
 | Stop / PreToolUse hooks | ralph, next-auto, enforcement, secret scan, … | AI-DLC engine hooks merged by event | BLOCKED if plan `hooks_mode=replace` |
-| Commands `next.md` `verify.md` `ship.md` `ralph-loop.md` | toolkit | must not overwrite | BLOCKED |
+| Commands `next.md` `verify.md` `ship-check.md` `ralph-loop.md` | toolkit | must not overwrite | BLOCKED |
 | Command `/aidlc` | — | upstream after `aidlc config` | OK; not a toolkit command |
 | `.mcp.json` | existing servers stay | `--mcp none` by default | `--mcp defaults` needs extra approval |
 | `aidlc/` workspace, `.aidlc-version` | — | upstream | Do not reimplement |
-| Stitch → DESIGN.md → prototype | `/startup-design` (`startup-design-to-code`, `--mode aidlc --bind-aidlc`) | Ideation / Inception / Construction | Consume present Ideation/Inception files; do not start `/aidlc`; do not write `aidlc/`; Construction stays `/aidlc`. Standalone G7–G10 is UI translation only; behaviour stories, PR, and release stay `/next` / `/ship`. |
+| Stitch → DESIGN.md → prototype | `/startup-design` (`startup-design-to-code`, `--mode aidlc --bind-aidlc`) | Ideation / Inception / Construction | Consume present Ideation/Inception files; do not start `/aidlc`; do not write `aidlc/`; Construction stays `/aidlc`. Standalone G7–G10 is UI translation only; behaviour stories, PR, and release stay `/next` / `/ship-check`. |
 
 ## Stop and offer alternatives
 

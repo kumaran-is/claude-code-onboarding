@@ -185,7 +185,7 @@ The toolkit can template and check these records. Appointing the people, and pro
 | Secrets, access codes or full records interpolated | `PC_SECRET`; renderer secret scan; `max_chars` |
 | Model choosing the language of safety-critical messages | Review; code-side detection (section 6) |
 | Patch-on-patch growth | `PC_BUDGET_STATIC` |
-| Promoting a failing prompt "temporarily" | Promotion gates (section 1); `/ship` AI release gate |
+| Promoting a failing prompt "temporarily" | Promotion gates (section 1); `/ship-check` AI release gate |
 | No owner, no eval set, no changelog | Card schema (`owner`, `eval_sets`, `changelog` required) |
 
 ## 9. Adoption checklist (PRM §22) with toolkit support
@@ -221,7 +221,7 @@ The toolkit can template and check these records. Appointing the people, and pro
 | Serve and render a prompt in code | `PromptRuntime(registry, label=PROMPT_LABEL).render(name, variables, model=..., language=...)` from `promptops/prompt_registry.py`; put `span_attributes()` on the model-call span |
 | Review a prompt PR | `/review-code` (routes `prompts/**` to `eval-reviewer`, runs `check-ai-assets.py`) + the §19 checklist + `ai-security-reviewer` for T1+ |
 | Regression for a change | `validate_prompts.py classify` → the listed sets via `eval-guide` / `llm-evaluation`; `/verify` runs the deterministic AI checks |
-| Promote | `promote()` (refuses without a passing eval for that exact (version, model), production without approval, or while degraded) + `/ship` AI release gate (R3 report names `prompt_version`) + `prompt_drift.py --mode prerelease`; `ai-launch-check` for first launch |
+| Promote | `promote()` (refuses without a passing eval for that exact (version, model), production without approval, or while degraded) + `/ship-check` AI release gate (R3 report names `prompt_version`) + `prompt_drift.py --mode prerelease`; `ai-launch-check` for first launch |
 | Detect drift | `prompt_drift.py --mode scheduled` in a scheduled CI job |
 | Roll back | `rollback()` (most recent previously approved version, never the current or an unapproved one); incident handling: `ai-incident-response`, `llmops-release-and-rollout.md` §9 |
 | Test the runtime | `uv run --script assets/prompts-scaffold/promptops/test_prompt_registry.py` (CI); `python3.14` runs the stdlib subset |

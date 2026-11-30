@@ -38,7 +38,7 @@ python3 .claude/skills/startup-design-to-code/scripts/check-startup-design.py \
 
 When G4 already passed, do **not** let `/scaffold-*` write a new `DESIGN.md`. Map the existing file into ThemeData / Tailwind `@theme` / shadcn tokens. A second `DESIGN.md` is drift — stop.
 
-Standalone G7–G10 is **UI translation only**. Behaviour stories, the PR, and release stay on `/next` and `/ship`.
+Standalone G7–G10 is **UI translation only**. Behaviour stories, the PR, and release stay on `/next` and `/ship-check`.
 
 Do not install a second state library. Do not mix daisyUI and Spartan outside hybrid ownership. Do not import Stitch HTML into Flutter.
 

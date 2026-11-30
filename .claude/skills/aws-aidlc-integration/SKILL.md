@@ -44,7 +44,7 @@ Do not hardcode a release id. Discover latest **stable** at execution time
 ## Independence
 
 This toolkit owns `/next` (including optional `--auto`), `/verify`, `/review-code`,
-`/ship`, Ralph, SDD, stack skills, and existing security/CI gates.
+`/ship-check`, Ralph, SDD, stack skills, and existing security/CI gates.
 
 AWS AI-DLC owns `/aidlc`, its phases, agents, profiles, approval gates, `aidlc/`
 workspace, and upstream updates.
@@ -105,7 +105,7 @@ unrelated project files.
 | Need | Use |
 |---|---|
 | Next GitHub story | `/next` |
-| Verify / ship | `/verify`, `/ship` |
+| Verify / ship | `/verify`, `/ship-check` |
 | SDD ledger | `subagent-driven-development` |
 | AI-DLC workflow itself | `/aidlc` after this setup |
 

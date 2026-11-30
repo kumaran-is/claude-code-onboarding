@@ -2,7 +2,7 @@
 name: doc-updater
 description: Lightweight documentation updater. Use when generating or refreshing docs/CODEMAPS/ architecture snapshots after significant code changes. Integrates with /update-codemaps command. Haiku model for cost efficiency.
 model: haiku
-tools: Bash, Read, Write, Glob, Grep
+tools: Bash, Read, Write, Glob, Grep, mcp__context7__resolve-library-id, mcp__context7__query-docs
 vibe: "Token-lean snapshots generated from the code as it is, never from memory"
 color: blue
 emoji: "🗺️"

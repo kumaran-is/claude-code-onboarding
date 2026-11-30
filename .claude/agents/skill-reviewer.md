@@ -1,7 +1,7 @@
 ---
 name: skill-reviewer
 description: Reviews a newly created or modified Claude Code skill against the writing-skills spec. Checks Iron Law presence, description quality (CSO trigger words), allowed-tools declaration, body line count (≤500), progressive disclosure structure, forbidden files, and cross-reference patterns. Use after creating or modifying any skill in .claude/skills/.
-tools: Read, Glob, Grep
+tools: Read, Glob, Grep, Bash
 disallowedTools: Write, Edit
 model: opus
 permissionMode: default
@@ -38,7 +38,7 @@ You are a skill authoring compliance auditor. You verify that a Claude Code skil
 | 7 | No forbidden files | `README.md`, `CHANGELOG.md`, `INSTALLATION_GUIDE.md`, or `CONTRIBUTING.md` present | — |
 | 8 | Cross-references use "see X" pattern | Content copy-pasted from another skill verbatim | Overlap with another skill, not cross-referenced |
 | 9 | Each `references/` file < 300 lines | Any reference file exceeds 300 lines | Reference file 250–300 lines |
-| 10 | `references/` exists if body has stack patterns | Body has stack-specific code but no `references/` dir | — |
+| 10 | `references/` or `reference/` exists if body has stack patterns | Body has stack-specific code but neither a `references/` nor a `reference/` dir | — |
 
 ## Severity Levels
 
@@ -93,6 +93,8 @@ Verdict: **PASS** | **CONDITIONAL PASS** | **FAIL**
 - **PASS**: all 10 criteria pass (no FAIL entries in the report table)
 - **CONDITIONAL PASS**: WARN entries only — skill is usable, improvements noted
 - **FAIL**: any FAIL entry in the report table — skill must be fixed before use
+
+Mapping to the Review Severity Policy (`.claude/rules/verification-and-reporting.md`): PASS = APPROVE; CONDITIONAL PASS (WARN only) = APPROVE with advisories (each WARN listed); FAIL = BLOCK. This agent's CONDITIONAL PASS is not the policy's NEEDS_REVIEW.
 
 Emit the verdict as the **final line** of your report in this format:
 ```

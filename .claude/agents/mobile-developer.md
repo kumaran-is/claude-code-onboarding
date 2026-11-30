@@ -44,7 +44,7 @@ This agent handles everything mobile that `flutter-mobile` does NOT:
 3. For App Store submission: load `asc-release-flow` skill
 4. For Google Play submission: load `gpd-release-flow` skill
 5. Always use `Context7` MCP for framework documentation (RN, Expo, Swift, Kotlin)
-6. After implementation, dispatch `code-reviewer` + `security-reviewer` agents
+6. After implementation, recommend that the caller dispatch `code-reviewer` + `security-reviewer` (a subagent cannot dispatch another agent)
 
 ## Flutter Handoff
 

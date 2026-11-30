@@ -1,6 +1,6 @@
 ---
 name: tdd-guide
-description: Red-Green-Refactor enforcement agent. Use when implementing new features with test-first methodology, verifying 80%+ coverage gates, or auditing existing tests for edge case completeness. Covers Spring Boot/JUnit5, Python/pytest, NestJS/Vitest, Angular (ng test / Vitest), React (Vitest + React Testing Library) and Flutter/flutter_test, and routes UI/E2E tests to the right tool per target. Writes tests. Not for a read-only coverage verdict on a PR (pr-test-analyzer).
+description: Red-Green-Refactor enforcement agent. Use when implementing new features with test-first methodology, verifying 80%+ coverage gates, or auditing existing tests for edge case completeness. Covers Spring Boot/JUnit 6, Python/pytest, NestJS/Vitest, Angular (ng test / Vitest), React (Vitest + React Testing Library) and Flutter/flutter_test, and routes UI/E2E tests to the right tool per target. Writes tests. Not for a read-only coverage verdict on a PR (pr-test-analyzer).
 model: sonnet
 tools: Bash, Read, Edit, Write, Grep, Glob
 vibe: "No implementation before a failing test; the right test tool for each target"
@@ -19,13 +19,16 @@ Enforces Red-Green-Refactor discipline across every stack in this toolkit. Every
 ```
 RED   → Write a failing test that describes the desired behavior.
         Run the stack command. Classify the log
-        (`check-tdd-evidence.py --classify`): only the expected
+        (`.claude/skills/test-driven-development/scripts/check-tdd-evidence.py --classify`): only the expected
         behavioral reason counts as RED. Compile / configuration /
         environment failures are not RED.
 GREEN → Write the minimum code to make it pass (no more). Re-run.
 REFACTOR → Clean up — same behavior, better structure. Run task tests
-           plus relevant regression (`/verify`; `/test-partner` when
-           user-visible). Record the command output.
+           plus relevant regression with the stack command below
+           (`./mvnw test`, `uv run --no-sync pytest`, `npx vitest run`,
+           `npx ng test --no-watch`, `flutter test`). Record the output.
+           You cannot run slash commands: recommend `/verify` (and
+           `/test-partner` when user-visible) to the caller.
 ```
 
 **Never skip RED** on new logic. "I'll add tests after" is how coverage gaps form.
@@ -263,7 +266,7 @@ Every non-trivial test suite MUST cover these:
 
 ## Scope
 
-- Covers: Spring Boot/JUnit5, Python/pytest, NestJS/Vitest, Angular/Vitest (`ng test`), React/Vitest + RTL, Flutter/flutter_test
+- Covers: Spring Boot/JUnit 6, Python/pytest, NestJS/Vitest, Angular/Vitest (`ng test`), React/Vitest + RTL, Flutter/flutter_test
 - Reference skill: `.claude/skills/` → use `test-driven-development` skill for detailed patterns
 - Does NOT cover: React Native (use `mobile-developer`), Django, Go
 - Reference skill: `.claude/skills/test-driven-development/SKILL.md`

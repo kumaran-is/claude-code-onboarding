@@ -58,7 +58,7 @@ If a referenced file cannot be read, report the missing file and continue with a
 
 ## Python / FastAPI checks (when `*.py` files changed)
 
-Prefer dispatching `python-reviewer`; when reviewing Python yourself, check at least:
+Recommend that the orchestrator dispatch `python-reviewer` (you cannot dispatch agents); meanwhile check at least:
 
 - **Transactions:** commit/rollback inside a `yield` dependency without `Depends(..., scope="function")` (client sees 200 after a failed commit); one `AsyncSession` shared across tasks; route handlers that commit instead of the service/unit of work.
 - **Async:** blocking calls in `async def` (`time.sleep`, sync HTTP/DB); `asyncio.create_task` with no stored reference or logging done-callback (ruff `RUF006`); unbounded `asyncio.gather`; `except` that swallows `CancelledError`.
@@ -73,7 +73,7 @@ Guardrails with reasoning: `.claude/rules/python-backend.md`.
 
 ## Web frontend checks (Angular / React, when `*.ts`, `*.tsx`, `*.html` app files changed)
 
-Prefer the stack skill (`angular-spa` / `react-spa`) and dispatch `security-reviewer` and `accessibility-auditor` for their areas; check at least:
+Prefer the stack skill (`angular-spa` / `react-spa`) and recommend that the orchestrator dispatch `security-reviewer` and `accessibility-auditor` for their areas; check at least:
 
 - **Async state:** every async view renders loading, empty, error (with retry) and success; an error never becomes `[]`/`null`/mock data; a refetch error keeps the cached data (stale-while-error).
 - **React:** hooks called conditionally or after an early return; `useEffect` used for derived state, resets or event handling (compute during render, use `key`, or a handler); an effect that starts async work without abort/ignore cleanup; `react-hooks/exhaustive-deps` disabled instead of `useEffectEvent`; server data copied into `useState`/a store; a query key missing an input the `queryFn` uses; a `queryFn` that ignores `signal`; an optimistic update without rollback; imports from `react-router-dom` in a React Router 8 app; `shared/ui` components calling `useQuery`, router hooks or `fetch`.

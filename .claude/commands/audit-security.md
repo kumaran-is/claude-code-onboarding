@@ -10,7 +10,28 @@ Run a comprehensive security audit on the codebase.
 
 ## Process
 
-1. **Determine scope** — audit `$ARGUMENTS` if provided, otherwise audit the full project
+1. **Determine scope** — audit `$ARGUMENTS` if provided, otherwise audit the full project. Record what changed since the last audit (git range) and the scope's risk profile, then run at least this depth (the highest matching row wins; this command alone never satisfies a row that names more):
+
+   | Risk profile of the scope | Minimum audit depth |
+   |---|---|
+   | Auth, payments, PII | This command + `/security-sast` + `/security-dependencies` + `/xss-scan` (if it has a web UI) + `threat-modeling-expert` review of the design; Flutter code adds `flutter-security-expert` |
+   | New or changed API endpoints | This command + `/security-dependencies` |
+   | UI-only change | `/xss-scan` + `security-reviewer` |
+   | Config / infrastructure | `/security-dependencies` + secrets check (step 3) + `.claude/skills/security-reviewer/reference/owasp-infrastructure-baseline.md` (SECURITY-01–SECURITY-15) |
+   | Routine feature | This command + `/security-dependencies` |
+   | Calls a model, retrieves, runs tools or renders model output | The rows for its other surfaces + the AI security checks in step 2 (`ai-security-reviewer` for a full AI review) |
+
+   **Remediation timelines** (findings and CVEs alike; they never relax the Lock Document rule in step 8):
+
+   | Severity | Action | Deadline |
+   |---|---|---|
+   | CRITICAL (incl. CVSS 9+) | Block the release; fix now | Before any deploy |
+   | HIGH | Fix; an unavoidable HIGH needs a written justification and keeps the verdict at NEEDS_REVIEW (no Lock Document) | Before production deploy |
+   | MEDIUM | Fix and track as a follow-up task | Current sprint (≤ 2 weeks) |
+   | LOW | Track | Within the quarter |
+   | INFO | Note | Best effort |
+
+   A CVE whose patch breaks compatibility: first look for a patched minor/patch release of the same package; otherwise record an accepted risk with the CVE id, affected path, justification, owner and review date (the Lock Document "Waivers" section), never a silent skip.
 2. **Delegate to `security-reviewer` agent** with the following checks:
    - Hardcoded secrets, API keys, tokens, passwords
    - OWASP Top 10 vulnerabilities (injection, XSS, SSRF, broken auth, etc.)
@@ -18,26 +39,13 @@ Run a comprehensive security audit on the codebase.
    - Missing input validation at system boundaries
    - Insecure cryptographic practices
    - Exposed debug endpoints or verbose error messages in production
+   - **AI security (only when the scope sends untrusted content to a model, lets a model call tools, retrieves from a shared corpus or renders model output):** load `.claude/skills/security-reviewer/reference/ai-threat-model-attack-classes.md`. For each applicable attack class AC-01–AC-18 record the deterministic control on its highest-harm path (file:line) or a finding; a control that exists only in a prompt counts as missing. Check the hard-blocker union (§5), secrets in prompts/memory/embeddings/traces (§10) and intake records for new models, plugins and tool servers (§9). Rate AI findings with the SEV-1–SEV-4 matrix (§6): SEV-1 = CRITICAL, SEV-2 = HIGH. Code review finds missing controls only; whether the controls hold is proven by red-team cases (`.claude/skills/eval-guide/reference/red-teaming.md`), so report "red-team evidence: present / NOT RUN" rather than inferring it. Escalate full AI reviews to the `ai-security-reviewer` agent
 3. **Check configuration files**:
    - `.env` files not in `.gitignore`
    - Secrets in `docker-compose.yml` or CI config
    - Overly permissive CORS or security headers
-4. **Check dependencies** (if applicable):
-   - Run `npm audit` for Node.js projects
-   - Run `pip audit` for Python projects
-   - Flag known CVEs in `pom.xml` dependencies
-5. **Dependency vulnerability scan** (deep scan):
-
-   Run the dependency scanner for a comprehensive CVE analysis with priority scoring:
-
-   ```
-   /security-dependencies $ARGUMENTS
-   ```
-
-   Include the top 5 highest-priority CVEs (by priority score) in the final report.
-   Flag any CVSS 9+ findings as blocking -- do not approve the release until resolved.
-
-6. **Agentic CI/CD audit** (if `.github/workflows/` directory exists):
+4. **Dependency vulnerability scan:** read `.claude/commands/security-dependencies.md` and run its Steps 1–5 on the same scope (it is the single source of the scanner commands and their exit-code rules). Include the top 5 CVEs by priority score; any CVSS 9+ finding blocks approval. Per ecosystem the status is PASS / FAIL / BLOCKED from the scanner's own exit code — a missing scanner or a non-zero exit without findings is **BLOCKED**, never clean. `pip-audit` has no severity column, so grepping it for `CRITICAL|HIGH` is always empty (a false green); caveats: `.claude/skills/deployment-ci-cd/reference/python-ci-supply-chain.md`.
+5. **Agentic CI/CD audit** (if `.github/workflows/` directory exists):
 
    Load skill: `claude-actions-auditor`
 
@@ -51,7 +59,7 @@ Run a comprehensive security audit on the codebase.
 
    If no workflows or no Claude Code Action steps found: note "No Claude Code Action workflows detected — agentic CI/CD audit skipped."
 
-7. **Compute 007 Security Score** (run after all findings are collected from steps 2–6):
+6. **Compute 007 Security Score** (run after all findings are collected from steps 2–5):
 
    Calculate a 0–100 weighted score across 8 domains. For each domain, start at 100 and apply deductions:
    - CRITICAL finding in domain: −15 pts
@@ -72,6 +80,13 @@ Run a comprehensive security audit on the codebase.
    | Missing audit logs, no security event logging, debug in prod | Monitoring (10%) |
    | CVEs in dependencies, unsafe base images, CI/CD misconfig | Supply Chain (10%) |
    | OWASP violations, compliance gaps (aggregated) | Compliance (5%) |
+   | AI: cross-scope retrieval or tool access, model-supplied scope, missing tool authz or confirmation | Auth & Authorization (15%) |
+   | AI: injection reaching a tool or sink, unencoded model output, generated UI outside the schema | Input Validation (15%) |
+   | AI: secrets in prompts, memory, embeddings or traces; system-prompt leakage | Secrets & Credentials (20%) |
+   | AI: PII or other-scope metadata in output or provider egress | Data Protection (15%) |
+   | AI: missing budgets, caps or kill switch | Resilience (10%) |
+   | AI: no audit record per write tool, no isolation or canary alerting | Monitoring (10%) |
+   | AI: unpinned model or tool server, no intake record | Supply Chain (10%) |
 
    **Final score** = Σ(domain_score × weight). Round to integer.
 
@@ -81,7 +96,9 @@ Run a comprehensive security audit on the codebase.
    - 50–69 → 🔶 **Partially Blocked** — fix HIGH/CRITICAL findings before deploy
    - 0–49 → ❌ **Blocked** — insecure, do not deploy
 
-8. **Report findings**:
+   **Severity caps (override the score):** any unresolved CRITICAL → ❌ **Blocked**, whatever the score; any unresolved HIGH → at best 🔶 **Partially Blocked** (the NEEDS_REVIEW band). A CRITICAL in a low-weight domain never prints Approved.
+
+7. **Report findings**:
 
 ```
 ## Security Audit: [scope]
@@ -115,12 +132,16 @@ Run a comprehensive security audit on the codebase.
 ### Agentic CI/CD
 - [findings or "No Claude Code Action workflows detected — agentic CI/CD audit skipped."]
 
+### AI Security
+- [AC-xx] [file:line] [SEV-n] [missing or prompt-only control] — or "No AI surfaces in scope — AI security checks not applicable."
+- Red-team evidence: [suite + run id] / NOT RUN
+
 ### Summary
 - Critical: N | Warning: N | Info: N
 - Score: N/100 | Verdict: [Approved / Approved with Caveats / Partially Blocked / Blocked]
 ```
 
-9. **Write Lock Document** (only when verdict is Approved or Approved with Caveats — 0 CRITICAL, 0 HIGH findings):
+8. **Write Lock Document** (only when the capped verdict is Approved or Approved with Caveats — 0 CRITICAL, 0 HIGH findings, and no step reported BLOCKED: an approval cannot cover a scan that did not run). Run this audit after the branch's last commit and do not commit the Lock Document: `/ship-check` looks it up by the short HEAD, so any later commit makes it report `LOCK: missing`:
 
    Write the file `docs/approvals/security-YYYY-MM-DD-<short-commit>.md` where:
    - `YYYY-MM-DD` is today's date
@@ -179,5 +200,7 @@ Run a comprehensive security audit on the codebase.
    If the verdict is Partially Blocked or Blocked (score < 70, or any CRITICAL/HIGH findings):
    - Do NOT write the Lock Document
    - State clearly: "Lock Document not written — score [N]/100 ([verdict]). Resolve all CRITICAL and HIGH findings, then re-run /audit-security."
+
+Use instead when: `/security-sast` — static scanners only; `/security-dependencies` — CVEs and SBOM only; `/xss-scan` — Angular/React XSS sinks only; `/security-hardening` — fix findings across layers (writes code). Only this command writes the Lock Document that `/ship-check` requires.
 
 $ARGUMENTS

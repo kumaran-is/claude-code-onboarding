@@ -1,6 +1,6 @@
 ---
 name: gpd-submission-health
-description: Preflight Google Play releases, validate edits, and verify listing completeness with gpd CLI. Use when shipping to production, troubleshooting a failed Play Store release, validating edit lifecycle before commit, checking release status and version code, verifying screenshots and store listing metadata, uploading deobfuscation mapping, or diagnosing policy declaration issues. Triggers: "Play Store submission", "production release check", "gpd preflight", "submission health", "edit validate", "release not valid", "missing screenshots", "policy declaration", "deobfuscation mapping".
+description: "Preflight Google Play releases with the gpd CLI: edit validation, version code, listing and screenshot completeness, deobfuscation mapping, policy declarations. Use before a production release or after a failed one."
 allowed-tools: Bash, Read
 metadata:
   triggers: Play Store submission, production release check, gpd preflight, submission health, edit validate, release not valid, missing screenshots, policy declaration, deobfuscation mapping, gpd submit
@@ -27,14 +27,15 @@ Read `reference/submission-preflight-checklist.md` and complete every item befor
 
 ## Pre-submission Checklist
 
-The full 5-step checklist with commands is in `reference/submission-preflight-checklist.md`.
+The full 6-step checklist with commands is in `reference/submission-preflight-checklist.md`.
 
-**Quick reference — all 5 steps must pass before releasing to production:**
+**Quick reference — all 6 steps must pass before releasing to production:**
 1. Validate edit — `gpd publish edit validate` must return no errors
 2. Confirm release status — version code matches uploaded build
 3. Verify store listing metadata — title, description, contact email present
 4. Verify screenshots and assets — required device types uploaded per locale
 5. Upload deobfuscation mapping — required if ProGuard/R8 is enabled
+6. Build and policy requirements — not debuggable, target API level current, Play App Signing, privacy policy URL, content rating
 
 > For full commands for each step: Read `reference/submission-preflight-checklist.md`
 
@@ -69,5 +70,5 @@ Some policy/compliance items must be completed in Play Console UI. Confirm in th
 | Source | How to Access | Purpose |
 |--------|--------------|---------|
 | gpd CLI help | `gpd publish edit --help`, `gpd publish release --help` | Current validation and release flags |
-| Preflight checklist | Read `reference/submission-preflight-checklist.md` | Full 5-step pre-release commands |
+| Preflight checklist | Read `reference/submission-preflight-checklist.md` | Full 6-step pre-release checklist |
 | gpd-id-resolver skill | Load skill | Resolve package name and track before submitting |

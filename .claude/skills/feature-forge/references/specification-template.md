@@ -33,6 +33,22 @@ While <precondition>, when <trigger>, the system shall <response>.
 - Peak load handling: Auto-scale to 3x
 - Data retention: 90 days
 
+### Availability
+- Uptime SLA: 99.9%
+- RTO: 30 minutes
+- RPO: 5 minutes of data loss (or zero)
+
+### Observability
+- Events logged: [business events that must appear in logs]
+- PII masking: [fields redacted in logs]
+- Alerting: [conditions that page on-call]
+- Log retention: [N days / N years]
+
+### Open NFR Items
+- [Unresolved NFR: implementation must not start until it is resolved]
+
+<!-- Write "none" in any NFR section that genuinely has no requirement; never leave it blank or "TBD". -->
+
 ## Acceptance Criteria
 
 ### AC-001: [Scenario Name]
@@ -127,9 +143,9 @@ The brief answers "Should we build this at all?" — the EARS spec answers "How 
 [What changed that makes this urgent? Options: new user feedback spike / competitor shipped it / compliance deadline / tech debt unblocking / growth milestone]
 
 ## 4. What layer does this land on?
-- [ ] REST API only (NestJS 11.x endpoint + Prisma DTO)
-- [ ] REST API + Angular UI (NestJS + Angular 21.x component)
-- [ ] REST API + Flutter mobile (NestJS + Flutter 3.41.x screen)
+- [ ] REST API only (NestJS 12.x endpoint + Prisma DTO)
+- [ ] REST API + Angular UI (NestJS + Angular 22.3.x component)
+- [ ] REST API + Flutter mobile (NestJS + Flutter 3.50.x screen)
 - [ ] Full stack (NestJS + Angular + Flutter + DB migration)
 - [ ] Background/agent only (LangGraph + FastAPI)
 - [ ] Database schema change only (PostgreSQL migration)

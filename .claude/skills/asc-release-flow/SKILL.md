@@ -1,6 +1,6 @@
 ---
 name: asc-release-flow
-description: End-to-end release workflows for TestFlight and App Store using asc publish, builds, versions, and submit commands. Use when uploading a build to App Store Connect, distributing to TestFlight beta testers, submitting to App Store review, managing iOS/macOS/visionOS/tvOS releases, or running multi-platform releases. Triggers: "upload build", "distribute TestFlight", "submit to App Store", "asc publish", "release flow", "App Store submission", "TestFlight distribute", "upload IPA", "upload PKG".
+description: "End-to-end iOS/macOS/tvOS/visionOS release with the asc CLI: upload IPA/PKG, TestFlight distribution, App Store submission. Use when shipping an Apple build. Not for Google Play (gpd-release-flow)."
 allowed-tools: Bash, Read
 metadata:
   triggers: upload build, distribute TestFlight, submit to App Store, asc publish, release flow, App Store submission, TestFlight distribute, upload IPA, upload PKG, iOS release, macOS release
@@ -29,6 +29,10 @@ Run `asc-submission-health` preflight checks before any App Store submission. Us
 - Build must have encryption compliance resolved (see asc-submission-health skill).
 
 ## iOS Release
+
+### Build gate (Flutter apps)
+Build the IPA with the export options Xcode produced (Distribute App writes an `ExportOptions.plist` next to the IPA):
+`flutter build ipa --release --export-options-plist=<path/to/ExportOptions.plist>` must exit 0 before any upload.
 
 ### Preferred end-to-end commands
 - TestFlight:
@@ -120,6 +124,13 @@ Before submitting, verify:
 - [ ] Screenshots present
 
 See `asc-submission-health` skill for detailed preflight checks.
+
+## Post-release monitoring gate
+
+Team defaults (ADAPT per app): watch crashes for 48h after release, using the `asc-crash-triage` skill scoped to the released build plus your crash reporter. If a P0 crash affects >1% of users, stop the rollout and prepare a fix (`bugfix/` branch, new build number).
+- Release with **Phased Release for Automatic Updates** (7 days: 1% → 2% → 5% → 10% → 20% → 50% → 100%) so there is a rollout to stop.
+- To stop it: App Store Connect → the version under Ready for Distribution → Phased Release for Automatic Updates → **Pause Phased Release** → Save. Pauses total at most 30 days; resume the same way. Pausing affects only automatic updates: anyone can still download the version manually.
+- The native asc skills expose no phased-release command; do this step in App Store Connect.
 
 ## Notes
 - Always use `--help` to verify flags for the exact command.

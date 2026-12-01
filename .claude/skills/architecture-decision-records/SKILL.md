@@ -9,10 +9,12 @@ metadata:
   role: architect
   scope: design
   output-format: document
-last-reviewed: "2026-03-15"
+last-reviewed: "2026-11-29"
 ---
 
-**Iron Law:** Every significant technical decision must produce an ADR before implementation begins; never let irreversible decisions proceed without a documented record.
+## Iron Law
+
+Every significant technical decision must produce an ADR before implementation begins; never let irreversible decisions proceed without a documented record.
 
 # Architecture Decision Records
 
@@ -27,6 +29,7 @@ Capture the context and rationale behind significant technical decisions using s
 | API design patterns        | Implementation details |
 | Security architecture      | Routine maintenance    |
 | Integration patterns       | Configuration changes  |
+| Rejected skill proposal    | Preference-only wording |
 
 ## Implicit Trigger Detection
 
@@ -100,12 +103,14 @@ Read `reference/adr-templates.md` for all template formats ready to copy-paste.
 - Submit as PR with 2+ senior engineer reviewers
 - Consult affected teams
 - Assess security, cost, and reversibility implications
+- Before accepting, run a pre-mortem with the `the-fool` skill: "What would make us regret this in 2 years?", "Which assumption might be wrong?", "What would change our answer?" Fold each valid challenge into Consequences (Bad) and Mitigations
 
 ### 4. Maintain
 
 - Update ADR index after acceptance
 - Create implementation tickets
 - Never edit accepted ADRs -- write new ones to supersede
+- Reference the ADR id where the decision lands: link it from the feature plan (`See: [ADR-NNNN: Title](../adr/NNNN-title.md)`), and cite it in a code comment when an implementation choice would look surprising without it (`// Uses X instead of Y, per ADR-NNNN`)
 
 Read `reference/adr-examples.md` for complete worked examples (PostgreSQL selection, TypeScript adoption, MongoDB deprecation, event sourcing RFC).
 
@@ -127,7 +132,7 @@ The "why not" is as valuable as the decision itself — it prevents relitigating
 # ADR-NNNN: [Title]
 
 ## Status
-Proposed | Accepted | Deprecated | Superseded by ADR-XXXX
+Proposed | Accepted | Rejected | Deprecated | Superseded by ADR-XXXX
 
 ## Context
 [Why do we need to decide this? What's the problem?]
@@ -150,7 +155,7 @@ We will [decision].
 | Vague consequences | Be specific: "Adds ~200ms latency to checkout" |
 | Editing accepted ADRs | Write new ADR that supersedes |
 | No decision drivers | List explicit criteria with priorities |
-| Missing rejected ADRs | Document rejected options too |
+| Missing rejected ADRs | Document rejected options too — including rejected skill proposals (Status: Rejected) with `check-skill-spec.py` evidence; do not create a skill marketplace or ledger DB |
 
 ## Directory Structure
 

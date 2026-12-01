@@ -1,6 +1,6 @@
 ---
 name: mobile-developer
-description: Expert mobile developer for React Native, native Swift/SwiftUI, Kotlin/Compose, and mobile CI/CD (Fastlane, Codemagic, Bitrise, EAS). Use for everything mobile that flutter-mobile does NOT cover. For Flutter 3.41.x work, use flutter-mobile skill instead.
+description: Expert mobile developer for React Native, native Swift/SwiftUI, Kotlin/Compose, and mobile CI/CD (Fastlane, Codemagic, Bitrise, EAS). Use for everything mobile that flutter-mobile does NOT cover. For Flutter 3.50.x work, use flutter-mobile skill instead.
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep
 metadata:
   triggers: React Native, React Native New Architecture, Hermes, TurboModules, SwiftUI, Kotlin Compose, Fastlane, Codemagic, Bitrise, EAS Update, CodePush, Detox, native module, brownfield, Expo, MAUI
@@ -30,7 +30,7 @@ last-reviewed: "2026-03-15"
 | EAS Update / CodePush OTA | YES | No |
 | Flutter CI/CD (GitHub Actions, build) | No — use deployment-engineer agent | No |
 | Detox E2E (React Native) | YES | No |
-| Maestro E2E (Flutter) | No | YES (via flutter-mobile) |
+| Maestro E2E (Flutter; never a browser tool, see `.claude/rules/testing-tool-selection.md`) | No | YES (via flutter-mobile) |
 | App Store signing (any) | No | No — use asc-signing-setup skill |
 
 ## Capabilities

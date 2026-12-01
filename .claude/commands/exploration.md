@@ -1,5 +1,4 @@
 ---
-name: exploration
 description: CTO Challenge Mode — adversarial convergent stress-test of a specific proposed solution before committing to it. Use when you have a plan and want it challenged. NOT for divergent exploration (use /brainstorm for that).
 allowed-tools: Read, Grep, Glob
 ---
@@ -28,6 +27,7 @@ specific plan before committing to it.
 ## NOT when to use
 
 - Direction is genuinely unclear (use `/brainstorm` instead)
+- A written multi-step implementation plan needs a phase-by-phase review (use `/plan-review` instead)
 - Task is a trivial bug fix or <50 line change
 - Implementation is already approved and underway
 
@@ -116,7 +116,7 @@ When the proposed solution touches these layers, add these stack-specific questi
 | **Spring Boot / WebFlux** | "Is this reactive all the way down? Any blocking calls?" |
 | **NestJS / Prisma** | "Is this inside a transaction? What's the rollback on partial failure?" |
 | **Flutter / Riverpod** | "What's the loading/error state? Is the provider scoped correctly?" |
-| **Angular** | "Is this a signal or observable? Is OnPush strategy considered?" |
+| **Angular** | "Is this a signal or observable? OnPush is the v22 default: is any `Eager` opt-out justified?" |
 | **PostgreSQL** | "Does this need an index? Run EXPLAIN ANALYZE first." |
 | **Firebase** | "Does this need a Firestore rule change? What's the read/write cost?" |
 

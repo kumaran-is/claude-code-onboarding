@@ -1,6 +1,6 @@
 ---
 name: domain-finder
-description: This skill should be used when starting a new project or brand and needing to find a registrable domain. It brainstorms creative domain names and checks real availability via DNS/WHOIS.
+description: "Brainstorm brandable domain names and check real availability via DNS/WHOIS. Use when naming a new project or brand."
 argument-hint: "[project or brand keywords]"
 allowed-tools: Bash, WebFetch, WebSearch
 metadata:
@@ -13,7 +13,9 @@ metadata:
 last-reviewed: "2026-03-15"
 ---
 
-**Iron Law:** Never register a domain without verifying availability via live lookup; never suggest a domain based on pattern-matching alone.
+## Iron Law
+
+Never register a domain without verifying availability via live lookup; never suggest a domain based on pattern-matching alone.
 
 # Domain Finder Skill
 

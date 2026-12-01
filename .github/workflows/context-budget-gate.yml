@@ -1,11 +1,14 @@
 name: Context Budget Gate
 
-# Path-scoped guard for the ALWAYS-LOADED instruction corpus (CLAUDE.md + .claude/rules/*.md —
-# injected into every session AND every subagent). Fails ONLY on the genuine, silent defect: a
-# rules file exceeding Claude Code's ~150k-char single-file load limit (over the limit the file
-# silently fails to load → that governance silently stops applying). It does NOT police size or
-# growth — a heavy always-loaded design can be intentional. Runs only when the corpus changes,
-# so it adds zero overhead to other PRs.
+# Path-scoped guard for the ALWAYS-LOADED instruction corpus (CLAUDE.md + .claude/rules/*.md without
+# `paths:`, injected into every session and most subagents). --strict fails when:
+#   - one file exceeds the 150k-char house ceiling (truncation risk),
+#   - the corpus total exceeds TOTAL_CEILING in check-context-budget.sh (lowered only, never raised
+#     without a written reason), or
+#   - a critical rule pinned in .claude/context-canaries.tsv is no longer in any always-loaded file.
+# The script also prints a skill-description inventory and declared MCP server counts; those are
+# report-only (chars/4 estimates; MCP tool schemas UNMEASURED) and must not fail --strict.
+# Runs only when the corpus, the canaries or the script change.
 
 on:
   pull_request:
@@ -13,7 +16,9 @@ on:
     paths:
       - 'CLAUDE.md'
       - '.claude/rules/**'
+      - '.claude/context-canaries.tsv'
       - '.claude/scripts/check-context-budget.sh'
+      - '.claude/skills/writing-skills/scripts/check-skill-spec.py'
       - '.github/workflows/context-budget-gate.yml'
   workflow_dispatch:
 
@@ -24,20 +29,23 @@ jobs:
   context-budget:
     name: Verify rules-corpus load budget
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout PR
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Run context-budget check (strict)
         shell: bash
         run: |
           chmod +x .claude/scripts/check-context-budget.sh
+          bash .claude/scripts/check-context-budget.sh --selftest
           bash .claude/scripts/check-context-budget.sh --strict
 
       - name: Helpful pointer on failure
         if: ${{ failure() }}
         run: |
-          echo "::error title=Context Budget Gate::A rules file crossed the 150k-char load limit and would silently stop loading. Split it into smaller files."
+          echo "::error title=Context Budget Gate::A file crossed 150k chars, the corpus crossed its total ceiling, or a pinned canary rule disappeared. Move procedure into a skill reference; keep pinned rules always-loaded. Skill-description and MCP inventory lines are report-only."
           echo "::notice::Run locally: bash .claude/scripts/check-context-budget.sh   (add --strict to reproduce the gate)"

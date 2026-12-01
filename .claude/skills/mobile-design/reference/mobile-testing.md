@@ -2,7 +2,7 @@
 
 Flutter-specific testing strategy: when to use each testing approach and why. Mobile testing is NOT web testing — different constraints, different strategies.
 
-**Tools in this workspace:** `flutter_test` (unit + widget), `integration_test` (integration), Maestro MCP (E2E cross-platform), xcodebuild MCP (iOS build and launch). See the `flutter-mobile` skill for detailed tool setup.
+**Tools in this workspace:** `flutter_test` (unit + widget), `integration_test` (integration), Maestro MCP (E2E cross-platform), xcodebuild MCP (iOS build and launch). See the `flutter-mobile` skill for detailed tool setup. Mobile UI/E2E automation never uses browser tools (Playwright, Chrome DevTools); missing Maestro/device = BLOCKED/NOT RUN (`.claude/rules/testing-tool-selection.md`).
 
 ---
 
@@ -27,7 +27,7 @@ Mobile testing differs from web:
 |------------|----------------|-----------------|
 | Web-based testing patterns | Misses native layer | flutter_test + E2E on device |
 | Mock everything in widget tests | Misses integration bugs | Test with ProviderScope overrides |
-| Browser-based E2E | Cannot test native features | Maestro MCP or Detox |
+| Browser-based E2E | Cannot test native features | Maestro CLI/MCP (the only Flutter device UI/E2E tool here) |
 | Skip platform-specific tests | iOS/Android behavior differs | Test both platforms |
 | Skip performance tests | Mobile perf is critical | Profile on low-end device |
 | Test only happy path | Mobile has more edge cases | Offline, permissions, interrupts |
@@ -128,11 +128,10 @@ DO NOT TEST:
 ```
 
 ```dart
-// Example: unit test for a notifier
+// Example: unit test for a notifier (Riverpod 3; ProviderContainer.test() disposes itself)
 void main() {
-  test('counter increments', () async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
+  test('counter increments', () {
+    final container = ProviderContainer.test();
 
     expect(container.read(counterProvider), 0);
     container.read(counterProvider.notifier).increment();
@@ -159,14 +158,12 @@ DO NOT TEST:
 ```
 
 ```dart
-// Example: widget test with Riverpod
+// Example: widget test with Riverpod (myProvider is a FutureProvider; MaterialApp from material_ui)
 void main() {
   testWidgets('shows loading indicator', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          myProvider.overrideWith((ref) => const AsyncLoading()),
-        ],
+        overrides: [myProvider.overrideWithValue(const AsyncLoading())],
         child: const MaterialApp(home: MyScreen()),
       ),
     );
@@ -220,6 +217,10 @@ DO NOT TEST:
 4. Claude reports pass/fail per step
 5. Save generated YAML to test/e2e/<flow-name>.yaml for reuse
 ```
+
+> Flow conventions (tags, helpers, regex matching, iOS/Android differences, evidence), the `integration_test` vs Maestro split,
+> and simulator push/deep-link testing: `flutter-mobile/reference/flutter-e2e-maestro.md`.
+> Flaky-test protocol and false-red triage: `flutter-mobile/reference/flutter-testing-traps.md` §9.
 
 **Flow file conventions:**
 - Save to `test/e2e/` at project root
@@ -340,10 +341,16 @@ flutter run --profile
 ### How to Test
 
 ```
-AUTOMATED (in widget tests):
+AUTOMATED (in widget tests), with tester.ensureSemantics() and handle.dispose() at the end:
 await tester.pumpWidget(myWidget);
-final semantics = tester.getSemantics(find.byType(MyButton));
-expect(semantics.label, 'Save button');
+// Locate by label (also detects duplicate nodes), then match the MERGED node data.
+// getSemantics(f).flagsCollection holds the node's OWN flags: false on a merge boundary
+// such as a FAB, even though the merged data says isButton (tested on 3.50.1).
+final node = find.bySemanticsLabel('Save');
+expect(node, findsOneWidget);
+expect(tester.getSemantics(node), isSemantics(label: 'Save', isButton: true, isEnabled: true));
+// containsSemantics is deprecated after 3.40 (use isSemantics); hasFlag after 3.32.
+// Details: flutter-mobile/reference/flutter-testing-traps.md §4
 
 MANUAL:
 +-- Enable VoiceOver (iOS): Settings -> Accessibility -> VoiceOver
@@ -368,24 +375,11 @@ This workspace uses GitHub Actions exclusively.
 | **Pre-release** | + E2E | Real devices or Firebase Test Lab |
 | **Nightly** | Full suite | Device farm |
 
-### GitHub Actions Example
+### GitHub Actions
 
-```yaml
-# .github/workflows/flutter-test.yml
-name: Flutter Tests
-on: [push, pull_request]
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.41.0'
-      - run: flutter pub get
-      - run: flutter test
-      - run: flutter analyze
-```
+The PR gate (exact SDK pin, `--enforce-lockfile`, advisory check, codegen, format, analyze, tests, Android/iOS builds,
+SHA-pinned actions) and the advisory Maestro device job are in
+`deployment-ci-cd/reference/flutter-ci.md`; copy from there instead of keeping a second, drifting workflow here.
 
 ---
 

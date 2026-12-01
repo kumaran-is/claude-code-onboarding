@@ -44,10 +44,12 @@ export const CONSUMER_GROUPS = {
       provide: 'KAFKA_CLIENT',
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
+        // src/config/env.ts: KAFKA_BROKERS: z.string().min(1) (required), KAFKA_CLIENT_ID: z.string().default('nestjs-app'),
+        // KAFKA_SSL: z.stringbool().default(false). ConfigService returns the validated, typed values.
         return new Kafka({
-          clientId: config.get<string>('KAFKA_CLIENT_ID', 'nestjs-app'),
+          clientId: config.getOrThrow<string>('KAFKA_CLIENT_ID'),
           brokers: config.getOrThrow<string>('KAFKA_BROKERS').split(','),
-          ssl: config.get<boolean>('KAFKA_SSL', false),
+          ssl: config.getOrThrow<boolean>('KAFKA_SSL'),
           sasl: config.get<string>('KAFKA_SASL_USERNAME')
             ? {
                 mechanism: 'plain',
@@ -141,8 +143,8 @@ export class KafkaModule implements OnModuleInit, OnModuleDestroy {
 
 import { Injectable, Inject, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Producer, CompressionTypes, Message } from 'kafkajs';
-import { TOPICS } from '../kafka.module';
-import { getCorrelationId, getRequestContext } from '../../../../common/context/request-context.service';
+import { TOPICS } from '../kafka.module.js';
+import { getCorrelationId, getRequestContext } from '../../../../common/context/request-context.service.js';
 
 export interface KafkaEvent<T = unknown> {
   key?: string;
@@ -314,9 +316,9 @@ export class KafkaProducerService implements OnModuleDestroy {
 
 import { Injectable, Inject, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Kafka, Consumer, EachMessagePayload } from 'kafkajs';
-import { TOPICS, CONSUMER_GROUPS } from '../kafka.module';
-import { KafkaProducerService } from './kafka-producer.service';
-import { runWithContext, RequestContext } from '../../../../common/context/request-context.service';
+import { TOPICS, CONSUMER_GROUPS } from '../kafka.module.js';
+import { KafkaProducerService } from './kafka-producer.service.js';
+import { runWithContext, RequestContext } from '../../../../common/context/request-context.service.js';
 
 export interface MessageHandler<T = unknown> {
   (payload: T, metadata: MessageMetadata): Promise<void>;
@@ -444,7 +446,7 @@ export class KafkaConsumerService implements OnModuleInit, OnModuleDestroy {
 
   private async sendToDeadLetter(
     originalTopic: string,
-    message: any,
+    message: unknown,
     error: unknown
   ): Promise<void> {
     try {

@@ -8,29 +8,46 @@ Reference for operating a production RAG system: caching, cost management, obser
 
 Six cache layers, applied independently. Choose based on hit rate vs staleness tolerance.
 
+> **Canonical home for RAG cache-key scoping.** `rag-review` 5.7 and the reviewer agents link here.
+
 | Cache Layer | What Gets Cached | Key | TTL | Tenant-Scoped? | Risk if Wrong |
 |---|---|---|---|---|---|
-| **Chunk embedding** | Embeddings for stored chunks | `content_hash` | Until doc update | No (chunk is pre-filtered) | Low — stale embedding = retrieval miss |
-| **Query embedding** | Embedding of the user query | `hash(query_text + model)` | 1–24h | No | Low |
-| **Exact-match query** | Full pipeline result for identical queries | `hash(query + tenant_id + filters)` | 15–60 min | **YES — must include tenant_id** | **Critical** — cross-tenant data leak if key missing tenant |
-| **Semantic query** | Result for similar (not identical) queries | `nearest_neighbor(query_emb, threshold=0.97)` | 15–30 min | **YES** | **High** — semantic similarity ≠ same answer for different tenants |
-| **Retrieval result** | Top-k chunks for a query | `hash(query + filters + retriever_config)` | 5–15 min | YES | Medium — stale chunks returned |
-| **LLM response** | Final generated answer | `hash(packed_context + prompt_version)` | 5–30 min | YES | Medium — stale answer surfaced |
+| **Chunk embedding** | Embeddings for stored chunks | `content_hash` + model + dims + task type + normalizer version | Until doc update | No — stored rows carry tenant; the vector itself is not scoped | Low — stale embedding = retrieval miss |
+| **Query embedding** | Embedding of the user query | `hash(norm(query), model, dims, task_type)` | 1–24h (ADAPT default 24 h) | Optional — the vector does not depend on the tenant; store the hash, not raw query text | Low |
+| **Retrieval result** | Top-k chunk ids for a query | `hash(tenant, perm_fp, index_version, model, norm(query), filters)` | 5–15 min | **YES** | **Critical** — cross-tenant/cross-role leak |
+| **Exact-match answer** | Full pipeline result for identical queries | `hash(retrieval_key, prompt_version, generation_model)` | 15–60 min | **YES** (via retrieval key) | **Critical** |
+| **Rerank result** | Reranked chunk ids | retrieval key + reranker model/version | as retrieval | **YES** (via retrieval key) | **Critical** |
+| **Provider prompt-prefix** | Static system prompt + tool definitions | provider-managed | provider TTL | No — holds no retrieved data | Low; changes with the prompt version |
+| **Semantic answer** | Result for similar (not identical) queries | nearest neighbour on query embedding **within** the same tenant + `perm_fp` + `index_version` partition | 15–30 min | **YES** | **High** — similar wording ≠ same answer |
 
-### Critical Rule — Cache Key Must Include Tenant
+`perm_fp` = hash of the sorted role and group ids that the retrieval filter used. `index_version` is bumped on every ingest, update or delete in the corpus, so old entries become unreachable (also the cheapest way to honour an erasure request across caches).
+
+### Critical Rule — Retrieval and Answer Keys Carry the Full Scope
 ```python
-# ❌ WRONG — tenant data leaks across tenants
-cache_key = hash(query_text)
+# ❌ WRONG — leaks across tenants, roles and corpus versions
+cache_key = sha256(query_text)
 
-# ✅ CORRECT — tenant-scoped key
-cache_key = hash(f"{tenant_id}:{user_access_level}:{query_text}")
+# ✅ CORRECT
+def retrieval_key(tenant: str, perm_fp: str, index_ver: str, model: str, q: str, filters: str) -> str:
+    if not tenant:
+        raise ValueError("tenant required")     # scope ambiguity fails closed: skip the cache
+    return _h(tenant, perm_fp, index_ver, model, norm(q), filters)
+
+def answer_key(retr_key: str, prompt_ver: str, gen_model: str) -> str:
+    return _h(retr_key, prompt_ver, gen_model)
 ```
-Forgetting tenant in cache key is a **Sev-1 security incident** — another tenant's cached answer returned to a different tenant.
+(`_h` = sha256 over NUL-joined parts; `norm` = NFKC + lowercase + collapsed whitespace. Verified: 5 pytest cases — tenant, permission and index-version changes miss; group order and whitespace do not; empty tenant fails closed.)
+
+**Which answers may be cached at all:** final-answer caches only for low-stakes, non-personal FAQ-style answers. A semantic (similarity-keyed) answer cache **must not** serve personalized, high-stakes or ACL-varying answers, even inside a tenant partition; use the exact-match key or no answer cache for those. Rerank-result keys add the reranker version to the retrieval key. Deletion and ACL revocation purge caches within the same SLA as the index (`deletion_sla`, `acl_sync_sla`; `versioning-and-freshness.md` §8). **Never** share a cache entry across scopes.
+
+Forgetting tenant or permissions in a retrieval/answer key is a **Sev-1 security incident**. Cache *errors* fail open (log with `log_exception`, treat as a miss); scope *ambiguity* fails closed (do not read or write the cache).
 
 ### Cache Invalidation Triggers
-- Document updated → invalidate all chunk embeddings for that document
-- Policy version change → invalidate all retrieval + LLM response caches for that corpus
-- Embedding model change → invalidate all query embedding and chunk embedding caches
+- Document added/updated/deleted → bump the corpus `index_version`
+- ACL or group membership change → new `perm_fp` misses automatically; also purge entries for removed grants if TTL is long
+- Prompt or generation-model version change → answer keys change automatically
+- Embedding model change → invalidate query- and chunk-embedding caches
+- Erasure request → bump `index_version` and purge entries that reference the erased chunk ids
 
 ---
 
@@ -58,6 +75,21 @@ Typical cost breakdown for a production RAG query (varies by scale and model cho
 | **Embedding cache** | Embedding API calls | High for repeated queries | Staleness risk on model updates |
 | **Content-hash diff ingestion** | Ingestion cost | High for stable corpora | Implementation overhead |
 | **Over-retrieve then filter** | LLM cost | Medium | Retrieve 50–100; rerank to 5–10 instead of always sending 50 to LLM |
+
+### Cost Levers by Driver
+
+| Cost driver | Lever |
+|---|---|
+| Generation tokens | Fewer, better chunks (rerank harder); summarize history; smallest model that passes evals |
+| Reranking | Cap candidates; skip rerank when the top lexical hit is an exact identifier match |
+| Query fan-out | Multi-query / decomposition / HyDE only when triggered, within the fan-out budget |
+| Query embeddings | Cache by normalized query (§1) |
+| Ingestion embeddings | Content-hash to skip unchanged chunks; batch; re-embed only on real triggers |
+| Storage / memory | Smaller dimensions if evals allow; quantization; prune superseded versions past retention |
+| Idle infrastructure | Prefer collocated or serverless stores at low volume; review minimum-footprint pricing |
+| Judges | Sample production evals; run deterministic checks before LLM judges |
+
+Measure **cost per answered query by outcome** (and per tenant): a cheap pipeline that returns `NOT_FOUND` too often is not cheap.
 
 ---
 
@@ -123,13 +155,36 @@ Every request must produce one log line with:
   "chunks_used": ["chunk_id_1", "chunk_id_2"],
   "retriever_scores": [0.92, 0.87],
   "reranker_scores": [0.95, 0.83],
-  "model": "gemini-1.5-pro",
+  "model": "<model-id>",
   "prompt_version": "v4",
   "latency_ms": {"retrieval": 120, "rerank": 45, "generation": 890},
   "abstained": false,
   "cost_usd": 0.018
 }
 ```
+
+---
+
+### Trace — Required Fields per RAG Request (G8, PII minimized)
+
+The audit log line above is the minimum; the request trace records:
+
+```text
+trace_id, request_id, capability, scope_id (hashed), role
+original_query (redacted), rewritten_query, subqueries
+routing_decision, query_strategy
+filters_applied (names, not values), index + embedding_model + chunking_version
+candidate chunk_ids + retrieval scores, fusion method
+rerank model/version + scores, final context chunk_ids, context tokens, dropped chunk_ids
+generation model/version, prompt version, input/output tokens
+groundedness score, citation validity, answer outcome (status)
+latency per stage, cost per stage, cache hits per layer
+user feedback
+```
+
+Never log raw chunk text or raw queries containing PII in traces.
+
+**Required alerts:** sustained groundedness drop · recall drop on the production shadow eval · p95 latency over SLO per stage · cost per query over target · reranker/embedding error rate · freshness or deletion SLA breach · **any isolation violation pages immediately**. Dashboard and alert conventions: `deployment-ci-cd/reference/ai-observability.md`.
 
 ---
 
@@ -218,6 +273,24 @@ ranked = await reranker.rerank(query=query, documents=candidates, top_n=10)
 
 Concrete numbers to start with before golden-set tuning. These are starting points — measure and adjust.
 
+### Ratified Defaults Block (ADAPT — record the ratified value per corpus)
+
+```text
+Retrieval:      hybrid (BM25 + vector), RRF k=60, top 50–100 candidates
+Rerank:         40–60 in → 5–10 out
+ANN:            HNSW; recall ≥ 0.95 of exact KNN on a sample
+Exact search:   < ~50k vectors, golden-set ground truth, scoped high-stakes verification
+Chunking:       structure-aware; prose 500–800 tokens, ~10% overlap; tables whole or row groups
+Embeddings:     one pinned model/version/dimension per corpus, env-invariant, stamped per chunk
+Query:          always rewrite conversational queries; split multi-part; HyDE only as low-confidence fallback, never high-stakes
+Budgets:        ≤ 6 subqueries, ≤ 60 rerank candidates, ≤ 6 rerank calls, hard timeout per capability SLO
+Grounding:      ≥ 0.7 general, ≥ 0.85 high-stakes; citations required
+SLAs:           ACL sync ≤ 15 min, deletion ≤ 24 h, freshness per corpus
+Caching:        query-embedding 24 h; scope-keyed retrieval cache; no cross-scope entries
+```
+
+Ratification (who signs off, where the values are recorded) is organisation-owned: `rag-review` Adoption checklist.
+
 ### Retrieval Pipeline Defaults
 
 | Stage | Default | Notes |
@@ -226,6 +299,8 @@ Concrete numbers to start with before golden-set tuning. These are starting poin
 | Post-dedup candidates into reranker | **40–60** | After MMR/dedup; reranking 80 without dedup wastes cost |
 | Final context chunks (after reranking) | **5–10** | Send to generation; lower = cheaper + less distraction |
 
+**Per-request budgets, enforced in code** (not by prompt): max derived sub-queries (3–6), max rerank candidates, max rerank calls, and one hard deadline for the whole retrieval stage. On breach, return the partial result with a degradation flag and log it — never an unbounded fan-out.
+
 ### Chunk Size Defaults by Document Density
 
 | Document Type | Chunk Size | Why |
@@ -233,7 +308,7 @@ Concrete numbers to start with before golden-set tuning. These are starting poin
 | General knowledge / prose | 500–800 tokens | Enough context; stays within embedding model limits |
 | Structured / procedure docs (SOPs, guides) | 300–600 tokens | Denser information per sentence; smaller chunks = more precise retrieval |
 | Tables | Full table or row-groups | See `table-chunking-strategy.md` — never split mid-row |
-| Event-based records (tickets, logs) | One event per chunk | Natural unit; splitting a ticket across chunks loses context |
+| Event-based records (support messages, logs) | One event per chunk | Natural unit; splitting one event across chunks loses context |
 
 ### Query Strategy Defaults
 
@@ -272,7 +347,7 @@ Investigate hot chunks: are they duplicates? generic boilerplate? navigation tex
 
 | Problem | Detection | Fix |
 |---|---|---|
-| **Near-duplicate documents** | Cosine similarity > 0.95 between chunk embeddings across different doc IDs | Keep canonical version; soft-delete or exclude duplicates from index |
+| **Near-duplicate documents** | Canonical dedup rule: exact dup = same `content_hash`; near dup = MinHash Jaccard ≥ 0.9 on shingles OR embedding cosine ≥ 0.95 across different doc IDs — never compare a Jaccard score to a cosine threshold; tune on a labelled sample | Keep canonical version; soft-delete or exclude duplicates from index |
 | **Draft + final versions both indexed** | `doc_version` field present but no `superseded_at` filter applied | Apply `superseded_at IS NULL` filter; see `versioning-and-freshness.md §3` |
 | **Outdated policy docs** | `effective_to` date in the past but `is_active = true` | Run periodic sweep: mark expired docs inactive |
 | **Copied content across folders** | Same `content_hash` under different `source_uri` | Dedup on `content_hash` at ingestion; keep highest-authority source |

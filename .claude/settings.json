@@ -1,101 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "model": "sonnet",
-  "permissions": {
-    "allow": [
-      "Bash(npm *)",
-      "Bash(npx *)",
-      "Bash(flutter *)",
-      "Bash(dart *)",
-      "Bash(./mvnw *)",
-      "Bash(mvn *)",
-      "Bash(ng *)",
-      "Bash(git status *)",
-      "Bash(git log *)",
-      "Bash(git diff *)",
-      "Bash(git show *)",
-      "Bash(git branch *)",
-      "Bash(git add *)",
-      "Bash(git commit *)",
-      "Bash(git fetch *)",
-      "Bash(git pull *)",
-      "Bash(git push *)",
-      "Bash(git merge *)",
-      "Bash(git stash *)",
-      "Bash(git tag *)",
-      "Bash(git remote *)",
-      "Bash(git checkout *)",
-      "Bash(git switch *)",
-      "Bash(git rebase *)",
-      "Bash(git rev-parse *)",
-      "Bash(git cherry-pick *)",
-      "Bash(git worktree *)",
-      "Bash(gh *)",
-      "Bash(docker *)",
-      "Bash(docker-compose *)",
-      "Bash(ls *)",
-      "Bash(cat *)",
-      "Bash(cp *)",
-      "Bash(mv *)",
-      "Bash(curl *)",
-      "Bash(wget *)",
-      "Bash(find *)",
-      "Bash(grep *)",
-      "Bash(mkdir *)",
-      "Bash(for *)",
-      "Bash(head *)",
-      "Bash(tail *)",
-      "Bash(echo *)",
-      "Bash(sed *)",
-      "Bash(awk *)",
-      "Bash(uv *)",
-      "Bash(pip *)",
-      "Bash(python *)",
-      "Bash(python3 *)",
-      "Bash(pytest *)",
-      "Bash(ruff *)",
-      "Bash(mypy *)",
-      "mcp__voicemode__converse",
-      "mcp__voicemode__service",
-      "Bash(voicemode *)",
-      "mcp__chrome-devtools__*",
-      "mcp__firebase__*",
-      "mcp__dart-mcp-server__*",
-      "mcp__angular-cli__*",
-      "mcp__docker__*",
-      "mcp__Claude_in_Chrome__*",
-      "mcp__Claude_Preview__*",
-      "mcp__context7__*",
-      "mcp__langchain-docs__*",
-      "mcp__xcodebuild__*",
-      "mcp__mcp-registry__*"
-    ],
-    "ask": [
-      "Bash(git reset *)",
-      "Bash(git clean *)",
-      "Bash(git restore *)",
-      "Bash(rm *)"
-    ],
-    "deny": [
-      "Bash(git push --force *)",
-      "Bash(git push -f *)",
-      "Bash(rm -rf /)",
-      "Bash(rm -rf ~)",
-      "Bash(rm -rf .)",
-      "Bash(sudo *)",
-      "Bash(chmod 777 *)",
-      "Bash(eval *)",
-      "Bash(ssh *)",
-      "Read(./.env)",
-      "Read(./.env.*)",
-      "Read(./secrets/**)",
-      "Read(./**/*.pem)",
-      "Read(./**/*.key)",
-      "Read(./**/*.p12)",
-      "Read(./**/*.keystore)",
-      "Read(./**/*.jks)",
-      "Read(./config/credentials.json)"
-    ]
+    "permissions": {
+    "defaultMode": "auto"
   },
   "enabledPlugins": {
     "security-guidance@claude-plugins-official": true
@@ -108,11 +15,21 @@
   "hooks": {
     "PreToolUse": [
       {
+        "matcher": "Bash|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/enforcement-kit.py",
+            "timeout": 30
+          }
+        ]
+      },
+      {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pre-bash-disk-guard.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-bash-disk-guard.sh",
             "timeout": 10
           }
         ]
@@ -122,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pre-bash-guard.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-bash-guard.sh",
             "timeout": 10
           }
         ]
@@ -132,7 +49,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pre-pr-checklist-guard.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-bash-zsh-split-guard.sh",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-bash-destructive-restore-guard.sh",
             "timeout": 10
           }
         ]
@@ -142,27 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pre-edit-env-sync.sh",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pre-edit-protect-sensitive.sh",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/scope-monitor.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-edit-protect-sensitive.sh",
             "timeout": 10
           }
         ]
@@ -172,7 +79,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pre-unicode-injection.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-unicode-injection.sh",
             "timeout": 10
           }
         ]
@@ -182,27 +89,17 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pre-prompt-injection.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-prompt-injection.sh",
             "timeout": 10
           }
         ]
       },
       {
-        "matcher": "Agent",
+        "matcher": "Bash|Write",
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pre-lessons-injector.sh",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/block-raw-scaffold.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/block-raw-scaffold.sh",
             "timeout": 5
           }
         ]
@@ -211,8 +108,39 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $CLAUDE_PROJECT_DIR/.claude/hookify/hooks/pretooluse.py",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hookify/hooks/pretooluse.py",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__chrome-devtools__.*|mcp__claude-in-chrome__.*|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-browser-tool-advisory.sh",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-edit-lessons-dedup.sh",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/skill-invocation-telemetry.py --hook",
+            "timeout": 5,
+            "onFailure": "continue"
           }
         ]
       }
@@ -223,7 +151,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-edit-format.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-format.sh",
             "timeout": 30
           }
         ]
@@ -233,7 +161,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-edit-typecheck.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-typecheck.sh",
             "timeout": 30
           }
         ]
@@ -243,7 +171,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-edit-secrets-scan.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-web-security-advisory.sh",
             "timeout": 10
           }
         ]
@@ -253,7 +181,37 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-edit-ai-patterns.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-python-lint-advisory.sh",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-python-log-pii-advisory.sh",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-flutter-ui-network-advisory.sh",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-flutter-catch-wipe-advisory.sh",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-riverpod-mounted-advisory.sh",
             "timeout": 10
           }
         ]
@@ -263,7 +221,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-edit-dead-code.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-secrets-scan.sh",
             "timeout": 10
           }
         ]
@@ -273,7 +231,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-edit-hardcoded-config.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-ai-patterns.sh",
             "timeout": 10
           }
         ]
@@ -283,17 +241,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-mcp-tool-scenario-check.sh",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-changelog-version-guard.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-changelog-version-guard.sh",
             "timeout": 10
           }
         ]
@@ -303,7 +251,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/output-secrets-scanner.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/output-secrets-scanner.sh",
             "timeout": 10
           }
         ]
@@ -313,7 +261,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/output-llm-quota-guard.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/output-llm-quota-guard.sh",
             "timeout": 10
           }
         ]
@@ -323,7 +271,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/post-validate-structured-data.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-validate-structured-data.sh",
             "timeout": 10
           }
         ]
@@ -332,8 +280,84 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $CLAUDE_PROJECT_DIR/.claude/hookify/hooks/posttooluse.py",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hookify/hooks/posttooluse.py",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-genui-advisory.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-ts-log-pii-advisory.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-playwright-advisory.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/post-edit-angular-ui-mode-advisory.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/skill-invocation-telemetry.py --hook",
+            "timeout": 5,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/skill-invocation-telemetry.py --hook",
+            "timeout": 5,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/skill-invocation-telemetry.py --hook",
+            "timeout": 5,
+            "onFailure": "continue"
           }
         ]
       }
@@ -343,7 +367,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/stop-secret-scan.sh",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/enforcement-kit.py",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-secret-scan.sh",
             "timeout": 15
           }
         ]
@@ -352,7 +385,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/stop-blackbox-log.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-lessons-reminder.sh",
             "timeout": 10
           }
         ]
@@ -361,7 +394,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/stop-lessons-reminder.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-ralph-loop.sh",
             "timeout": 10
           }
         ]
@@ -370,8 +403,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/stop-ralph-loop.sh",
-            "timeout": 10
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-next-auto.sh",
+            "timeout": 15
           }
         ]
       },
@@ -379,7 +412,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/stop-notify-completion.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop-notify-completion.sh",
             "timeout": 5
           }
         ]
@@ -388,7 +421,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $CLAUDE_PROJECT_DIR/.claude/hookify/hooks/stop.py",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hookify/hooks/stop.py",
             "timeout": 10
           }
         ]
@@ -399,7 +432,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/prompt-correction-detector.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prompt-correction-detector.sh",
             "timeout": 5
           }
         ]
@@ -408,7 +441,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/prompt-secret-scan.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prompt-secret-scan.sh",
             "timeout": 5
           }
         ]
@@ -417,26 +450,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/prompt-audit-log.sh",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hookify/hooks/userpromptsubmit.py",
             "timeout": 5
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 $CLAUDE_PROJECT_DIR/.claude/hookify/hooks/userpromptsubmit.py",
-            "timeout": 5
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/smart-suggest.sh",
-            "timeout": 8
           }
         ]
       }
@@ -446,7 +461,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.sh",
             "timeout": 10
           }
         ]
@@ -455,7 +470,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/session-claudemd-scan.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-claudemd-scan.sh",
             "timeout": 10
           }
         ]
@@ -464,8 +479,19 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/session-mcp-governance.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-mcp-governance.sh",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-compact-checkpoint.sh",
+            "timeout": 8
           }
         ]
       }
@@ -475,11 +501,72 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/stopfailure-api-error-notice.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stopfailure-api-error-notice.sh",
             "timeout": 10
           }
         ]
       }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-lessons-injector.sh",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/enforcement-kit.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/enforcement-kit.py",
+            "timeout": 15
+          }
+        ]
+      }
     ]
+  },
+  "skillOverrides": {
+    "asc-cli-usage": "name-only",
+    "asc-crash-triage": "name-only",
+    "asc-id-resolver": "name-only",
+    "asc-release-flow": "name-only",
+    "asc-signing-setup": "name-only",
+    "asc-submission-health": "name-only",
+    "asc-testflight-orchestration": "name-only",
+    "gpd-betagroups": "name-only",
+    "gpd-build-lifecycle": "name-only",
+    "gpd-cli-usage": "name-only",
+    "gpd-id-resolver": "name-only",
+    "gpd-release-flow": "name-only",
+    "gpd-submission-health": "name-only",
+    "three-dart-animation": "name-only",
+    "three-dart-fundamentals": "name-only",
+    "three-dart-geometry": "name-only",
+    "three-dart-loaders": "name-only",
+    "three-dart-materials": "name-only",
+    "threejs-animation": "name-only",
+    "threejs-fundamentals": "name-only",
+    "threejs-geometry": "name-only",
+    "threejs-interaction": "name-only",
+    "threejs-lighting": "name-only",
+    "threejs-loaders": "name-only",
+    "threejs-materials": "name-only",
+    "threejs-postprocessing": "name-only",
+    "threejs-shaders": "name-only",
+    "threejs-textures": "name-only"
   }
 }

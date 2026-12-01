@@ -1,205 +1,111 @@
-# Langfuse Prompt Management
+# Prompt Registry, Lifecycle and Prompt Regression
 
-> **Verify via Context7 (`langfuse`) before using.** These patterns reflect API state as of 2026-04-28.
+> Provider-neutral contract first; Langfuse is one optional backend. Langfuse SDK calls were checked against the installed langfuse 5.2.0 (Python 3.14.10) with no Langfuse server: `get_prompt(name, label=, fallback=, max_retries=, fetch_timeout_seconds=, cache_ttl_seconds=)` signature introspected; executed, the fallback path returned a `TextPromptClient` with `is_fallback=True`, `version=0`, `labels=['production']`; without `fallback=` an unreachable server raised `httpx.ConnectError` (the adapter below must let it propagate to the registry). Server-side label moves and prompt linking were not exercised. The registry runtime (one implementation, below) runs in this repo with 35 tests and per-control negative controls; its Langfuse adapter is tested with a fake client only. Also read in the 5.2.0 source: `create_prompt(*, name, prompt, labels=[], tags=None, type='text'|'chat', config=None, commit_message=None)`; `update_prompt(*, name, version: int, new_labels=[])` moves labels and invalidates the SDK cache for that name, and the `latest` label is reserved and managed by Langfuse; prompt clients expose `.version` and `.config`.
+> Release mechanics (eval-gated promotion, canary, rollback, provider migration): `deployment-ci-cd/reference/llmops-release-and-rollout.md`. Trace attributes: `deployment-ci-cd/reference/ai-observability.md`.
 
-## Install
+## Install (Langfuse backend, optional)
 
 ```toml
-# services/ai-shared/pyproject.toml
-langfuse = ">=2.0.0"   # pin to latest stable after Context7 verification
-openinference-instrumentation-google-adk = ">=0.1.0"  # ADK→Langfuse OTel bridge
+# pyproject.toml
+langfuse = "==5.2.0"   # Python >=3.11; v2-era `langfuse.decorators` / `.trace()` APIs no longer exist (ai-observability.md section 7)
 ```
 
-## Local Docker Stack
+## Naming
 
-```bash
-# Start Langfuse + its dependencies (6 containers)
-docker compose -f infra/docker-compose.yml --env-file .env \
-  --profile prompt-registry up -d
-# Services: ClickHouse, PostgreSQL (separate from app PG), MinIO, Redis, Web, Worker
-# UI: http://localhost:3000
-```
+`{domain}.{feature}.{task}.{type}` (prompt-engineering standard §7): four lowercase snake_case segments, type ∈ `system|user|tool|judge|examples|correction`, for example `support.triage.classification.system`, `hr.policy_qa.rag_answer.system`. The path mirrors the name: `prompts/<domain>/<feature>/<task>.<type>.yaml`. Validator: `prompt-engineering-patterns/scripts/validate_prompts.py` (it owns the prompt-card schema and the `prompt_drift.py` release gate). The file backend below rejects any other name at load, so CI fails on a misnamed prompt.
 
-## Prompt Naming Convention
+## Registry contract (required pattern)
 
-```
-<user_type>.<domain>.<task>.<prompt_type>
+Agent code never calls the backend SDK directly. The registry returns a **versioned prompt object** (name, label, version, content hash, tier), never a bare string, so every model-call span and eval row can name the exact version. "Fail closed" means **raise**; degraded tiers are explicit, logged and alerted.
 
-Examples:
-  user.onboarding.profile_collection.system
-  admin.onboarding.policy_extraction.system
-  worker.onboarding.certification_extraction.system
-  request.triage.classification.system
-  request.triage.followup_questions.system
-  search.matching.ranking.system
-  review.comparison.system
-  notification.user.status_update.system
-  chat.rag_answer.system
-  ui.form_generation.system
-```
+The one implementation is `prompt-engineering-patterns/assets/prompts-scaffold/promptops/prompt_registry.py` (stdlib; copy it next to your `prompts/` tree): `PromptRuntime` (label from configuration, TTL cache, last-known-good and hash-verified emergency tiers, `allow_degraded=False` strict mode, model binding, safe rendering, input budget), `FileRegistry` (Git prompt tree for CI and local dev), `LangfuseRegistry` (optional), `build_emergency_pack`, and eval-gated `promote` / `rollback`. Tests: `test_prompt_registry.py` next to it (`uv run --script`, CI job `promptops_runtime`). Normative rules: `prompt-engineering-patterns/reference/promptops-lifecycle.md`.
 
-## PromptRegistry Abstraction — REQUIRED Pattern
+Rules:
+- **TTL is the rollback latency.** `PromptRuntime(ttl_seconds=...)`: a label move reaches running instances within the TTL (default 0, fetch on every call). State the TTL in the runbook; a cache without TTL means a rollback never applies until restart.
+- **One cache.** The Langfuse adapter disables the SDK cache (`cache_ttl_seconds=0`) because the runtime owns caching; if you rely on the SDK cache instead (default TTL 60 s, background refetch), keep `ttl_seconds=0`. Never stack two.
+- **The label comes from configuration** (`PROMPT_LABEL`), never from the call site; anything but `development`, `staging` or `production` (including `latest` and empty) is refused before any fetch.
+- **The card travels with the text.** The prompt card is stored as the Langfuse version `config`, with `content_hash` written by the sync job, defined by `validate_prompts.content_hash(card)` (sha256 over template, model, output_schema, variables, tools, examples, languages), so a model change also changes the hash. A version without `content_hash`, or whose served text no longer matches it (a registry-UI edit that kept the old config), is refused (`PromptIntegrityError`). Drift detection compares this hash.
+- **Fail mode.** Last-known-good (Degraded) and the emergency pack (Emergency) are served on outage; a prompt absent from registry, cache and pack raises. `allow_degraded=False` is deliberately **stricter**: once the TTL has expired a failed fetch raises (use `ttl_seconds=0` for prompts that must never be served past a rollback) and the caller turns `PromptUnavailableError` into the structured fallback / safe state. Use it for consequential prompts in production; `on_degraded` increments a metric per tier and alerts.
+- **Seed only on change.** The sync job publishes a new registry version only when the card's `content_hash` differs from the latest one (Langfuse numbers versions server-side; `FileRegistry.publish` is idempotent on equal content and refuses a reused version number with other content).
+- Log `error_type`, never `str(exc)` (request-derived content can leak); see `deployment-ci-cd/reference/python-observability.md` §2.
+- **Emergency pack:** built from the versions at the target label (never branch content), each entry carries a SHA-256 checksum and its own prompt name; a corrupted or edited entry, a misfiled entry or a pack built for another label is refused at use. The checksum is not a signature: anyone who can rewrite the pack can recompute it, so sign the pack or ship it inside the signed build artifact.
+- Record the prompt name, label, version, content hash and tier on the span of every model call (`RenderedPrompt.span_attributes()`: `app.prompt.name`, `app.prompt.label`, `app.prompt.version`, `app.prompt.sha256`, `app.prompt.tier`; the model as `gen_ai.request.model` / `gen_ai.response.model`, `deployment-ci-cd/reference/ai-observability.md` §2 and §6) and on every eval row (`prompt_name`, `prompt_version`, `model_name` in `../assets/schemas/eval_result.schema.json`). These are the PromptOps correlation fields `prompt_name`, `prompt_version`, `prompt_label`, `model_name` under OTel naming rules (custom attributes in your own namespace).
 
-**Never call Langfuse SDK directly from agent code.** All agents use `PromptRegistry`:
+### Langfuse adapter
 
-```python
-# services/ai-shared/src/your_project/prompts/registry.py
-import os
-from functools import lru_cache
-from typing import Literal
-from langfuse import Langfuse
+`LangfuseRegistry` in the runtime calls `get_prompt(name, label=label, cache_ttl_seconds=0, fetch_timeout_seconds=5)` with no SDK `fallback=` (the runtime decides the tier): `NotFoundError` fails closed as `PromptNotFoundError`, any other error (an unreachable server raised `httpx.ConnectError`, executed) becomes `RegistryUnavailableError`. `publish` calls `create_prompt(name=, prompt=, type="text", labels=[], config=card, commit_message=)` and `move_label` calls `update_prompt(name=, version=, new_labels=[label])` after the label check. Not executed against a live Langfuse server.
 
-PromptLabel = Literal["development", "staging", "production"]
+If Langfuse is also your tracer, you may link the SDK prompt object to the generation (`start_as_current_observation(as_type="generation", prompt=prompt)`); keep the span attributes above either way. `prompt.compile()` substitutes `{{var}}` slots, leaves unknown slots in place and escapes nothing, so it is not a safe renderer: use `PromptRuntime.render` (rules: `prompt-engineering-patterns/reference/prompt-templates.md` §2). To list versions and labels: `api.prompts.list(name=, label=, tag=, page=, limit=, from_updated_at=, to_updated_at=)` (returns `versions`, `labels`, `last_config`). With `cache_ttl_seconds=0` there is no SDK-level stale tier (the SDK otherwise returns an expired cached prompt when a refetch fails). The SDK's own `fallback=` / `is_fallback` is an alternative to the emergency tier; if used, `is_fallback=True` must emit the same degraded metric.
 
-class PromptRegistry:
-    """
-    Abstraction layer over Langfuse SDK.
-    Fail-closed: falls back to YAML in repo if Langfuse unreachable.
-    Cache TTL: ~5 minutes to reduce Langfuse load.
-    """
-    
-    def __init__(self):
-        self._langfuse: Langfuse | None = None
-        self._fail_closed = os.getenv("PROMPT_FAIL_CLOSED", "false").lower() == "true"
-        self._cache: dict = {}
-    
-    def get_prompt(self, name: str, label: PromptLabel = "production") -> str:
-        """Fetch and compile a prompt by name and label."""
-        cache_key = f"{name}:{label}"
-        if cache_key in self._cache:
-            return self._cache[cache_key]
-        
-        try:
-            lf = self._get_langfuse()
-            prompt = lf.get_prompt(name, label=label)
-            compiled = prompt.compile()
-            self._cache[cache_key] = compiled
-            return compiled
-        except Exception as e:
-            if self._fail_closed:
-                return self._load_from_yaml(name)
-            raise
-    
-    def compile(self, name: str, label: PromptLabel = "production", **variables) -> str:
-        """Fetch prompt and compile with Mustache variables."""
-        try:
-            lf = self._get_langfuse()
-            prompt = lf.get_prompt(name, label=label)
-            return prompt.compile(**variables)
-        except Exception:
-            if self._fail_closed:
-                return self._compile_from_yaml(name, **variables)
-            raise
-    
-    def _get_langfuse(self) -> Langfuse:
-        if self._langfuse is None:
-            self._langfuse = Langfuse()  # reads LANGFUSE_* env vars
-        return self._langfuse
-    
-    def _load_from_yaml(self, name: str) -> str:
-        """Emergency fallback: load from prompts/ directory in repo."""
-        import pathlib, yaml
-        path = pathlib.Path(f"prompts/{name.replace('.', '/')}.yaml")
-        return yaml.safe_load(path.read_text())["content"]
-    
-    def _compile_from_yaml(self, name: str, **variables) -> str:
-        content = self._load_from_yaml(name)
-        for key, value in variables.items():
-            content = content.replace("{{" + key + "}}", str(value))
-        return content
-
-
-# Singleton — import this in agent code
-prompt_registry = PromptRegistry()
-```
-
-## Agent Usage Pattern
-
-```python
-# In any ADK agent — ALWAYS use PromptRegistry, NEVER inline f-strings
-from your_project.prompts.registry import prompt_registry
-
-class TriageAgent:
-    async def triage(self, request_description: str, tenant_id: str) -> TriageOutput:
-        # Fetch system prompt by name + label (never "latest")
-        system_message = prompt_registry.compile(
-            "request.triage.classification.system",
-            label="production",
-            issue_description=request_description,
-            priority_options="Critical, High, Medium, Low"
-        )
-        # Use system_message in agent...
-```
-
-## Prompt Lifecycle — Promotion Model
+## Lifecycle and promotion
 
 ```
-prompts/<domain>/<task>.system.yaml  ← Git (source of truth, PR-reviewed)
-        ↓  make seed-prompts-local / seed-prompts-staging
-Langfuse prompt registry             ← Runtime registry (versioned, label-routed)
-        ↓  get_prompt(name, label="production")
-Agent at runtime                     ← Fetches by label (NEVER "latest")
-        ↓  trace records prompt_name + version
-Phoenix / Cloud Trace                ← Incident triage by prompt version
+prompts/<domain>/<feature>/<task>.<type>.yaml   Git: source of truth, PR-reviewed
+        ↓ seed job (writes content hash into registry metadata)
+Registry version N                    label: development
+        ↓ eval on version N passes (held-out set, deterministic gates)
+label: staging → staging eval + human approval → label: production
 ```
 
-**Label flow:** `development` → eval passes → `staging` → staging eval passes + human approval → `production`
+- Promote a label only after the eval ran on **that exact version** and only while the registry is healthy. Fetch by label, never `latest` in production. `production` additionally needs a recorded human approval.
+- **Rollback = move the label to N-1**, no deploy. Never delete versions. Rehearse it before launch.
+- **Prompt + tools move together:** a prompt that names tools is bumped in the same change as the tool set, and a CI check asserts the tool names in the prompt equal the registered tools.
+- **Drift check:** Git hash vs registry `content_hash` metadata vs what the production label serves. Any mismatch **blocks the release**; run it nightly in staging and weekly in production with an alert. For prompt cards the CLI gate is `prompt-engineering-patterns` `prompt_drift.py --mode prerelease`; the runtime test `test_static_drift_detected_against_runtime_hash` proves the runtime hash is the one it compares.
+- **CI never needs a registry container:** R1 runs on the file backend (`PROMPT_BACKEND=file`); `registry` is for dev-with-registry, staging and production.
 
-**Rollback:** Move `production` label back to prior version — do NOT delete versions.
+### File backend, drift check, promotion guard
 
-## What Goes in Code vs Langfuse
+CI uses `FileRegistry` (no registry container): a misnamed or schema-invalid card is caught by `validate_prompts.py`, a missing prompt raises `PromptNotFoundError`, and a reused version number with other content raises `PromptIntegrityError`. Drift is the `prompt_drift.py --mode prerelease` gate over the same content hash. `promote()` refuses a label move while the registry is unhealthy or any instance serves a degraded tier, without a passing eval for that exact (version, model), and for `production` without a recorded approval; `rollback()` moves the label to the most recent previously approved version. Adapt the in-memory `EvalLedger` to your eval-result store and the registry audit log.
 
-| In code (deterministic, security) | In Langfuse (language behavior, tunable) |
+### Outage policy
+
+| Mode | Trigger | Behaviour | Alert |
+|---|---|---|---|
+| Normal | registry healthy | fetch by `production` label; cache last-known-good (TTL) | none |
+| Degraded | registry down, cache hit | serve the cached version (`tier=last_known_good`); emit the degraded metric | low severity |
+| Emergency | registry down, cache miss | serve the hash-verified emergency pack built from the target label (`tier=emergency`); consequential prompts with `allow_degraded=False` raise instead (stricter than the outage tiers) | higher severity |
+| Promotion freeze | any of the above, or any instance reporting degraded / emergency | `promote()` refuses every label move until the registry is healthy and no instance reports a degraded tier | with the mode's alert |
+
+A missing prompt raises in every mode: never fall back to a hardcoded string in application code.
+- **Provenance:** frameworks append schema and context to the system prompt, so hash equality with the rendered prompt never holds. Prove provenance by containment of the stored prompt text in the rendered system prompt plus a stable recorded delta.
+
+## Prompt regression test
+
+1. Run the **held-out** golden set (never the tuning set) for the current production version and the candidate, same model, judge, dataset version and tier.
+2. Deterministic gates (schema, safety, isolation, tool-call args) must be green for the candidate.
+3. Compare per case with a paired test (`llm-evaluation/reference/ab-testing.md`): fixed vs newly broken cases, McNemar for pass/fail, paired bootstrap CI for scores. Ship on a non-inferior lower bound, never on a raw-mean win or a tuning-set improvement.
+4. Report fixed and newly broken cases in both directions; re-run happy paths after a negative-case fix.
+
+## What goes in code vs the registry
+
+| In code (deterministic, security) | In the registry (language behaviour, tunable) |
 |----------------------------------|------------------------------------------|
-| Tenant isolation checks | System prompts |
-| Authorization middleware | Task prompts |
-| Policy violation detectors | Notification tone prompts |
-| Tool schemas (Pydantic) | Rubric / evaluator prompts |
-| Business rules (escalation logic, scoping rules) | RAG answer instructions |
-| Retry / fallback logic | UI generation prompts |
-| Deterministic SQL filters | Prompt experiments |
+| Tenant isolation, authorization | System and task prompts |
+| Policy detectors, business rules | Tone and notification prompts |
+| Tool schemas (Pydantic), allowlists | Rubric / judge prompts (versioned like code) |
+| Retry / fallback logic, SQL filters | RAG answer instructions, prompt experiments |
 
-## Drift Detection
-
-```python
-# scripts/prompts/diff_langfuse_prompts.py
-# Compares 3 sources:
-# 1. Git prompt hash — sha256 of prompts/<name>.yaml
-# 2. Langfuse prompt metadata.content_hash — written at seed time
-# 3. Langfuse prompt at production label — what's actually serving
-
-# Run pre-release: make diff-prompts-staging / make diff-prompts-production
-# Cadence: nightly in staging (alert on drift), weekly in production
-```
-
-## Emergency Prompt Pack Policy
-
-| Mode | Trigger | Behavior |
-|------|---------|---------|
-| **Normal** | Langfuse healthy | Fetch by `production` label; cache last-known-good |
-| **Degraded** | Langfuse unreachable, cache hit | Serve from in-process cache; emit `langfuse_degraded_total` metric; SEV-3 alert |
-| **Emergency** | Langfuse unreachable, cache miss | Serve from bundled emergency pack baked into container image; emit `langfuse_emergency_total`; SEV-2 alert |
-
-Emergency pack = YAML files from `prompts/` frozen at container build time. Never the latest unreviewed edits.
-
-## Required env vars
+## Environment (Langfuse)
 
 ```
 LANGFUSE_PUBLIC_KEY=
 LANGFUSE_SECRET_KEY=
-LANGFUSE_HOST=http://localhost:3000   # local; http://langfuse:3000 in Docker; Cloud URL in staging/prod
-LANGFUSE_INIT_ORG_ID=                # headless CI init
-LANGFUSE_INIT_PROJECT_NAME=your-project
-LANGFUSE_INIT_PROJECT_PUBLIC_KEY=
-LANGFUSE_INIT_PROJECT_SECRET_KEY=
-PROMPT_FAIL_CLOSED=false              # true in staging/prod
+LANGFUSE_BASE_URL=http://localhost:3000   # LANGFUSE_HOST is the deprecated alias
+PROMPT_LABEL=production                   # per environment: development | staging | production; never latest
+PROMPT_ALLOW_DEGRADED=false               # per prompt class; false for consequential prompts in prod
+PROMPT_CACHE_TTL_SECONDS=60
 ```
+
+Local stack: run the self-hosted compose file from the Langfuse docs (web, worker, Postgres, ClickHouse, Redis, object storage); wait for all containers healthy before seeding.
 
 ## Known Gotchas
 
 | Gotcha | Fix |
 |--------|-----|
-| `langfuse.flush()` missing in eval scripts | Always call `langfuse.flush()` at end of eval scripts — SDK batches events; without it events are lost |
-| Accessing `prompt.prompt` directly | Always call `prompt.compile()` — never access raw content directly |
-| `label="latest"` used | Never use `"latest"` — always use `"development"`, `"staging"`, or `"production"` |
-| Langfuse 6-container stack cold start | First boot takes longer — ClickHouse + PG need schema bootstrap; wait for all 6 containers healthy |
+| Registry returns `str` | Return the versioned object; tracing and evals need version + hash |
+| Dict cache without TTL | Rollback never applies; TTL cache, one cache only |
+| "Fail closed" that falls back | Fail closed = raise; fallback is an explicit, alerted tier |
+| `except Exception: ...` without logging | Every except logs event + `error_type`, then raises or returns an explicit tier |
+| `label="latest"` in production | Fetch by deployment label |
+| Missing `flush()` in short-lived eval scripts | Flush/shutdown the tracing client before exit or events are lost |
+| `fallback=` and a registry bundled tier both active | Pick one; an SDK fallback has `version=0`, so record `is_fallback` as the degraded tier |

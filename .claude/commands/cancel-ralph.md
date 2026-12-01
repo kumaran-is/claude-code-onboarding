@@ -1,5 +1,6 @@
 ---
 description: Cancel an active Ralph loop immediately. Deletes the state file so the loop stops on the next turn exit.
+allowed-tools: Bash, Read
 ---
 
 # Cancel Ralph Loop
@@ -12,9 +13,12 @@ if [[ -f "$RALPH_STATE_FILE" ]]; then
   rm "$RALPH_STATE_FILE"
   echo "🛑 Ralph loop cancelled after iteration ${ITERATION:-?}."
   echo "   The loop will exit cleanly on the next turn."
+  echo "   Human cancel is allowed from any session; Stop-hook isolation does not block /cancel-ralph."
 else
   echo "ℹ️  No active Ralph loop found."
 fi
+
+echo "   This command does not cancel /next --auto. Use /next --auto --cancel for the outer coordinator."
 
 # Surface progress + escalated items from the surviving state file
 RALPH_PROGRESS_FILE="$CLAUDE_PROJECT_DIR/.claude/ralph-state.local.md"

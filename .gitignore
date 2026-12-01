@@ -19,6 +19,29 @@ Thumbs.db
 .claude/settings.local.json
 .claude/temp/
 .claude/ralph-loop.local.md
+.claude/next-auto-loop.local.md
+# Shared design rules are committed although a global `*.local.md` ignore would hide them
+# (that is how the tier rules went missing while their tests were committed). Personal hookify rules stay local.
+!.claude/hookify.design-*.local.md
+# security-guidance plugin: per-developer overrides (project files stay committed)
+.claude/claude-security-guidance.local.md
+.claude/security-patterns.local.yaml
+.claude/security-patterns.local.yml
+.claude/security-patterns.local.json
+# Subagent `memory:` notes are written from whatever project the agent worked on.
+# Durable knowledge is promoted through /promote-lessons; raw notes are never committed.
+.claude/agent-memory/
+.claude/agent-memory-local/
+
+# Runtime state and retired logging systems — never commit prompt logs or generated state
+# legacy location of hook state (now .git/claude-state/, outside the working tree)
+.claude/state/
+blackbox/
+.claude/smart-suggest.jsonl
+.claude/skill-telemetry.jsonl
+.claude/skill-telemetry.enabled
+.claude/papercuts.jsonl
+.claude/papercuts.enabled
 CLAUDE.local.md
 
 # Credentials & secrets
@@ -47,11 +70,15 @@ __pycache__/
 *.pyo
 .venv/
 venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
 
 # Node / Angular
 node_modules/
 dist/
 .angular/
+.nx/
 
 # Flutter / Dart / Pub
 app/.dart_tool/

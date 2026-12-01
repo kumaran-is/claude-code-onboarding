@@ -2,7 +2,7 @@
 
 ## Documentation Before Code
 
-Consult official docs via MCP before writing ANY code. This rule is enforced here (always-loaded) because CLAUDE.md is not visible to sub-agents.
+Consult official docs via MCP before writing ANY code. This rule is enforced here (always-loaded). Custom and general-purpose subagents inherit these rules; the built-in Explore and Plan subagents start without CLAUDE.md and rules, so paste what they need into their prompt.
 
 ```
 About to write code?
@@ -59,7 +59,7 @@ Before creating a new file, state explicitly:
 2. Why they could not be extended or reused
 3. Why the new file is necessary for this specific task
 
-Every new file must have a clear purpose that traces directly to the requested change. Creating a new file to avoid understanding the existing structure is not acceptable.
+Every new file must have a clear purpose that traces directly to the requested change. Creating a new file to avoid understanding the existing structure is not acceptable. A new file the request did not call for needs approval first (`core-behaviors.md` §5, RED).
 
 ## Error Handling
 
@@ -133,6 +133,8 @@ Use this to decide WHEN to create a shared utility or abstraction:
 - Match the project's idioms — don't introduce a different paradigm mid-file
 - Meaningful variable names (no `temp`, `data`, `result` without context)
 - Zero: deprecated APIs, stub implementations, TODO comments, duplicate implementations, backward compatibility wrappers
+- Tests that depend on time inject a fixed clock; before calling a failure flaky, check whether it depends on time of day, date or timezone
+- Moving code moves its comments too, including suppression markers (`// ignore-*`, `# noqa`, `// pw-advisory-ok:`); compare gate results before and after the move
 
 ## Change Descriptions
 
@@ -180,11 +182,11 @@ These rules apply to ALL code changes — not just when a reviewer agent is disp
 
 ### Accessibility
 
-- All UI changes must follow WCAG 2.1 AA baseline
+- All UI changes must follow WCAG 2.2 AA (canonical checklist: `.claude/skills/accessibility-audit/reference/wcag22-checklist.md`); automated tools never prove conformance
 - Semantic HTML (Angular) / proper widget semantics (Flutter)
 - Interactive elements must be keyboard-navigable and screen-reader accessible
 - Color contrast ratio >= 4.5:1 for normal text, >= 3:1 for large text
-- Touch targets >= 48dp (Flutter) / 44px (Angular)
+- Target size: >= 24×24 CSS px is the WCAG 2.2 AA minimum; house standard 44px (web) / 48dp (Flutter)
 
 ## Pre-Submit Checklist
 

@@ -8,9 +8,9 @@
 1. Establish baseline (accuracy, tokens, latency, success rate)
 2. Identify failure category (format, factual, logic, incomplete, hallucination)
 3. Apply one change at a time
-4. Test on representative sample (min 20 inputs)
+4. Test on the same golden cases for both variants; size the set for the effect you need to detect (`llm-evaluation` skill, `reference/ab-testing.md` — power and sample size)
 5. Measure all metrics (not just accuracy)
-6. Accept change only if improvement is statistically significant
+6. Accept a change only if a paired comparison on the same cases shows an improvement whose confidence interval excludes zero (`llm-evaluation` skill, `reference/ab-testing.md`) and no guarded metric (safety, cost, latency) regresses
 7. Version and document
 ```
 
@@ -27,7 +27,7 @@ Before optimizing, classify what's failing:
 | Logic errors | Wrong reasoning | Add CoT / verification step |
 | Incomplete | Cuts off mid-response | Reduce prompt size or increase max_tokens |
 | Off-topic | Drifts from task | Strengthen role definition + hard constraints |
-| Inconsistent | Different output each run | Add few-shot examples, reduce temperature |
+| Inconsistent | Different output each run | Add few-shot examples, use structured output; lower temperature only on models that document it helps (Gemini 3.x guidance: keep the default) |
 
 ---
 
@@ -74,25 +74,9 @@ def evaluate_prompt(prompt: str, test_cases: list[dict], llm) -> PromptTestResul
         sample_size=len(results)
     )
 
-
-def ab_test(prompt_a: str, prompt_b: str, test_cases: list[dict], llm) -> dict:
-    """Compare two prompt variants."""
-    result_a = evaluate_prompt(prompt_a, test_cases, llm)
-    result_b = evaluate_prompt(prompt_b, test_cases, llm)
-
-    winner = "A" if result_a.accuracy > result_b.accuracy else "B"
-    token_delta = result_b.avg_tokens - result_a.avg_tokens
-    accuracy_delta = result_b.accuracy - result_a.accuracy
-
-    return {
-        "winner": winner,
-        "accuracy_delta": f"{accuracy_delta:+.1%}",
-        "token_delta": f"{token_delta:+.0f} tokens/request",
-        "latency_delta": f"{result_b.avg_latency_ms - result_a.avg_latency_ms:+.0f}ms",
-        "result_a": result_a,
-        "result_b": result_b
-    }
 ```
+
+`evaluate_prompt` gives descriptive numbers for one variant. To compare two variants, keep per-case outcomes for both on the same cases and use the paired procedure in `llm-evaluation/reference/ab-testing.md` (McNemar for pass/fail, paired bootstrap CI for scores, fail-closed regression check). Do not pick a winner from raw accuracy deltas or use independent-samples tests on paired data.
 
 ---
 
@@ -127,66 +111,7 @@ Output: Issues (severity, line, description), Fixes (code diff)"""
 
 ## Prompt Versioning
 
-Treat prompts as code — semantic versioning, changelog, rollback.
-
-```python
-from datetime import datetime
-import json
-from pathlib import Path
-
-
-class PromptVersionControl:
-    def __init__(self, storage_path: str = "prompts/versions"):
-        self.path = Path(storage_path)
-        self.path.mkdir(parents=True, exist_ok=True)
-
-    def save(
-        self,
-        name: str,
-        prompt: str,
-        version: str,
-        metrics: dict,
-        notes: str = ""
-    ) -> None:
-        """Save a prompt version with its performance metrics."""
-        record = {
-            "name": name,
-            "version": version,
-            "prompt": prompt,
-            "metrics": metrics,
-            "notes": notes,
-            "saved_at": datetime.utcnow().isoformat()
-        }
-        file = self.path / f"{name}_v{version}.json"
-        file.write_text(json.dumps(record, indent=2))
-
-    def rollback(self, name: str, version: str) -> str:
-        """Retrieve a previous prompt version."""
-        file = self.path / f"{name}_v{version}.json"
-        return json.loads(file.read_text())["prompt"]
-
-    def compare(self, name: str, version_a: str, version_b: str) -> dict:
-        """Compare metrics between two versions."""
-        a = json.loads((self.path / f"{name}_v{version_a}.json").read_text())
-        b = json.loads((self.path / f"{name}_v{version_b}.json").read_text())
-        return {
-            "accuracy": f"{b['metrics']['accuracy'] - a['metrics']['accuracy']:+.1%}",
-            "tokens": f"{b['metrics']['avg_tokens'] - a['metrics']['avg_tokens']:+.0f}",
-        }
-
-
-# Usage
-pvc = PromptVersionControl()
-pvc.save(
-    name="sql_classifier",
-    prompt=OPTIMIZED_PROMPT,
-    version="1.2.0",
-    metrics={"accuracy": 0.94, "avg_tokens": 320, "latency_ms": 450},
-    notes="Added edge case examples for ambiguous queries"
-)
-```
-
----
+Treat prompts as code: version, changelog, eval before promotion, rollback. Lifecycle (Git → registry → runtime, labels, promotion, drift, retirement): `promptops-lifecycle.md`. The runtime wrapper: `../assets/prompts-scaffold/promptops/prompt_registry.py` (Langfuse usage: `eval-guide/reference/langfuse-prompts.md`). Release and rollout: `deployment-ci-cd/reference/llmops-release-and-rollout.md`. Do not build another registry wrapper. Every model call records `prompt_name`, `prompt_version`, `prompt_label` and `prompt_content_hash` so traces and evals can be joined (`promptops-lifecycle.md` §5).
 
 ## Production Metrics to Track
 
@@ -233,22 +158,58 @@ Before optimizing a prompt, identify the failure pattern:
 
 ---
 
-## Pre-Production Prompt Audit Checklist
+## Length and Cost Budgets (PRM §14, ADAPT values)
 
-Before using a prompt in production, verify all items:
+| Budget | Where it is set | Enforcement |
+|---|---|---|
+| Static prompt size (role + task + constraints + examples) | `token_budget.static_max` on the card | `validate_prompts.py` `PC_BUDGET_STATIC` (BLOCK). Uses a chars/4 approximation: swap in the pinned model's tokenizer for exact counts |
+| Max rendered input | `token_budget.input_max` | Renderer rejects or truncates per variable `max_chars`; `PC_BUDGET_INPUT` (REVIEW) when the worst case exceeds it |
+| Max output | `model.params.max_output_tokens` ≤ `token_budget.output_max` | `PC_BUDGET_OUTPUT` (BLOCK) |
+| Retrieved context | `<k>` chunks / `<n>` tokens | Retrieval layer (`rag-architect`) |
+| Cost per call (p95) | `<$>` | Dashboard + alert (`deployment-ci-cd/reference/ai-observability.md`) |
+
+A static-size increase above `<x>%` needs an eval showing the quality gain pays for the cost. Measure the provider cache hit rate (`cached_tokens` on the span) rather than assuming the cache works.
+
+---
+
+## Prompt Review Checklist (PRM §19, PR gate for `prompts/**`)
+
+The prompt owner (or backup) approves; T2/T3 safety-relevant changes also need an independent reviewer. Items marked `[auto]` are checked by `scripts/validate_prompts.py`. Every other item is reviewer judgement.
 
 ```
-□ Role/persona explicitly defined (who the LLM IS in this interaction)
-□ Output format explicitly specified (JSON schema / markdown structure / plain prose)
-□ Length constraint present for responses that should be concise
-□ Hallucination guard present for factual tasks ("say I don't know if unsure")
-□ Edge cases tested: empty input, ambiguous data, out-of-domain question
-□ Tested on 5+ varied real inputs (not just happy path)
-□ Temperature set appropriately: 0.0-0.3 for factual/structured, 0.7 for creative
-□ Negative instructions paired with positive alternatives ("don't be verbose" → "respond in 3 bullets")
-□ User input uses delimiters (```, <tags>, ---) to separate from instructions
-□ Prompt versioned in source control with change log entry
+Structure
+□ [auto] Name follows {domain}.{feature}.{task}.{type}; path mirrors the name
+□ [auto] Six-part anatomy in order; one task per prompt (one task: reviewer)
+□ [auto] Uncertainty contract stated (UNKNOWN / CONFLICTED / STALE / ESCALATE)
+□ [auto] Prompt card complete: owner, risk tier, model pin, schema, variables, languages, eval sets, budget
+
+Security
+□ [auto] Every untrusted slot delimited and labelled; [auto] escaping is the renderer's job (prompt-templates.md §2)
+□ [auto] Constraints say untrusted content is data; critical rules restated after long context (restating: reviewer)
+□ [auto] No secrets in text or examples; no internal access details or other-scope data
+□ No security, authorization or business rule enforced only by the prompt
+□ Tool list is least-privilege for this task
+
+Output
+□ Output schema referenced from the single code-side definition; version bumped if changed
+□ Code validates the output; failure path is defined
+
+Examples
+□ [auto] Examples synthetic or sanitized; validate against current schema; not overlapping eval sets (overlap needs --golden-root)
+□ [auto] Includes edge and escalation examples; no biased associations (bias: reviewer)
+
+Data
+□ Variables minimized; PII classes declared; egress classes respected
+
+Quality and release
+□ Required evals for this change type ran (`validate_prompts.py classify`); results and eval_run_id linked
+□ No regression on critical / safety / isolation cases vs baseline
+□ [auto] Token budget respected; cost/latency impact stated
+□ [auto, on diff] Changelog entry added
+□ Model change? Full re-eval done and fallback binding re-evaluated
+□ Rollback target (previous version) identified
 ```
 
-**LangGraph:** Put this checklist in a PR description whenever `SystemMessage` content changes.
-**Google ADK:** Run this checklist whenever `LlmAgent(instruction=...)` is modified.
+Generation parameters are part of the model binding: set them on the card (`model.params`), and treat a change as a model change (full re-eval, `promptops-lifecycle.md` §6). Typical starting points: temperature 0–0.3 for extraction and classification, higher only for open-ended text, then confirm with evals.
+
+**LangGraph and Google ADK:** paste this checklist into the PR description whenever a prompt card, `SystemMessage` content or `LlmAgent(static_instruction=..., instruction=...)` changes.

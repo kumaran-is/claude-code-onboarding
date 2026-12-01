@@ -86,31 +86,7 @@ language dramatically increases attack success rate — attackers use it deliber
 
 ### Scope: Our MCP Servers
 
-The following MCP servers in `.mcp.json` have already been reviewed and are trusted.
-New additions must pass this scan before use:
-
-| MCP Server | Status | Risk Notes |
-|------------|--------|------------|
-| `github` (api.githubcopilot.com) | ✅ Trusted | HTTP MCP, reads/writes GitHub only |
-| `angular-cli` (npx @angular/cli mcp) | ✅ Trusted | Local CLI, no network write calls |
-| `chrome-devtools` (chrome-devtools-mcp) | ✅ Trusted | Local browser automation |
-| `browser-use` (uvx browser-use) | ✅ Trusted | Local browser automation |
-| `firebase` (npx firebase-tools mcp) | ✅ Trusted | Scoped to authenticated Firebase project |
-| `context7` (npx @upstash/context7-mcp) | ✅ Trusted | Read-only doc fetcher |
-| `dart-mcp-server` (dart mcp-server) | ✅ Trusted | Local Dart/Flutter tooling |
-| `langchain-docs` (docs.langchain.com/mcp) | ✅ Trusted | Read-only doc fetcher — if your project standardizes on Google ADK, prefer `adk-docs` MCP instead |
-| `postgres` (npx @modelcontextprotocol/server-postgres) | ✅ Trusted | Read-only DB queries via connection string |
-| `docker` (npx docker-mcp) | ⚠️ Elevated | Can manage containers — confirm scope per use |
-| `xcodebuild` (xcodebuildmcp) | ✅ Trusted | Local Xcode build tooling |
-| `maestro` (maestro mcp) | ✅ Trusted | Local mobile test runner |
-| `adk-docs` (uvx mcpdoc) | ✅ Trusted | Read-only doc fetcher |
-| `voicemode` (uvx voice-mode) | ⚠️ Elevated | Uses OpenAI STT/TTS — sends audio to external API |
-| `weaviate-docs` (mcp-remote) | ✅ Trusted | Read-only doc fetcher |
-| `stripe` (mcp.stripe.com) | ✅ Trusted | Official Stripe HTTP MCP, OAuth-authenticated, payment operations |
-| `revenuecat` (mcp.revenuecat.ai) | ✅ Trusted | Official RevenueCat HTTP MCP, OAuth-authenticated, subscription management |
-| `drawio` (mcp.draw.io) | ✅ Trusted | Official draw.io HTTP MCP App Server, read-only diagram creation — no auth required |
-
----
+Approved servers: `.claude/mcp-allowlist.txt` + `.claude/mcp-config.sha256` (`session-mcp-governance.sh` warns on drift). Why each was approved and its risk: `.claude/skills/security-reviewer/reference/mcp-security.md` §7. A new server passes the scan above before it is added to both. Servers that need care per use (elevated, archived or deprecated): `postgres`, `docker`, `voicemode`, `stripe`, `gcp-*`, `firestore`, `cloud-sql-*`, `cloud-storage`, `mobile-mcp`, `appstore-connect`, `google-play-developer`. Confirm scope, project and credentials before each use; never point them at production data.
 
 ## P1 — Skill Trigger Routing
 
@@ -122,27 +98,10 @@ prevent false triggers.
 | Error/Bug (test/build/lint failure) | Load `systematic-debugging` skill | Missing env var (fix directly); user already gave fix |
 | Before claiming completion | Run `verification-before-completion` gate | Pure research/exploration; only changed docs/comments |
 | Complex task >5 files or >3 steps | Suggest `plan-mode-review` + `docs/plans/TEMPLATE.md` | User gave step-by-step; many files but each trivial |
-| Exit signal detected (see below) | Append `blackbox/session-log.md` entry | Mid-task pause; user says "hold on" or "hmm" |
 | New skill/MCP being added | Run §P0 Skill Security Audit above | Self-written from scratch, no external code |
+| Flutter Android/iOS UI/E2E test | Maestro CLI/MCP via `flutter-e2e-maestro.md` (`.claude/rules/testing-tool-selection.md`) | Web target: use `browser-testing` instead |
+| Angular/React E2E plan, generate, or heal | Load `browser-testing` + `playwright-test-agents.md`; dispatch product `playwright-test-*` agents only when those files exist | Flutter Android/iOS (Maestro); unrelated changes; this toolkit repo (`init-agents` is forbidden here) |
+| GenUI/A2UI catalog, renderer or action change | Load `genui-contract` skill; review with `genui-contract-reviewer`; gate with `/audit-a2ui-parity` + `/validate-genui-feature` | Single-platform styling change with no catalog/action/protocol impact |
+| New TypeScript MCP server | Run `/scaffold-mcp-server`, load `mcp-builder` | Python MCP server (`python-mcp-setup.md`); adding tools to an existing server |
 | Architecture change proposed | Load `architecture-design` skill + create ADR | Single-file refactor with no cross-service impact |
-
-## Exit Signals
-
-These phrases trigger immediate blackbox session log append:
-
-```
-"that's all for now"
-"done for today"
-"i'm heading out" / "heading out"
-"going out"
-"talk later"
-"closing the window"
-"wrapping up"
-"end of session"
-```
-
-On any exit signal:
-1. Check if any code was changed this session (git diff)
-2. If yes → append entry to `blackbox/session-log.md` immediately
-3. Do NOT wait for user to run a command
-4. Do NOT batch — append immediately on signal detection
+| AI risk assessment, autonomy promotion, governance audit or readiness | Load `ai-governance`; validate records with its script | Low-risk prototype with no governance ask |

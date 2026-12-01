@@ -1,15 +1,15 @@
 ---
 name: flutter-mobile
-description: This skill provides patterns and templates for Flutter 3.41.x / Dart 3.10.9 cross-platform mobile development. It should be activated when building Flutter screens, Riverpod providers, Freezed models, or widget tests.
+description: This skill provides patterns and templates for Flutter 3.50.x / Dart 3.14.0 cross-platform mobile development. It should be activated when building Flutter screens, Riverpod providers, Freezed models, or widget tests.
 allowed-tools: Bash, Read, Write, Edit
 metadata:
   triggers: Flutter, Dart, Riverpod, Flutter widget, Flutter app, mobile development, iOS, Android, cross-platform mobile, Flutter screen
-  related-skills: riverpod-patterns, ui-standards-tokens
+  related-skills: riverpod-patterns, ui-standards-tokens, polyglot-monorepo
   domain: frontend
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-03-14"
+last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law
@@ -25,40 +25,49 @@ last-reviewed: "2026-03-14"
 - Use `freezed` for immutable models
 - Firebase integration via `firebase_core`, `cloud_firestore`, `firebase_auth`
 
+## SDK Baseline and Material Imports
+
+Verified on Flutter 3.50.1 / Dart 3.14.0. Since Flutter 3.47, `package:flutter/material.dart` and `package:flutter/cupertino.dart` are deprecated: import `package:material_ui/material_ui.dart` (and `package:cupertino_ui/cupertino_ui.dart` when you use Cupertino widgets), pinned exactly (`material_ui: 1.11.1`, `cupertino_ui: 1.1.7`). A legacy import is a `deprecated_member_use` info, so `flutter analyze` is no longer zero-issue.
+
+- Migrate existing code with `dart fix --apply --code=migrate_design_widgets`, then replace the `material_ui: any` it adds with the exact pin. Keep `uses-material-design: true`.
+- `material_ui` holds its own copies of the classes, so a legacy `ThemeData`/`TextField` is a different type. Under a `material_ui` `MaterialApp`, a plugin still built on `flutter/material.dart` sees the default light theme and its text fields throw "No Material widget found". Wrap only that plugin's subtree in one host file: `MaterialUiCompatibilityBridge(child: legacy.Material(type: legacy.MaterialType.transparency, child: …))` with the legacy import prefixed `as legacy` and the `deprecated_member_use` ignores in that file only.
+- Localizations: use `GlobalMaterialLocalizations.delegates` from `material_ui`; importing `flutter_localizations` unprefixed alongside it is an `ambiguous_import` error.
+- go_router 18 needs the `material_ui` `MaterialApp.router`; under a legacy `MaterialApp` it falls back to non-Material page transitions.
+
 ## Quick Scaffold
 
+New apps come from `/scaffold-flutter-app` (raw `flutter create` is blocked by a hook outside the scaffold command). Adding dependencies to an existing app:
+
 ```bash
-flutter create --org com.company --platforms ios,android my_app
-cd my_app
+# Exact pins: look each version up on pub.dev, then resolve them together
+flutter pub add material_ui:1.11.1 flutter_riverpod:3.5.0 riverpod_annotation:4.0.8
+flutter pub add freezed_annotation:3.1.0 json_annotation:4.12.0 go_router:18.1.4 dio:5.11.1
+flutter pub add dev:riverpod_generator:4.0.10 dev:freezed:4.0.3 dev:json_serializable:6.15.2 dev:build_runner:2.17.1 dev:mocktail:1.0.5
 
-# Add core dependencies
-flutter pub add flutter_riverpod riverpod_annotation
-flutter pub add freezed_annotation json_annotation go_router firebase_core cloud_firestore firebase_auth
-flutter pub add dio
-flutter pub add dev:riverpod_generator dev:freezed dev:json_serializable dev:build_runner dev:mocktail
-
-# Run code generation
-dart run build_runner build --delete-conflicting-outputs
+# Run code generation (build_runner 2.16.2+ removed --delete-conflicting-outputs; passing it only prints a warning)
+dart run build_runner build
 ```
+
+Versions were the latest stable on pub.dev in November 2026 and resolve together on Flutter 3.50.1; re-check before pinning. Firebase pins: `flutter-templates.md`. Mockito codegen conflicts with this set: mockito 5.8.1 needs `build <5` while build_runner 2.17.1 needs `build 5.0.x`, so `pub get` fails; a project that generates mocks with mockito pins build_runner 2.16.2 (2.17.0 is retracted). mocktail needs no codegen and has no conflict.
 
 ## Melos Workspace Commands
 
-In a Melos monorepo, use these commands at the workspace root:
-- `melos bootstrap` — installs all Flutter workspace dependencies (run at root, NOT `flutter pub get`)
-- `melos run test` — runs tests across all packages
-- `melos run build_runner` — runs code generation across all packages
+In a Melos monorepo, run Melos through the workspace (a pinned root dev_dependency) at the workspace root:
+- `dart run melos bootstrap` — installs all workspace dependencies (run at the root; a member-level `flutter pub get` resolves the same workspace, so root is the convention, not a hard requirement)
+- `dart run melos run test:flutter --no-select` / `test:dart` — runs tests across the matching packages
+- `dart run melos run build_runner --no-select` — runs code generation across all packages
+
+Melos 7+ uses Dart pub workspaces (root `workspace:` list, `resolution: workspace` in every member, no `melos.yaml`). Setup, scripts, local-backend run targets and Gradle/isolate traps: [reference/flutter-build-and-workspace.md](reference/flutter-build-and-workspace.md).
 
 ## Shared Packages (monorepo pattern)
 
-In a Melos workspace, individual apps reference shared packages by path rather than publishing them. Example:
+In a workspace, apps consume shared packages instead of publishing them. With Melos 7+ / pub workspaces, a member depends on another member by name with a normal version constraint; the workspace resolves it to the local copy, which must satisfy that constraint:
 ```yaml
+resolution: workspace
 dependencies:
-  <shared_ui_package>:
-    path: ../../packages/<shared_ui_package>
-  <shared_core_package>:
-    path: ../../packages/<shared_core_package>
+  <shared_ui_package>: ^0.1.0   # must match the member's own `version:`; pin external packages exactly
 ```
-Do NOT create a `lib/design_system/` directory in individual apps — shared UI components belong in the workspace's shared UI package.
+Pre-workspace setups use `path: ../../packages/<name>` instead. Do NOT create a `lib/design_system/` directory in individual apps — shared UI components belong in the workspace's shared UI package.
 
 ## Dio HTTP Client (monorepo pattern)
 
@@ -69,19 +78,23 @@ In a Melos workspace, place the shared Dio instance with auth + retry intercepto
 Before creating or modifying any widget, screen, or visual component:
 
 1. **Run MFRI scoring** — read `reference/mfri-scoring.md` and complete the checkpoint template. Score < 3 = stop and redesign. Score 3-5 = add a validation milestone.
-2. **Load `ui-standards-tokens` skill** — read `reference/ui-design-tokens.md` for spacing, color, typography, radius tokens
+2. **Load `ui-standards-tokens` skill** — read `.claude/skills/ui-standards-tokens/reference/ui-design-tokens.md` for spacing, color, typography, radius tokens
 3. **Verify token awareness** — can you name the spacing token (`AppSpacing.md`), color approach (`Theme.of(context).colorScheme`), and typography pattern (`Theme.of(context).textTheme`) you will use?
 4. If not → read the reference file before writing any widget code
-5. For accessibility: read `reference/ui-accessibility-patterns.md` before adding interactive elements
+5. For accessibility: read `.claude/skills/ui-standards-tokens/reference/ui-accessibility-patterns.md` before adding interactive elements
 
 ## Process
+
+**Feature phase order:** `mobile-design` checkpoint (MFRI) → plan → scaffold (new apps only: `/scaffold-flutter-app`) → TDD (failing widget/provider test first) → implement (steps below) → `/lint-design-system` → parallel reviewers (`riverpod-reviewer`, `flutter-security-expert`, `accessibility-auditor`) → Maestro flows in `<app>/.maestro/` ([reference/flutter-e2e-maestro.md](reference/flutter-e2e-maestro.md)) on iOS simulator and Android emulator.
+
+**Plan gate:** no implementation until `docs/plans/YYYY-MM-DD-<feature>.md` exists and records the Riverpod provider type per piece of state (and why), the MFRI score, the exact file paths to create or modify, and the Firebase collections or packages it depends on. A stale or vague plan ("add a screen") is updated first.
 
 1. **Read templates** - Use Read tool on `reference/flutter-templates.md` for all code templates (Freezed models, Riverpod providers, screens, GoRouter, tests, Firebase integration)
 2. **Create feature structure** - Build `lib/features/<feature>/data/`, `domain/`, `presentation/` directories
 3. **Define models** - Create Freezed data models in `data/models/` with Firestore serialization
 4. **Build providers** - Create Riverpod notifiers with `@riverpod` annotation in `presentation/providers/`
 5. **Design screens** - Build `ConsumerWidget` screens that watch `AsyncValue<T>` providers
-6. **Run codegen** - Execute `dart run build_runner build --delete-conflicting-outputs`
+6. **Run codegen** - Execute `dart run build_runner build`
 7. **Write tests** - Create widget tests with `ProviderScope` overrides
 
 ## Key Patterns
@@ -104,10 +117,25 @@ For architecture patterns, accessibility, performance, UX, and premium polish gu
 Read [reference/flutter-architecture-patterns.md](reference/flutter-architecture-patterns.md) — Sealed classes, Result types, Riverpod AsyncNotifier
 Read [reference/flutter-performance-ux.md](reference/flutter-performance-ux.md) — Accessibility, performance, haptic feedback, shimmer, animations
 Read [reference/flutter-design-polish.md](reference/flutter-design-polish.md) — Glassmorphism, premium cards, dark/light themes, gradients
-Read [reference/accessibility-audit-checklist.md](reference/accessibility-audit-checklist.md) — WCAG 2.1 audit checklist (used by `accessibility-auditor` agent)
+Read [reference/accessibility-audit-checklist.md](reference/accessibility-audit-checklist.md) — WCAG 2.2 AA Flutter checklist (used by `accessibility-auditor` agent)
 Read [reference/flutter-security-hardening.md](reference/flutter-security-hardening.md) — Security hardening & privacy compliance (used by `flutter-security-expert` agent)
 Read [reference/smart-dumb-widgets.md](reference/smart-dumb-widgets.md) — Smart (ConsumerWidget) vs Dumb (StatelessWidget) pattern, ref.watch/read placement rules, decision tree, Riverpod enforcement gates
 Read [reference/flutter-use-case-layer.md](reference/flutter-use-case-layer.md) — When to add a use case, when not to, file location, example with two repositories, unit testing with fakes
+
+### Task-triggered references (load only the row that matches your change)
+
+| Changing… | Read |
+|-----------|------|
+| Router redirects, route gates, pre-`runApp` bootstrap, cold-start auth, sheets/dialogs that close by navigating, Android Back, deep links | [reference/flutter-navigation-and-auth-boot.md](reference/flutter-navigation-and-auth-boot.md) |
+| API client, DTO/response model, base URL/env config, timeouts, failure mapping, client↔server contract parity | [reference/flutter-api-contract-parity.md](reference/flutter-api-contract-parity.md) |
+| Offline write path: durable queue, retries, idempotency, background drain, attachment uploads, review checklist | [reference/flutter-offline-reliability.md](reference/flutter-offline-reliability.md) (queue model: [flutter-offline-sync.md](reference/flutter-offline-sync.md)) |
+| Offline read path: queued-write display, temp ids, refresh/delete rules, schema migrations, account-bound cache, sign-out, backup exclusion | [reference/flutter-offline-cache-and-reads.md](reference/flutter-offline-cache-and-reads.md) |
+| A test is green but untrusted, flaky suites, golden determinism, red gates, choosing validations per change type | [reference/flutter-testing-traps.md](reference/flutter-testing-traps.md) |
+| Maestro flows, `integration_test` vs Maestro, device/simulator prep, deep-link and push testing | [reference/flutter-e2e-maestro.md](reference/flutter-e2e-maestro.md) |
+| UI copy, ARB keys, plurals, second language, locale/date/currency formats | [reference/flutter-localization.md](reference/flutter-localization.md) |
+| Workspace setup (Melos 7+, `dart run melos`), local-backend run targets, Gradle memory, signed upload URLs, `Isolate.run` | [reference/flutter-build-and-workspace.md](reference/flutter-build-and-workspace.md) |
+| What may live in the app binary, debug/test gates, local DB encryption, fail-closed security settings | [reference/flutter-security-client-trust.md](reference/flutter-security-client-trust.md) |
+| iOS/Android native config and toolchain floors (Gradle/AGP/Kotlin, SDK levels, iOS 15, SwiftPM), UIScene, cleartext/local-network, platform traps | [reference/flutter-platform-gotchas.md](reference/flutter-platform-gotchas.md) |
 
 ## Documentation Sources
 
@@ -133,7 +161,7 @@ For iOS-specific workflows, use the `xcodebuild` MCP server instead of raw CLI c
 | Debug a crash or inspect state | `debug_attach_sim` → `debug_variables` (MCP) | Manual Xcode debugging |
 | Capture runtime logs | `start_sim_log_cap` / `stop_sim_log_cap` (MCP) | Reading console manually |
 | Check signing/scheme config | `show_build_settings` / `list_schemes` (MCP) | `xcodebuild -showBuildSettings` (Bash) |
-| UI interaction (tap, swipe, type) | `tap`, `swipe`, `type_text` (MCP) | Not available via Bash |
+| UI interaction (tap, swipe, type) on the Flutter app | Maestro (`maestro` MCP `run`, or `maestro test`) | XcodeBuildMCP UI automation (Maestro only: `.claude/rules/testing-tool-selection.md`) |
 | Build Android | `flutter build apk` (Bash) | N/A — XcodeBuildMCP is iOS/macOS only |
 
 ### iOS Debug Workflow
@@ -165,25 +193,27 @@ For cross-platform E2E testing, use the `maestro` MCP server. It runs test flows
 
 | Test Type | Tool | When |
 |-----------|------|------|
-| Widget/unit tests | `flutter test` (Bash) or `dart-mcp-server` `run_tests` | Every feature — fast, isolated, no device needed |
-| iOS build + quick visual check | `xcodebuild` MCP (`build_run_sim`, `screenshot`) | Spot-checking a screen during development |
+| Widget/unit tests | `flutter test` (Bash) | Every feature — fast, isolated, no device needed |
+| iOS build, launch, logs, debugging | `xcodebuild` MCP (`build_run_sim`, `start_sim_log_cap`) | Building and diagnosing; screen checks and interaction go through `maestro` MCP |
 | Repeatable E2E flows | `maestro` MCP | Login, checkout, CRUD journeys — saved and rerunnable |
 | Cross-platform E2E | `maestro` MCP | Same YAML flow runs on iOS simulator AND Android emulator |
-| CI/CD regression suite | `maestro test test/e2e/` (Bash) | Pre-merge gate in GitHub Actions |
+| CI/CD regression suite | `maestro test <app>/.maestro/` (Bash) | Pre-merge gate in GitHub Actions |
+
+Conventions, `integration_test` vs Maestro, and iOS/Android divergences: [reference/flutter-e2e-maestro.md](reference/flutter-e2e-maestro.md). **Tool rule:** Flutter Android/iOS UI/E2E is Maestro CLI/MCP only; browser automation is never used for it, and a missing Maestro/device is BLOCKED/NOT RUN ([`testing-tool-selection.md`](../../rules/testing-tool-selection.md)).
 
 ### E2E Workflow
 
 ```
 1. Build and launch app (XcodeBuildMCP for iOS, flutter run for Android)
-2. Describe the test flow in natural language
-3. Claude generates YAML via Maestro MCP and runs it
-4. Claude reports pass/fail per step
-5. Save generated YAML to test/e2e/<flow-name>.yaml for reuse
+2. Describe the test flow in natural language (from approved AC / `/next --plan`)
+3. Claude generates YAML via Maestro MCP and runs it on a live device (list_devices first)
+4. Classify: PASS / FAIL / TEST_DEFECT / SETUP_FAIL / INFRA_FAIL (`flutter-testing-traps.md` §8). No Maestro Planner, Generator, or Healer agents
+5. Save generated YAML to <app>/.maestro/<flow-name>.yaml; `/verify` re-runs `maestro test` — never weaken required assertions
 ```
 
 ### Flow File Conventions
 
-- Save flows to `test/e2e/` at the project root
+- Save flows to `.maestro/` inside each app (`<app>/.maestro/`)
 - Name files by user journey: `login-flow.yaml`, `create-workout-flow.yaml`
 - Use `appId` matching your app's bundle ID
 - One flow per file — keep flows focused on a single journey
@@ -200,11 +230,11 @@ For cross-platform E2E testing, use the `maestro` MCP server. It runs test flows
 ```bash
 flutter run                          # Run on connected device/emulator
 flutter test                         # Run tests
-flutter build apk                    # Build Android APK
-flutter build ios                    # Build iOS (also generates Xcode project)
+flutter build apk --debug            # Build Android APK
+flutter build ios --simulator        # Build iOS for the simulator (also generates the Xcode project)
 flutter pub get                      # Install dependencies
 flutter clean                        # Clean build artifacts
-dart run build_runner build --delete-conflicting-outputs  # Run code generation
+dart run build_runner build          # Run code generation
 flutter analyze                      # Static analysis
 ```
 
@@ -216,7 +246,7 @@ flutter analyze                      # Static analysis
 
 **Provider not found**: Run `dart run build_runner build`, import generated `.g.dart` file
 
-**Firestore Timestamp errors**: Use `(data['createdAt'] as Timestamp).toDate()` in `fromFirestore`
+**Firestore Timestamp errors**: Use `(data['createdAt'] as Timestamp).toDate().toUtc()` (`toDate()` returns local time) in `fromFirestore`
 
 **Hot reload breaks state**: Restart app fully when changing provider signatures
 
@@ -265,7 +295,7 @@ final class SuccessState<T> extends LoadState<T> {
 Widget build(BuildContext context) {
   return switch (state) {
     LoadingState() => const CircularProgressIndicator(),
-    ErrorState(:final error) => ErrorWidget(error.toString()),
+    ErrorState(:final error) => ErrorView(error: error), // app widget, not Flutter's ErrorWidget
     EmptyState() => const Text('No items'),
     SuccessState(:final data) => ItemList(data),
   };
@@ -274,7 +304,7 @@ Widget build(BuildContext context) {
 
 Rule: Use sealed classes + `switch` expressions for any state with 3+ mutually exclusive cases. Applies to: UI state, network state, auth state, form state.
 
-Applies to: Flutter 3.41.x / Dart 3.10.9+ (sealed classes require Dart 3.0+)
+Applies to: Flutter 3.50.x / Dart 3.14.0 (sealed classes require Dart 3.0+)
 
 ## State Management Quick Reference
 
@@ -297,7 +327,7 @@ This workspace's stack uses **Riverpod** — see `.claude/skills/riverpod-patter
 After writing Dart code, dispatch these reviewer agents:
 - `riverpod-reviewer` — state management, provider types, AsyncValue handling
 - `flutter-security-expert` — secure storage, certificate pinning, data protection
-- `accessibility-auditor` — WCAG 2.1 compliance, Semantics widgets, touch targets
+- `accessibility-auditor` — WCAG 2.2 AA, Semantics widgets, touch targets
 
 Pre-submit checks (smart/dumb pattern):
 - [ ] `shared_ui/` widgets extend `StatelessWidget` — zero ref/ConsumerWidget usage

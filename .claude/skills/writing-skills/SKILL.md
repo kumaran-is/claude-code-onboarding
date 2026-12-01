@@ -1,7 +1,7 @@
 ---
 name: writing-skills
-description: Use when creating a new Claude Code skill from scratch, extending an existing skill, or reviewing a skill for structure compliance. Covers anatomy, frontmatter fields, progressive disclosure, 500-line limit, and the 6-step creation checklist. Triggers: "create a skill", "write a skill", "add a skill", "new skill for X", "skill structure", "how do I write a skill".
-allowed-tools: Read, Write, Edit, Glob, Grep
+description: "Author or extend a Claude Code skill: anatomy, frontmatter, Agent Skills spec (https://agentskills.io/specification), trigger-word descriptions, under-trigger vs over-trigger, progressive disclosure, 500-line limit, creation checklist, activation eval. Use when creating or restructuring a skill. Review a finished skill with skill-reviewer."
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 metadata:
   triggers: create a skill, write a skill, add a skill, new skill, skill structure, skill authoring, skill template, SKILL.md
   related-skills: subagent-driven-development, plan-mode-review, documentation-generation
@@ -9,7 +9,7 @@ metadata:
   role: specialist
   scope: design
   output-format: document
-last-reviewed: "2026-03-16"
+last-reviewed: "2026-11-29"
 ---
 
 # Writing Skills
@@ -31,6 +31,8 @@ Read at least one existing SKILL.md in `.claude/skills/` before writing your own
   scripts/                    <- Executable helper scripts
 ```
 
+Authoritative format: [Agent Skills specification](https://agentskills.io/specification) (`name` + `description` required; progressive disclosure; SKILL.md ≤500 lines). Kit extras (`allowed-tools`, `metadata.triggers`, Iron Law) live in `references/skill-authoring-spec.md`.
+
 **Frontmatter fields** (see `references/skill-anatomy.md` for full spec):
 
 ```yaml
@@ -38,13 +40,15 @@ Read at least one existing SKILL.md in `.claude/skills/` before writing your own
 name: my-skill                          # Required -- matches directory name
 description: [trigger text]            # Required -- this is how the skill gets selected
 allowed-tools: Read, Write, Glob        # Strongly recommended -- limits available tools
-last-reviewed: "YYYY-MM-DD"            # Recommended -- for /audit-skills staleness check
-metadata:                              # Optional -- arbitrary key/value
+last-reviewed: "YYYY-MM-DD"            # Kit extra (not an official field); /audit-skills staleness
+metadata:                              # Official Agent Skills map for kit extras
   version: "1.0"
 ---
 ```
 
 **Note on `allowed-tools`:** This onboarding kit uses `allowed-tools` in 24 of 29 skills. It IS valid per the official spec. Always include it -- it makes tool availability explicit and prevents the skill from inheriting an unrestricted toolset.
+
+**Optional body sections** (see `references/skill-anatomy.md`): Common Rationalizations, Red Flags, and explicit Verify evidence. Add them only when they stop a skip ("the snippet is pasted / the fix looks obvious"). Do not retrofit the whole library.
 
 ## Progressive Disclosure (3 Levels)
 
@@ -87,6 +91,19 @@ description: Use when building Flutter screens, Riverpod providers, Freezed mode
 
 Rule: Include every word a developer would type when they need this skill.
 
+Two failure modes (the description is the only always-loaded signal):
+
+- **Under-trigger** — missing keywords, so the skill never loads for work it owns.
+- **Over-trigger** — vague keywords, so the skill loads for unrelated stacks.
+
+Eval is the existing linter, not a second framework:
+
+```bash
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills --activation
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
+  --prompt "your prompt" --expect this-skill --forbid sibling-a,sibling-b
+```
+
 ## Minimal Correct Skill Example
 
 ```yaml
@@ -111,15 +128,30 @@ npx eslint . --max-warnings 0   # must exit 0
 
 The `description` gets the skill selected; the Iron Law prevents silent skips; the verify command gives a binary pass/fail gate.
 
-## 6-Step Creation Checklist
+## 8-Step Creation Checklist
 
 ```
+[] 0. OVERLAP     -- ls .claude/skills/ and grep the domain's trigger words across
+                     .claude/skills/*/SKILL.md; if a skill already covers it in part,
+                     extend that skill (new section or reference file) instead
 [] 1. NAME        -- matches directory, lowercase-hyphenated, specific domain
-[] 2. DESCRIPTION -- includes all trigger words; passes the CSO test above
+[] 2. DESCRIPTION -- includes all trigger words; passes CSO; name+description match
+                     https://agentskills.io/specification (1–64 / 1–1024, name charset)
 [] 3. ALLOWED-TOOLS -- listed explicitly; minimum needed for the skill's tasks
-[] 4. BODY        -- Iron Law first; decision trees > prose; <=500 lines
-[] 5. REFERENCES  -- deep patterns offloaded; each reference file < 300 lines
-[] 6. TEST        -- load the skill, ask it a question, verify it triggers correctly
+[] 4. BODY        -- Iron Law first; decision trees > prose; <=500 lines.
+                     If this skill is skipped when the work is pasted or
+                     "looks obvious", add Common Rationalizations, Red Flags,
+                     and Verify evidence (skill-anatomy.md). Otherwise omit.
+[] 5. REFERENCES  -- deep patterns offloaded to the skill's reference folder
+                     (`reference/` is the common convention here; keep whichever
+                     the skill already uses); each file < 300 lines
+[] 6. TEST        -- run check-skill-spec.py --dir .claude/skills --activation
+                     and an ad-hoc --prompt/--expect/--forbid pair; under-trigger
+                     and over-trigger both fail the gate
+[] 7. REGISTER    -- add a row to the `.claude/SKILLS_GUIDE.md` Routing table
+                     (technology skills) and its reviewer table (if a reviewer agent
+                     applies); add the skill under its domain there; touch CLAUDE.md
+                     only for a new stack row (always-loaded budget); run `bash .claude/scripts/lint-skills.sh` and `skill-reviewer`
 ```
 
 ## Verify Command (required in every skill)
@@ -153,7 +185,18 @@ For skills that cover multiple tech stacks (Java, NestJS, Python, Flutter):
 
 Keep the body stack-agnostic. Push all stack-specific code into reference files.
 
+## Verify
+
+```bash
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --selftest
+bash .claude/scripts/lint-skills.sh --selftest
+python3 .claude/scripts/check-skill-ablation.py --selftest
+```
+
 ## References
 
+- https://agentskills.io/specification -- Agent Skills format (name, description, progressive disclosure)
 - `references/skill-anatomy.md` -- full frontmatter field spec, directory conventions
-- `references/skill-authoring-spec.md` -- condensed official spec, what NOT to include, CSO rules
+- `references/skill-authoring-spec.md` -- condensed spec, under-trigger, what NOT to include, CSO rules
+- `scripts/check-skill-spec.py` -- spec + activation evaluator used by lint-skills and `/audit-skills`
+- `.claude/scripts/check-skill-ablation.py` -- fixture with-skill vs without-skill on the same CASES (not live agents)

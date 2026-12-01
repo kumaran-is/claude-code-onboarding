@@ -1,6 +1,6 @@
 ---
 name: codebase-onboarding
-description: Systematically analyze an unfamiliar codebase and produce structured onboarding artifacts — architecture map, key entry points, conventions, and a tailored CLAUDE.md. Use when joining a new repository, analyzing a client codebase, or generating/updating CLAUDE.md for an existing project.
+description: "Analyse an unfamiliar repository and produce an architecture map, entry points, conventions and a tailored CLAUDE.md. Use when joining a repo or generating/refreshing CLAUDE.md. Not for explaining one file (code-explainer)."
 allowed-tools: Glob, Grep, Read, Bash, Write
 metadata:
   triggers: analyze codebase, onboard to project, generate CLAUDE.md, understand project structure, map architecture, new repository, joining new team
@@ -12,7 +12,9 @@ metadata:
 last-reviewed: "2026-03-29"
 ---
 
-**Iron Law:** Read actual files before making any claims about the codebase. Never infer stack from directory names alone — read the config files. A wrong CLAUDE.md is worse than no CLAUDE.md.
+## Iron Law
+
+Read actual files before making any claims about the codebase. Never infer stack from directory names alone — read the config files. A wrong CLAUDE.md is worse than no CLAUDE.md.
 
 # Codebase Onboarding Skill
 
@@ -57,12 +59,12 @@ ls .github/workflows/ Dockerfile docker-compose*.yml .env.example 2>/dev/null
 **Stack fingerprint → skill mapping:**
 | Detected | Stack | Load Skill |
 |----------|-------|-----------|
-| `pom.xml` + `spring-boot` | Java 21 / Spring Boot 3.5.x WebFlux | `java-spring-api` |
-| `package.json` + `@nestjs/core` | NestJS 11.x / Fastify / Prisma | `nestjs-api` |
-| `pyproject.toml` + `fastapi` | Python 3.14 / FastAPI 0.135.2 | `python-dev` |
+| `pom.xml` + `spring-boot` | Java 25 / Spring Boot 4.2 (MVC default, WebFlux when justified) | `java-spring-api` |
+| `package.json` + `@nestjs/core` | NestJS 12.x / Fastify / Prisma | `nestjs-api` |
+| `pyproject.toml` + `fastapi` | Python 3.14 / FastAPI 0.165.0 | `python-dev` |
 | `pyproject.toml` + `langchain`/`langgraph` | Agentic AI / LangGraph | `agentic-ai-dev` |
-| `angular.json` | Angular 21.x / daisyUI | `angular-spa` |
-| `pubspec.yaml` + `flutter:` | Flutter 3.41.x / Dart 3.10.9 | `flutter-mobile` |
+| `angular.json` | Angular 22.3.x / daisyUI 5.8.2 | `angular-spa` |
+| `pubspec.yaml` + `flutter:` | Flutter 3.50.x / Dart 3.14.0 | `flutter-mobile` |
 
 ### Phase 2: Architecture Mapping
 

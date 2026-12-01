@@ -1,5 +1,5 @@
 ---
-description: Calculate a composite PR risk score (size, complexity, test coverage, dependencies, security) before merging or reviewing. Detects large PRs needing splits and generates a context-aware pre-merge checklist. Run before /review-pr or before opening a PR. Usage: /pr-risk [branch or commit range] (default: HEAD~1..HEAD)
+description: "Calculate a composite PR risk score (size, complexity, test coverage, dependencies, security) before merging or reviewing. Detects large PRs needing splits and generates a context-aware pre-merge checklist. Run before /review-pr or before opening a PR. Usage: /pr-risk [branch or commit range] (default: HEAD~1..HEAD)"
 allowed-tools: Bash, Read, Glob, Grep
 ---
 
@@ -164,7 +164,7 @@ Generate only the sections that apply to what changed.
 
 **If dependency files changed:**
 - [ ] New package has active maintenance (check npm/PyPI/pub.dev)
-- [ ] No known CVEs: run `npm audit` / `pip-audit` / `flutter pub audit`
+- [ ] No known CVEs: run `npm audit --audit-level=high` / `pip-audit --strict` / `flutter pub get` advisories (there is no `pub audit` subcommand)
 - [ ] License is compatible with project
 
 **If database migration files changed:**
@@ -210,5 +210,7 @@ Generate only the sections that apply to what changed.
 ---
 Next: run /review-pr for the 6-role qualitative review.
 ```
+
+Use instead when: `/create-pr` — the same score embedded in a PR body with the `gh` command; `/review-pr` or `/review-code` — the actual review. A risk score is not a gate: `/verify pre-pr` is.
 
 $ARGUMENTS

@@ -1,6 +1,6 @@
 ---
 name: systematic-debugging
-description: "Root-cause-first debugging methodology for any bug, test failure, exception, or unexpected behavior — mandates investigation before proposing fixes. Use when something is broken, not working, crashing, or throwing errors; triggers: debug, error, bug, exception, stack trace, not working, crash."
+description: "Root-cause-first debugging methodology for any bug, test failure, exception, or unexpected behavior — mandates investigation first. Use when something is broken, not working, crashing, or throwing errors, even when the stack trace is shown and the cause looks like a one-liner. Triggers: debug, error, bug, exception, stack trace, not working, crash, throwing."
 allowed-tools: Read, Grep, Glob, Bash
 metadata:
   triggers: debug, error, bug, exception, stack trace, troubleshoot, root cause, not working, crash, investigate issue
@@ -9,7 +9,7 @@ metadata:
   role: specialist
   scope: analysis
   output-format: analysis
-last-reviewed: "2026-03-15"
+last-reviewed: "2026-11-29"
 ---
 
 # Systematic Debugging
@@ -52,6 +52,8 @@ Use for ANY technical issue:
 - You're in a hurry (rushing guarantees rework)
 - Manager wants it fixed NOW (systematic is faster than thrashing)
 
+Paired manual walkthroughs (developer taps, you watch logs) are `/test-partner`; this skill is the Phase 5 root-cause step once a finding exists. Picking the next implementation task is `/next`.
+
 ## The Four Phases
 
 You MUST complete each phase before proceeding to the next.
@@ -77,6 +79,7 @@ You MUST complete each phase before proceeding to the next.
    - Git diff, recent commits
    - New dependencies, config changes
    - Environmental differences
+   - **Is this failure mine?** Run the same failing command on the base branch before changing anything: `git worktree add "$TMPDIR/base" origin/develop`, run it there, then `git worktree remove "$TMPDIR/base"`. Fails on base too → pre-existing: report it with the base result and do not "fix" it inside this task (`first-principles.md` scope rules). Passes on base → your branch caused it: bisect your own commits (`git bisect run <cmd>`). For CI checks, `iterate-pr` covers the same question.
 
 4. **Gather Evidence in Multi-Component Systems**
 
@@ -219,6 +222,7 @@ The answer to the 5th "Why?" is your fix target.
    - Automated test if possible
    - One-off test script if no framework
    - MUST have before fixing
+   - The test is **permanent**: committed in the same PR as the fix, named for the bug (`test_refund_twice_is_rejected`, not `test_fix_2`), and asserting the root cause rather than the symptom (the duplicate row is refused, not "no 500"). Show it red before the fix and green after; never delete or `skip` it once green
    - See `leverage-patterns.md` test-first protocol: write the test that defines success, then implement until it passes
 
 2. **Implement Single Fix**
@@ -355,3 +359,16 @@ From debugging sessions:
 - Random fixes approach: 2-3 hours of thrashing
 - First-time fix rate: 95% vs 40%
 - New bugs introduced: Near zero vs common
+
+## Red Flags
+
+- Proposing a fix before naming the root cause
+- Treating an inline stack trace as too obvious for Phase 1
+- Changing more than the failing path
+
+## Verify
+
+Evidence, not intent:
+- [ ] Root cause named in one sentence
+- [ ] Minimal fix only after Phase 1
+- [ ] Confirmation command or test recorded (or marked NOT RUN)

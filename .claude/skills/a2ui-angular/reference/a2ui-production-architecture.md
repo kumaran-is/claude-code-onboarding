@@ -6,7 +6,8 @@
 Frontend (Angular / Flutter / React)
   A2UI renderer (@a2ui/angular)
   AG-UI or A2A client
-  Trusted component catalog (sendCatalogDescription: false)
+  Trusted component catalog (client sends catalogId only — a2ui-security.md § Catalog Descriptions)
+  validationConfig: STRICT_VALIDATION (SKILL.md § Security Defaults)
         ↓
 Transport (SSE / WebSocket / HTTP streaming)
   AG-UI or A2A event protocol
@@ -35,10 +36,11 @@ A2UI messages travel inside AG-UI `ACTIVITY_SNAPSHOT` events:
 ```json
 {
   "type": "ACTIVITY_SNAPSHOT",
-  "messageId": "call_123",
+  "messageId": "a2ui-surface-main",
   "activityType": "a2ui-surface",
+  "replace": true,
   "content": {
-    "operations": [
+    "a2ui_operations": [
       { "version": "v0.9", "createSurface": { "surfaceId": "main", "catalogId": "https://..." } },
       { "version": "v0.9", "updateComponents": { "surfaceId": "main", "components": [...] } }
     ]
@@ -46,7 +48,7 @@ A2UI messages travel inside AG-UI `ACTIVITY_SNAPSHOT` events:
 }
 ```
 
-There is no single required way to embed A2UI in AG-UI — `ACTIVITY_SNAPSHOT` + `activityType: 'a2ui-surface'` is the common convention.
+There is no single required way to embed A2UI in AG-UI — `ACTIVITY_SNAPSHOT` + `activityType: 'a2ui-surface'` is the common convention. The content key is `a2ui_operations`; CopilotKit's Angular renderer also accepted `operations` in 0.3.1 (SOURCE-PROVEN then; not re-checked on 0.6.0 / Angular 22.3). Each snapshot is cumulative for one surface (`replace: true`), so apply only the new tail and re-run the contract guard on every operation. Tested adapter: `canonical-catalog-angular.md` § AG-UI adapter; transport contract: `../../genui-contract/reference/ag-ui-transport.md`.
 
 ## Domain DSL Pattern
 
@@ -73,6 +75,10 @@ Client renders
 
 ### Component definition (v0.9 SDK)
 
+> Zod version: `@a2ui/web_core@0.16.1` still depends on `zod@^3.25.76` (re-checked 2026-11-23). Install zod 3.25.76 as a direct exact dependency and author catalog schemas with that copy. A zod 4 override broke binding resolution in the Angular 22.3 sandbox, so do not mix versions. `@a2ui/angular@0.16.0` also exports `createComponentImplementation`, which keeps `allowedParents`/`allowedChildren` (enforced since 0.14.0) and avoids the `as unknown as` cast below; check its signature in the installed `.d.ts` before use. These two snippets are illustrative (not compiled).
+
+*Not recompiled on Angular 22.3 (pre-22 snippet).*
+
 ```typescript
 import { AngularComponentImplementation } from '@a2ui/angular/v0_9';
 import { z } from 'zod/v3';
@@ -94,6 +100,8 @@ const milesProgressEntry = {
 
 ### Custom function (v0.9 SDK)
 
+*Not recompiled on Angular 22.3 (pre-22 snippet).*
+
 ```typescript
 import type { FunctionImplementation } from '@a2ui/web_core/v0_9';
 import { z, type ZodTypeAny } from 'zod/v3';
@@ -109,57 +117,36 @@ export const formatIdImplementation = {
 } as unknown as FunctionImplementation;
 ```
 
-### Extending BasicCatalogBase
+### Registering custom components (v0.9)
+
+`BasicCatalogBase` options `extraComponents` and `functions` are `@deprecated` (0.14.0; still deprecated in 0.16.0, `.d.ts` checked 2026-11-23). Build the catalog with the `AngularCatalog` constructor and `createComponentImplementation(api, componentClass)`; the API's zod schema is the per-component contract. Tested code: `canonical-catalog-angular.md`.
+
+*Not recompiled on Angular 22.3 (pre-22 snippet).*
 
 ```typescript
-@Injectable({ providedIn: 'root' })
-export class CustomCatalog extends BasicCatalogBase {
-  constructor() {
-    super({
-      id: 'https://example.com/catalogs/my-catalog',
-      extraComponents: [milesProgressEntry],
-      functions: [...BASIC_FUNCTIONS, formatIdImplementation],
-    });
-  }
-}
+import { AngularCatalog, createComponentImplementation } from '@a2ui/angular';
+import { BASIC_FUNCTIONS } from '@a2ui/web_core/v0_9/basic_catalog';
+
+export const createCustomCatalog = () =>
+  new AngularCatalog(
+    'https://catalogs.example.com/my-catalog/v1/catalog.json',
+    '0.9',
+    [createComponentImplementation(MilesProgressApi, MilesProgressComponent)],
+    [...BASIC_FUNCTIONS.filter((fn) => ['required', 'email'].includes(fn.name)), formatIdImplementation],
+  );
 ```
 
-### Using the binding() helper (AG-UI abstraction)
-
-```typescript
-import { createCustomComponent, binding } from '@internal/ag-ui-client';
-
-export const ticketWidgetEntry = createCustomComponent({
-  name: 'TicketWidget',
-  description: 'Boarding-pass-style widget.',
-  component: TicketWidget,
-  schema: z.object({
-    ticketId: binding(z.union([z.string(), z.number()])),
-    from: binding(z.string()),
-    to: binding(z.string()),
-    date: binding(z.string()),
-  }).strict(),
-});
-```
-
-`binding()` marks a field as accepting either a direct value or a `{ path: "/..." }` data-model reference.
+A field that accepts a literal or a `{ "path": "/..." }` binding is declared with the SDK's `Dynamic*` schemas (zod `.describe('REF:#/$defs/DynamicString')`), not with a wrapper helper; the binder resolves it to a reactive `BoundProperty`.
 
 ### Component input types (v0.9)
 
+A catalog component extends `CatalogComponent<typeof Api>` (`@a2ui/angular@0.16.0`, tested on Angular 22.3), which supplies the `props`, `surfaceId`, `componentId` and `dataContextPath` inputs. Every prop arrives as a `BoundProperty` (read with `value()`). Bindings nested in arrays/objects arrive already resolved. Action props on 0.16.0 arrive as plain action objects: resolve them with `DataContext.resolveAction(action, { userActivation: true })` and send them with `surface.dispatchAction`. The 0.14.0 docs described ready-to-call closures; that was not re-checked. Tested example (`ActionCardComponent`): `canonical-catalog-angular.md` § A catalog component.
+
+*Not recompiled on Angular 22.3 (pre-22 snippet).*
+
 ```typescript
-// Angular component receives context via typed input
-export interface MilesProgressContext {
-  passenger: BoundProperty<Passenger>; // reactive, resolves path bindings
-}
-
-@Component({ ... })
-export class MilesProgressComponent {
-  readonly props = input<MilesProgressContext>(initialContext);
-  readonly surfaceId = input.required<string>();
-  readonly componentId = input.required<string>();
-  readonly dataContextPath = input('/');
-
-  protected readonly passenger = computed(() => this.props().passenger.value());
+export class MilesProgressComponent extends CatalogComponent<typeof MilesProgressApi> {
+  protected readonly label = computed(() => this.props().label.value()); // DynamicString -> string
 }
 ```
 
@@ -175,6 +162,8 @@ export class MilesProgressComponent {
 
 ### Dashboard widget collection pattern
 
+*Not recompiled on Angular 22.3 (pre-22 snippet).*
+
 ```typescript
 function collectWidgets(messages: AgUiChatMessage[]): AgUiWidget[] {
   return messages.flatMap(m =>
@@ -182,6 +171,8 @@ function collectWidgets(messages: AgUiChatMessage[]): AgUiWidget[] {
   );
 }
 ```
+
+*Not recompiled on Angular 22.3 (pre-22 snippet).*
 
 ```html
 @for (widget of widgets(); track widget.a2uiSurfaceId) {
@@ -195,6 +186,8 @@ Dashboards work in request/response mode (not just chat): user describes a dashb
 
 ### Schema validation as test oracle
 
+*Not recompiled on Angular 22.3 (pre-22 snippet).*
+
 ```typescript
 test('MilesProgress rejects unknown props', () => {
   expect(() =>
@@ -204,6 +197,8 @@ test('MilesProgress rejects unknown props', () => {
 ```
 
 ### Golden-file tests
+
+*Not recompiled on Angular 22.3 (pre-22 snippet).*
 
 ```typescript
 test('booking confirmation emits expected A2UI', async () => {

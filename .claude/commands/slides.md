@@ -1,5 +1,4 @@
 ---
-name: slides
 description: "Create animation-rich HTML slide presentations for investor pitches, architecture discussions, and business reviews"
 argument-hint: "[topic or description]"
 allowed-tools: Read, Write, Glob, Grep, Bash
@@ -34,6 +33,6 @@ Generate stunning, animation-rich HTML slide presentations for investor pitches,
 
 ## Agent
 
-Uses `presentation-agent.md` with progressive disclosure — supporting references loaded only when needed.
+Uses `.claude/agents/presentation.md` with progressive disclosure — supporting references loaded only when needed.
 
 $ARGUMENTS

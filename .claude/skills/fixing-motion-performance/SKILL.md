@@ -1,8 +1,8 @@
 ---
 name: fixing-motion-performance
-description: "Audit and fix animation performance issues in Angular 21.x — layout thrashing, compositor properties, scroll-linked motion, will-change, blur effects, FLIP technique, and View Transitions API. Use when Angular animations stutter, transitions jank, scroll-linked motion is slow, or reviewing CSS/WAAPI animation code for performance. Works as a file auditor: /fixing-motion-performance <file> reports violations with exact line quotes and concrete fixes."
+description: "Audit and fix animation performance issues in Angular 22.x — layout thrashing, compositor properties, scroll-linked motion, will-change, blur effects, FLIP technique, and View Transitions API. Use when Angular animations stutter, transitions jank, scroll-linked motion is slow, or reviewing CSS/WAAPI animation code for performance. Works as a file auditor: /fixing-motion-performance <file> reports violations with exact line quotes and concrete fixes."
 risk: low
-source: community (adapted for Angular 21.x)
+source: community (adapted for Angular 22.x)
 date_added: "2026-03-15"
 allowed-tools: Read, Grep, Bash
 metadata:
@@ -19,7 +19,7 @@ last-reviewed: "2026-03-15"
 
 **NEVER ANIMATE LAYOUT PROPERTIES (width, height, top, left, margin) ON LARGE SURFACES. Default to `transform` and `opacity` only. Resolve compositor vs paint vs layout tier BEFORE writing any animation CSS.**
 
-# Fixing Motion Performance — Angular 21.x
+# Fixing Motion Performance — Angular 22.x
 
 ## When to Use
 
@@ -56,6 +56,28 @@ Understanding which browser rendering step an animation triggers determines its 
 | **layout** | `width`, `height`, `top`, `left`, `margin`, `padding`, `flex`, `grid` | Most expensive — recalculates entire document flow |
 
 **Rule:** Always animate at the cheapest tier that achieves the design intent.
+
+---
+
+## Diagnose, Scan, Verify
+
+Profile before changing code; fix only what the profile confirms.
+
+1. **Diagnose** in Chrome DevTools (or the Chrome DevTools MCP performance trace): **Performance** — record while reproducing the jank, look for long frames and Layout/Paint tasks; **Rendering → Paint flashing** — animated elements must not flash green every frame; **Layers** — check promoted layers (too many = GPU memory pressure).
+2. **Scan** for Critical never-patterns; each hit is fixed first:
+
+```bash
+grep -rn "@HostListener.*scroll\|window:scroll\|scrollTop\|scrollY" src/app --include="*.ts"
+grep -rn "transition.*width\|transition.*height\|transition.*top\|transition.*left\|transition.*margin" src/app --include="*.scss" --include="*.css"
+grep -rn "will-change" src/app --include="*.scss" --include="*.css"   # flag static (non-hover/focus) use
+```
+
+3. **Verify** after each fix, re-profiling:
+   - [ ] Performance: no Layout or Paint tasks during the animation
+   - [ ] Paint flashing: no green flashes on the animated element during motion
+   - [ ] Frame rate holds 60fps with 4x CPU throttling
+   - [ ] Layers: no unexpected layer explosion
+   - [ ] `prefers-reduced-motion: reduce` disables or reduces the motion (§8b)
 
 ---
 
@@ -279,7 +301,7 @@ onHoverEnd(el: HTMLElement): void {
 
 ## 8. View Transitions (Low)
 
-Angular 21.x has native View Transition support via the router.
+Angular 22.x has native View Transition support via the router.
 
 - Use view transitions only for navigation-level page changes
 - Avoid view transitions for interaction-heavy UI (tabs, toggles, accordions)
@@ -287,18 +309,32 @@ Angular 21.x has native View Transition support via the router.
 - Treat size changes in view transitions as potentially layout-triggering
 
 ```typescript
-// angular router — enable view transitions
-bootstrapApplication(AppComponent, {
+// app.config.ts: enable view transitions, skipped under reduced motion
+import { ApplicationConfig } from '@angular/core';
+import { provideRouter, withViewTransitions } from '@angular/router';
+import { routes } from './app.routes';
+
+export const appConfig: ApplicationConfig = {
   providers: [
     provideRouter(routes, withViewTransitions({
       onViewTransitionCreated: ({ transition }) => {
-        // Cancel if interrupted by rapid navigation
-        if (transition.skipTransition) return;
-      }
-    }))
-  ]
-});
+        // skipTransition is a method; calling it skips the animation, navigation still completes
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) transition.skipTransition();
+      },
+    })),
+  ],
+};
 ```
+
+## 8b. Reduced Motion (High)
+
+Reduced motion removes movement, not meaning.
+
+- Gate each animation: `motion-safe:animate-…` / `motion-reduce:transition-none` in Tailwind, or `@media (prefers-reduced-motion: no-preference) { … }` around the keyframes. Avoid a global `* { animation-duration: 0.01ms !important }` hammer: it also breaks code that waits for `animationend`/`transitionend` timing and removes meaningful state changes.
+- Keep opacity changes and final-state geometry; drop translation, scaling, parallax and auto-playing loops.
+- Skeletons keep their shape and lose the shimmer (daisyUI 5 `.skeleton` already stops animating under `reduce`; `.loading` spinners are gated behind `no-preference`).
+- Wrap animation engines (Lottie and similar) in one shared component with a mandatory static fallback for reduced motion and for load failure.
+- WCAG: anything moving for more than 5 s needs a pause control (2.2.2, A); nothing flashes more than 3 times per second (2.3.1, A). 2.3.3 Animation from Interactions is AAA: treat it as a goal, not an AA gate.
 
 ---
 
@@ -368,4 +404,4 @@ flipTransition(el: HTMLElement): void {
 - `angular-spa` — Angular component patterns; `reference/animations.md` covers timing standards and keyframes
 - `web-performance-optimization` — Core Web Vitals, bundle size, lazy loading (loading performance, not animation runtime)
 - `tailwind-patterns` — Tailwind v4 `@theme` config and utility patterns
-- `accessibility-audit` — WCAG 2.1 `prefers-reduced-motion` compliance (complements this skill's performance rules)
+- `accessibility-audit` — WCAG 2.2 motion criteria (2.2.2 Pause/Stop/Hide and 2.3.1 Three Flashes are A; 2.3.3 Animation from Interactions is AAA) and `prefers-reduced-motion` checks

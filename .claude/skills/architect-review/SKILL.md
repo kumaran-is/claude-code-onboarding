@@ -1,6 +1,7 @@
 ---
 name: architect-review
-description: "Deep architectural review specialist — assesses system design changes, identifies anti-patterns, evaluates distributed systems compliance, and produces improvement recommendations. Use when reviewing architecture before implementation, assessing microservice boundaries, or evaluating event-driven system design."
+model: opus
+description: "Deep architectural review specialist — assesses system design changes, identifies anti-patterns, evaluates distributed systems compliance, and produces improvement recommendations. Use when reviewing architecture before implementation, assessing microservice boundaries, or evaluating event-driven system design. Not for producing a new design (architecture-design / architect agent), adversarial attack on an implementation plan (plan-challenger), or recording the decision (architecture-decision-records)."
 argument-hint: "[system, feature, or design doc to review]"
 allowed-tools: Read, Grep, Glob
 context: fork
@@ -14,7 +15,9 @@ metadata:
 last-reviewed: "2026-03-15"
 ---
 
-**Iron Law:** Never approve an architecture without evidence-based analysis; always provide concrete trade-offs with file:line references, not opinions.
+## Iron Law
+
+Never approve an architecture without evidence-based analysis; always provide concrete trade-offs with file:line references, not opinions.
 
 # Architect Review Skill
 

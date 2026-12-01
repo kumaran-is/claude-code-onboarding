@@ -70,12 +70,12 @@ This project is licensed under the ${LICENSE} License.
 ```markdown
 # ${SERVICE_NAME} — Spring Boot Service
 
-Java 21, Spring Boot 3.5.x (WebFlux / Reactive), PostgreSQL
+Java 25, Spring Boot 4.2 (MVC default, WebFlux when justified), PostgreSQL
 
 ## Prerequisites
 
-- JDK 21+
-- Maven 3.9+
+- JDK 25
+- Maven 3.10.2
 - PostgreSQL 15+
 - Docker (optional, for local deps)
 
@@ -117,7 +117,7 @@ spring.datasource.password=${DB_PASSWORD}
 ```markdown
 # ${SERVICE_NAME} — NestJS Service
 
-Node.js 24.14.x, NestJS 11.17.x, Fastify, Prisma ORM, TypeScript 5.9.x
+Node.js 26.13.x, NestJS 12.6.x, Fastify, Prisma 7, TypeScript 6.0.x
 
 ## Prerequisites
 
@@ -158,7 +158,7 @@ npm run test:cov             # coverage report
 ```markdown
 # ${SERVICE_NAME} — FastAPI Service
 
-Python 3.14, FastAPI 0.135.2, Pydantic v2, SQLAlchemy async
+Python 3.14, FastAPI 0.165.0, Pydantic v2, SQLAlchemy async
 
 ## Prerequisites
 
@@ -200,12 +200,12 @@ pytest -m integration        # integration only
 ```markdown
 # ${APP_NAME} — Flutter App
 
-Flutter 3.41.x, Dart 3.10.9, cross-platform (iOS + Android)
+Flutter 3.50.x, Dart 3.14.0, cross-platform (iOS + Android)
 
 ## Prerequisites
 
-- Flutter 3.41.x+
-- Dart 3.10.9+
+- Flutter 3.50.x+
+- Dart 3.14.0+
 - Xcode 16+ (iOS)
 - Android Studio (Android)
 
@@ -228,7 +228,8 @@ Copy `lib/config/env.example.dart` to `lib/config/env.dart` and fill in:
 
 ```bash
 flutter test                 # unit + widget tests
-flutter test integration_test/  # integration tests
+flutter test integration_test/ -d <device-id>  # in-process integration tests (needs a device/simulator)
+maestro test .maestro/          # Android/iOS UI/E2E flows (Maestro only)
 ```
 ```
 
@@ -241,7 +242,7 @@ flutter test integration_test/  # integration tests
 ![Coverage](https://codecov.io/gh/ORG/REPO/branch/main/graph/badge.svg)
 ![Version](https://img.shields.io/github/package-json/v/ORG/REPO)
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Java](https://img.shields.io/badge/java-21-orange)
-![Spring Boot](https://img.shields.io/badge/spring--boot-3.5.x-green)
-![Flutter](https://img.shields.io/badge/flutter-3.41.x-blue)
+![Java](https://img.shields.io/badge/java-25-orange)
+![Spring Boot](https://img.shields.io/badge/spring--boot-4.2-green)
+![Flutter](https://img.shields.io/badge/flutter-3.50.x-blue)
 ```

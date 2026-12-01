@@ -1,6 +1,6 @@
 ---
-description: Run a 6-role PR review covering comment accuracy, test coverage, error handling, type design, code quality, and simplification. Dispatches specialized agents by concern — not by tech stack. Use before creating a PR or reviewing someone else's changes. Optional topic filter: comments, tests, errors, types, code, simplify (default: all 6 roles).
-allowed-tools: Bash, Read, Glob, Grep, Task
+description: "Run a 6-role PR review covering comment accuracy, test coverage, error handling, type design, code quality, and simplification. Dispatches specialized agents by concern — not by tech stack. Use before creating a PR or reviewing someone else's changes. Optional topic filter: comments, tests, errors, types, code, simplify (default: all 6 roles)."
+allowed-tools: Bash, Read, Glob, Grep, Agent
 disable-model-invocation: true
 ---
 
@@ -25,9 +25,13 @@ Run a concern-specific review of code changes. Each role examines a different di
 
 Before dispatching reviewers, calculate the PR risk score to calibrate review depth.
 
+Score the whole branch, not its last commit: diff against the merge-base with the PR's base branch (default `develop`; for an open PR, `gh pr view --json baseRefName -q .baseRefName`).
+
 ```bash
-git diff --shortstat HEAD~1
-git diff --name-status HEAD~1
+BASE_REF=${BASE_REF:-develop}
+MERGE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
+git diff --shortstat "$MERGE_BASE"
+git diff --name-status "$MERGE_BASE"
 ```
 
 Apply the Size Risk factor from `/pr-risk`:
@@ -41,12 +45,14 @@ Apply the Size Risk factor from `/pr-risk`:
 Check for security-sensitive patterns:
 
 ```bash
-git diff --name-only HEAD~1 | grep -iE "auth|login|token|jwt|crypto|secret|password|permission|role|guard"
+git diff --name-only "$MERGE_BASE" | grep -iE "auth|login|token|jwt|crypto|secret|password|permission|role|guard"
 ```
 
-If security-sensitive files changed: always include `security-reviewer` via `code-reviewer` agent (flag it explicitly).
+If security-sensitive files changed: also dispatch the `security-reviewer` agent (flag it explicitly).
 
 Print the risk tier before dispatching agents so the user sees it.
+
+**Re-review rounds (enforcement kit ON, `.git/claude-state/review/<branch>/ledger.json` exists):** a follow-up run after fixes dispatches only the reviewers `python3 .claude/scripts/review_state.py findings rereview` names (owners of open or newly closed findings), not the whole set again, plus a reviewer for a stack or concern that newly appears in the diff. Every reviewer report counts as a round (from round 3, MEDIUM/LOW findings stop blocking), and `/review-code` and `/review-pr` both dispatch `code-reviewer`: run one of them per round, never both, or the round count doubles.
 
 1. **Determine scope** — From `$ARGUMENTS`; if not specified use `git diff HEAD~1`
 2. **Determine roles** — Parse topic filter from `$ARGUMENTS` (see Topic Filters below); default: all 6 (adjusted by risk tier from Step 0)
@@ -101,5 +107,7 @@ Status: READY FOR PR / NEEDS FIXES (N critical issues)
 
 > For quantitative risk scoring (size, complexity, test coverage, dependencies, security) before this review: run `/pr-risk`.
 > For two-stage PR review (internal analysis -> human approval -> posting to GitHub): load the `pr-review` skill.
+
+Use instead when: `/review-code` — stack-specific reviewers (Spring, NestJS, Riverpod, Python, DB) plus security; `/pr-risk` — the full five-factor risk score; `pr-review` skill — post the review to GitHub after approval.
 
 $ARGUMENTS

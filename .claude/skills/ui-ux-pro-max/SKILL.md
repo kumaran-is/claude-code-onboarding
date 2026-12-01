@@ -1,6 +1,6 @@
 ---
 name: ui-ux-pro-max
-description: "Design intelligence database for UI/UX work — 50+ styles, 97 color palettes, 57 font pairings, 99 UX guidelines. Flutter has a dedicated stack file. Angular uses html-tailwind stack. BM25 search engine via Python scripts. Use when selecting design direction, palettes, typography, chart types, or getting stack-specific UX guidelines before writing UI code."
+description: "Searchable design database (styles, colour palettes, font pairings, chart types, UX guidelines) with per-stack guidance via local Python BM25 scripts. Use when choosing a visual direction, palette or typography before writing UI. Not for token enforcement (design-system)."
 risk: low
 source: community (adapted for workspace)
 date_added: "2026-02-27"
@@ -45,8 +45,9 @@ Searchable design knowledge database with BM25 search engine. Contains 50+ style
 
 | Workspace Stack | Script Stack Flag | Notes |
 |---|---|---|
-| **Angular 21.x + Tailwind v4** | `--stack html-tailwind` | No dedicated Angular CSV — html-tailwind covers Tailwind utilities, responsive, a11y |
-| **Flutter 3.41.x** | `--stack flutter` | Dedicated `flutter.csv` with Riverpod, GoRouter, PopScope, ThemeData patterns |
+| **Angular 22.x + Tailwind v4** | `--stack html-tailwind` | No dedicated Angular CSV — html-tailwind covers Tailwind utilities, responsive, a11y |
+| **React 19 (web)** | `--stack react` | Dedicated `stacks/react.csv` (React web patterns; load `react-spa` for implementation) |
+| **Flutter 3.50.x** | `--stack flutter` | Dedicated `flutter.csv` with Riverpod, GoRouter, PopScope, ThemeData patterns |
 | **iOS/SwiftUI** | `--stack swiftui` | SwiftUI-specific guidelines |
 
 > **Angular gap documented:** `data/stacks/html-tailwind.csv` covers Tailwind patterns and responsive design but does not include Angular-specific patterns (Signals, daisyUI, `@defer`). For Angular-specific patterns, load `angular-spa` alongside this skill.
@@ -162,6 +163,9 @@ python3 .claude/skills/ui-ux-pro-max/scripts/search.py "fintech" --design-system
 python3 .claude/skills/ui-ux-pro-max/scripts/search.py "fintech" --design-system -f markdown
 ```
 
+Domain and stack searches exit like `grep`: `0` results found, `1` no results (widen the query or try
+another domain; an empty search is not evidence the guideline does not exist), `2` error.
+
 ---
 
 ## Pre-Delivery Visual Checklist
@@ -184,10 +188,10 @@ Before delivering UI code, verify:
 - [ ] Light mode text >= 4.5:1 contrast ratio
 - [ ] Glass/transparent elements visible in light mode
 - [ ] `prefers-reduced-motion` respected
-- [ ] Touch targets >= 44px (Angular) / 48dp (Flutter)
+- [ ] Touch targets ≥ 24×24 CSS px (WCAG 2.5.8 AA); house standard 44px (web) / 48dp (Flutter)
 
 ### Layout
-- [ ] Responsive at 375px, 768px, 1024px, 1440px
+- [ ] Responsive at 320px (WCAG 1.4.10 reflow floor), 375px, 768px, 1024px, 1440px
 - [ ] No horizontal scroll on mobile
 - [ ] No content hidden behind fixed navbars
 
@@ -198,7 +202,7 @@ Before delivering UI code, verify:
 | Priority | Category | Impact |
 |---|---|---|
 | 1 | Accessibility (contrast, focus, ARIA) | CRITICAL |
-| 2 | Touch & Interaction (44px targets, feedback) | CRITICAL |
+| 2 | Touch & Interaction (≥ 24px targets AA, 44px house standard; feedback) | CRITICAL |
 | 3 | Performance (image optimization, reduced-motion) | HIGH |
 | 4 | Layout & Responsive (viewport, readable font) | HIGH |
 | 5 | Typography & Color (line-height, font pairing) | MEDIUM |
@@ -211,8 +215,8 @@ Before delivering UI code, verify:
 ## Related Skills
 
 - `frontend-design` — design direction methodology (DFII scoring, Design Thinking Phase). **Load after this skill** to apply DFII scoring to the recommended style.
-- `angular-spa` — Angular 21.x implementation with daisyUI v5.5.5 tokens
-- `flutter-mobile` — Flutter 3.41.x implementation with ThemeData tokens
+- `angular-spa` — Angular 22.x implementation with daisyUI 5.8.2 tokens
+- `flutter-mobile` — Flutter 3.50.x implementation with ThemeData tokens
 - `tailwind-patterns` — Tailwind v4 CSS-first config patterns
 - `design-system` — token enforcement for Angular + Flutter
-- `accessibility-audit` — WCAG 2.1 AA compliance audit (deeper than this skill's checklist)
+- `accessibility-audit` — canonical WCAG 2.2 AA checklist and audit (deeper than this skill's checklist)

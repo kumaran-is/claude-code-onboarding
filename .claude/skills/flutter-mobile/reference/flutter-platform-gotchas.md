@@ -31,8 +31,9 @@ flutter run --device-id emulator-5554 \
 
 - Never `flutter run -t apps/<app>/lib/main.dart` from the monorepo root — Flutter
   resolves the project root to the Melos workspace `pubspec.yaml`.
-- Never run `flutter pub get` inside an individual app directory — breaks Melos workspace
-  symlinks. Always `melos bootstrap` from the repo root.
+- Never run `flutter pub get` inside an individual app directory — the workspace shares one
+  lockfile and package config at the root. Always `melos bootstrap` from the repo root
+  (workspace setup, overrides, run targets: [flutter-build-and-workspace.md](flutter-build-and-workspace.md)).
 - Always use an **absolute** path for `--dart-define-from-file` — relative paths resolve
   against CWD, which is ambiguous in monorepos.
 - If your project uses dart-define or a `.env`-backed `dart_define.json`, regenerate it
@@ -49,13 +50,19 @@ flutter run --device-id emulator-5554 \
 
 ## 2. DevicePreview Android Gate
 
-**Iron Law:** `DevicePreview(enabled: kDebugMode, ...)` silently breaks `adb shell input tap`
-and Maestro `tapOn` on Android.
+**Iron Law:** Device Preview never runs under device automation. Turn it on only by explicit
+opt-in, never on Android, never in release.
 
-DevicePreview's `InteractiveViewer` wraps the entire app and intercepts all pointer events
-before they reach the Flutter widget tree. Screenshots look correct, but no taps register.
-Android emulators already provide the correct device frame — DevicePreview adds zero value
-and actively blocks automation.
+`device_preview` 3.0.0 (requires Flutter >= 3.47) is a rebuild: a custom `WidgetsBinding`
+simulates screen metrics, safe areas, locale, text scale and the target platform below the
+widget layer, and its UI moved to a Flutter DevTools tab. The 2.x widget wrapper
+(`DevicePreview(enabled:, builder:)`, `DevicePreview.appBuilder`, `DevicePreview.locale(context)`)
+no longer exists and fails to compile against 3.0.0 (tested). In 2.x the wrapper's
+`InteractiveViewer` swallowed `adb shell input tap` and Maestro `tapOn` on Android. In 3.0 the
+binding rescales the simulated screen and rewrites pointer input (mouse reported as a finger),
+so coordinates sent by a device tool no longer map one-to-one either; whether taps still land on
+an Android emulator under 3.0 is UNVERIFIED. Either way, an emulator or simulator already is the
+device: simulation adds nothing there.
 
 ### Required Pattern
 
@@ -64,6 +71,7 @@ import 'dart:io' show Platform;
 
 import 'package:device_preview/device_preview.dart';
 import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 
 const bool _devicePreviewRequested = bool.fromEnvironment(
   'DEVICE_PREVIEW',
@@ -77,33 +85,38 @@ bool _shouldEnableDevicePreview() {
   return !Platform.isAndroid;
 }
 
-void main() => runApp(
-  DevicePreview(
-    enabled: _shouldEnableDevicePreview(),
-    builder: (_) => const MyApp(),
-  ),
-);
+void main() {
+  // Install the simulation binding only when gated on; otherwise the normal
+  // binding runs and the package does nothing.
+  if (_shouldEnableDevicePreview()) DevicePreview.enable();
+  runApp(const MyApp());
+}
 ```
 
 ### Hard Rules
 
-- Never `DevicePreview(enabled: kDebugMode, ...)` — breaks Android automation
-- Never `DevicePreview(enabled: !kReleaseMode, ...)` — same failure mode
+- Never call `DevicePreview.enable()` unconditionally — it defaults to `!kReleaseMode`, i.e. on in
+  debug **and profile** builds, including on an emulator under Maestro
 - Always require explicit `--dart-define=DEVICE_PREVIEW=true` opt-in (default OFF)
+- Delete 2.x glue when upgrading: the `DevicePreview(builder:)` wrapper and the `MaterialApp`
+  `useInheritedMediaQuery`, `locale: DevicePreview.locale(context)` and `builder: DevicePreview.appBuilder` lines
+- Locale and theme precedence stays `test override > user preference > system`; Device Preview 3
+  simulates the system locale below the widget tree, so it no longer competes with an app setting
+- Keep one shared gate helper, not per-app copies
 - Always exclude Android (`!Platform.isAndroid`) — even when explicitly requested
 - Web is exempt (`kIsWeb` returns true) — safe for responsive design exploration
 - iOS is eligible but still requires the `DEVICE_PREVIEW=true` opt-in
 
 ### Diagnostic Signal
 
-If `adb shell input tap` or Maestro `tapOn` silently no-op on an Android emulator while
-visual screenshots look correct → check `main.dart`. Grep:
+If `adb shell input tap` or Maestro `tapOn` silently no-op or hit the wrong widget on an
+Android emulator while screenshots look correct → check `main.dart`. Grep:
 
 ```bash
-grep -rn "DevicePreview(" apps/*/lib/main.dart
-# Every hit must call _shouldEnableDevicePreview() — no exceptions
-grep -rn "DevicePreview(enabled: kDebugMode" apps/  # must return 0
-grep -rn "DevicePreview(enabled: !kReleaseMode" apps/  # must return 0
+grep -rn "DevicePreview" apps/*/lib/main.dart
+# Every DevicePreview.enable( call must sit behind _shouldEnableDevicePreview() — no exceptions
+grep -rn "DevicePreview(enabled:" apps/  # 2.x wrapper: must return 0 on device_preview 3
+grep -rn "DevicePreview.appBuilder\|DevicePreview.locale(" apps/  # 2.x glue: must return 0
 ```
 
 ---
@@ -149,11 +162,21 @@ code — making the real cause invisible without digging into logcat.
 </manifest>
 ```
 
+### Variants and Additions
+
+- Android's `network_security_config` has no CIDR or wildcard support. To reach a developer's LAN IP from a
+  debug build, a single debug-only `<base-config cleartextTrafficPermitted="true"/>` is the correct tool;
+  committing one machine's IP into `<domain>` entries is the anti-pattern (and never commit machine-specific
+  values in tracked files).
+- iOS equivalent for local-network development: `NSAllowsLocalNetworking`, never `NSAllowsArbitraryLoads`.
+- Pre-commit greps: no private-IP literal in the debug xml; no `networkSecurityConfig` in `src/main`;
+  no `cleartextTrafficPermitted="true"` in `src/release`.
+
 ### Hard Rules
 
 - Never put `networkSecurityConfig` in `src/main/AndroidManifest.xml` — this leaks
   cleartext tolerance into release builds.
-- Never allowlist any domain other than `10.0.2.2`, `localhost`, `127.0.0.1`.
+- In the debug overlay allowlist only `10.0.2.2`, `localhost`, `127.0.0.1` per-domain; for a physical device on a LAN use the debug-only `base-config` above instead of a machine IP. Never allowlist a production host.
 - `xmlns:tools` MUST be on the root `<manifest>` element, not on `<application>` —
   putting it on `<application>` causes manifest-merger to silently drop the override.
 - `tools:replace="android:networkSecurityConfig"` is required — without it, the
@@ -174,17 +197,47 @@ If logcat shows `W/LocalRequestInterceptor ... Cleartext HTTP traffic ... not pe
 
 ---
 
-## 4. iOS UIScene Lifecycle — Mandatory Patterns
+## 4. iOS UIScene Lifecycle
 
-**Iron Law:** Use the explicit FlutterEngine pattern.
-`class SceneDelegate: FlutterSceneDelegate { }` produces a black screen.
+Verified against Flutter's UIScene migration guide (docs.flutter.dev, `release/breaking-changes/uiscenedelegate`): beginning with Xcode 27 (iOS 27 SDK) Apple mandates the UIScene lifecycle for UIKit apps, and Flutter apps built with Xcode 27 that do not adopt it **fail to launch**. Flutter 3.41+ migrates an unmodified `AppDelegate` automatically; a customised `AppDelegate`, or an older Flutter, needs the manual steps. Re-read the guide for your Flutter version before editing — the native files change between releases.
 
-### Required SceneDelegate
+**Iron Law:** Prefer Flutter's own UIScene migration. Do not hand-roll an engine unless you have reproduced a specific failure that the official path cannot solve.
+
+### Default path (recommended)
 
 ```swift
+// SceneDelegate.swift — subclass Flutter's delegate
 import Flutter
 import UIKit
 
+class SceneDelegate: FlutterSceneDelegate {}
+```
+
+```swift
+// AppDelegate.swift — register plugins when the implicit engine exists
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  override func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+  }
+}
+```
+
+- `Info.plist` needs a `UIApplicationSceneManifest` whose `UISceneDelegateClassName` is the scene delegate class (the guide's sample uses `FlutterSceneDelegate`; use `$(PRODUCT_MODULE_NAME).SceneDelegate` for your own subclass).
+- If you cannot subclass `FlutterSceneDelegate`, conform your `SceneDelegate` to `FlutterSceneLifeCycleProvider`, hold a `FlutterPluginSceneLifeCycleDelegate`, and forward **every** scene callback to it (`willConnectTo`, `sceneDidDisconnect`, `sceneWillEnterForeground`, `sceneDidBecomeActive`, `sceneWillResignActive`, `sceneDidEnterBackground`, `openURLContexts`, `continue userActivity`, shortcut items). A missed forward silently breaks plugins that listen to that callback (deep links, push, OAuth).
+- Add `CFBundleURLTypes` entries for any OAuth/Firebase Auth reversed-client-id URL scheme.
+
+### Fallback only: explicit engine owned by a custom scene delegate
+
+An earlier investigation of a black screen led to a rule that forbade subclassing `FlutterSceneDelegate`. The investigation had several stacked causes (a plugin platform-interface version mismatch fixed with a root pin was one), so that "never" is not supported by the current docs. If — and only if — you reproduce a failure on the default path, document it in the PR and use this pattern:
+
+```swift
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
   private var engine: FlutterEngine?
@@ -193,7 +246,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
              options connectionOptions: UIScene.ConnectionOptions) {
     guard let windowScene = scene as? UIWindowScene else { return }
     let flutterEngine = FlutterEngine(name: "main")
-    flutterEngine.run()
+    flutterEngine.run()                                   // BEFORE plugin registration
     GeneratedPluginRegistrant.register(with: flutterEngine)
     engine = flutterEngine
     let controller = FlutterViewController(engine: flutterEngine, nibName: nil, bundle: nil)
@@ -201,64 +254,49 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     window?.rootViewController = controller
     window?.makeKeyAndVisible()
   }
-
-  // Firebase Auth OAuth callback — must use Auth.auth().canHandle(), NOT AppDelegate forwarding
-  // Firebase Auth is registered with the FlutterEngine's plugin registry, not AppDelegate.
-  // Forwarding via UIApplication.shared.delegate?.application?(:open:options:) silently drops URLs.
-  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
-    for context in URLContexts {
-      if Auth.auth().canHandle(context.url) { return }
-    }
-  }
 }
 ```
 
-### Required AppDelegate
+When you own the engine, **nothing else delivers URLs, links or lifecycle to Flutter**, so you must forward them yourself:
 
-```swift
-@objc class AppDelegate: FlutterAppDelegate {
-  override func application(_ application: UIApplication,
-    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-    // MUST call super — initializes FlutterPluginAppLifeCycleDelegate
-    _ = super.application(application, didFinishLaunchingWithOptions: launchOptions)
-    return true
-  }
-}
-```
+| Concern | Rule |
+|---------|------|
+| `AppDelegate` | Still call `super.application(...)` (initialises the plugin lifecycle delegate) |
+| OAuth callbacks (Firebase Auth) | In `scene(_:openURLContexts:)` call `Auth.auth().canHandle(url)` first; `continue` to the next context when handled. Forwarding through `UIApplication.shared.delegate` drops URLs |
+| Cold-launch deep link | Arrives in `scene(_:willConnectTo:options:)` via `connectionOptions.urlContexts`, **not** `openURLContexts`. Pass it as the engine's `initialRoute` |
+| Route validation | Map only your own scheme/host to a route; reject paths with encoded separators (`%2F %5C %3F %23 %2E`), `%25`, or dot segments |
+| Warm link while no router is listening (before `runApp`, or behind a splash until auth resolves) | `pushRouteInformation` answers `false` and a fire-and-forget push is lost. Read the result and retry on a timer; newest link wins |
+| `Info.plist` | Remove `UIMainStoryboardFile` and `UISceneStoryboardFile` to avoid a second engine |
 
-### Hard Rules
+Cold-link and warm-link flows both need a device test; a build with the splash disabled hides the dropped-link case.
 
-- Never `class SceneDelegate: FlutterSceneDelegate { }` — produces a black screen
-- `FlutterEngine.run()` MUST be called BEFORE `GeneratedPluginRegistrant.register(with:)`
-- Always call `super.application(...)` in AppDelegate — omitting means plugin lifecycle
-  hooks never fire
-- For Firebase Auth OAuth: call `Auth.auth().canHandle(context.url)` directly in
-  `scene(_:openURLContexts:)` — do NOT forward via AppDelegate (the plugin is registered
-  with the FlutterEngine's plugin registry, not AppDelegate's lifecycle delegate)
+## 5. Native Toolchain Floors (Flutter 3.50)
 
-### Info.plist Requirements
+Read from the Flutter 3.50.1 tool templates (`gradle_utils.dart`, iOS project template) and confirmed by a debug APK and an iOS simulator build of a template app on these values (both exit 0). Move an older project to the same set; the tool's compatibility table pairs each AGP line with a minimum Gradle (AGP 9.3.x needs Gradle 9.5.0, AGP 9.1.x needs 9.3.1).
 
-- Remove `UIMainStoryboardFile` key — prevents dual-engine conflict with UIScene
-- Remove `UISceneStoryboardFile` key — same reason
-- Keep `UIApplicationSceneManifest` pointing to the `SceneDelegate` class
-- If using Firebase Auth, add `CFBundleURLTypes` with the Firebase Auth URL scheme
+| Setting | Flutter 3.50 template | Where |
+|---------|-----------------------|-------|
+| Gradle | 9.5.0 (the minimum for AGP 9.3.x) | `android/gradle/wrapper/gradle-wrapper.properties` |
+| Android Gradle Plugin | 9.3.1 | `android/settings.gradle.kts` (`com.android.application`) |
+| Kotlin Gradle plugin | 2.4.20 | `android/settings.gradle.kts` (`org.jetbrains.kotlin.android`) |
+| Java source/target, `jvmTarget` | 17 | `android/app/build.gradle.kts` |
+| `minSdk` / `compileSdk` / `targetSdk` | `flutter.minSdkVersion` 24 / `flutter.compileSdkVersion` 36 / `flutter.targetSdkVersion` 36 | `android/app/build.gradle.kts` — keep the `flutter.*` values unless a plugin needs more (`compileSdk = 37` for `permission_handler` 13.0.2 via `permission_handler_android` 14.1.1, and for `flutter_local_notifications` 23.0.4, which also needs core library desugaring: `isCoreLibraryDesugaringEnabled = true` plus `coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")`; build fails on 36 without them) |
+| iOS deployment target | 15.0 (the tool raises 13.0 automatically on first build) | Xcode project; several plugins (e.g. `image_picker_ios`, `google_maps_flutter_ios`) require 15.0 |
+| iOS dependency manager | Swift Package Manager, on by default on stable | Plugins without a `Package.swift` (e.g. `google_maps_flutter_ios`) still use CocoaPods: the project runs in mixed mode |
 
-### Melos `dependency_overrides` — Root Only
+- Under Swift Package Manager, `permission_handler` enables a permission only when its `Info.plist` usage key is present; the old `Podfile` `GCC_PREPROCESSOR_DEFINITIONS` macros no longer apply.
+- Native assets (build hooks that compile or bundle native code, e.g. `sqlite3` 3.x) are enabled by default on stable; do not add the end-of-life `sqlite3_flutter_libs` / `sqlcipher_flutter_libs` packages (see the offline-sync reference).
+- Upgrade path for an existing app: set the wrapper, AGP and Kotlin versions above, then run `flutter build apk --debug` and `flutter build ios --simulator --debug`, each with its own exit code.
 
-`dependency_overrides` for shared packages (e.g. `firebase_core_platform_interface`)
-MUST live **only** in the root `pubspec.yaml`. Melos rejects duplicate overrides across
-workspace packages — adding the same override to an individual app's `pubspec.yaml`
-causes `melos bootstrap` to fail with a conflict error.
+## 6. Feature Preflights (answer before writing the screen)
 
-```yaml
-# ✅ ROOT pubspec.yaml only
-dependency_overrides:
-  firebase_core_platform_interface: 5.4.1
+Three questions that, left implicit, cause rework after the screen is built.
 
-# ❌ NEVER in apps/<app>/pubspec.yaml
-```
+**Refresh strategy.** For every list or detail screen, state in the plan which one applies and why: a live stream (Firestore snapshots, WebSocket: no refresh control, but show a reconnecting state), pull-to-refresh on a fetched list (`RefreshIndicator`, the future completes only when new data is in state), refetch on app resume or route re-entry (a lifecycle listener), or none (static content). Also say what the user sees while stale data is shown, and how a failed refresh is reported (it keeps the old data and shows an error, never an empty list). See `flutter-offline-cache-and-reads.md` for cache-first reads.
 
----
+**Media input.** Before adding camera or gallery input, decide: the source (camera, gallery or both); iOS usage strings in `Info.plist` (`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`), which are required or the app is killed on first access; on Android, prefer the system photo picker, which needs no storage permission; the user cancelling (a `null` result is not an error); a size cap and downscale before upload; stripping EXIF location before upload; and the upload path (signed URL, see `database-schema-designer/reference/firestore-storage-security.md`). Maestro flows cover the permission-denied path on a device, never a browser.
+
+**Widget preview.** The Flutter Widget Previewer is stable since Flutter 3.47 (`flutter widget-preview start`, or the IDE "Flutter Widget Preview" tab; `@Preview` from `package:flutter/widget_previews.dart` on top-level functions, static methods or no-argument public constructors). Add previews for dumb widgets in loading, empty, error and long-text states, light and dark. Limits from the docs: it runs on Flutter Web, so native plugins and `dart:io` / `dart:ffi` calls throw; asset paths must be package-based. A preview is design feedback, never test evidence (widget tests and Maestro are). Source: docs.flutter.dev/tools/widget-previewer (checked 2026-11-24, "reflects Flutter 3.50").
 
 ## Pre-Commit Checklist (Platform/Emulator)
 
@@ -269,21 +307,26 @@ Monorepo flutter run
   □ Absolute path used for --dart-define-from-file
 
 DevicePreview
-  □ grep -rn "DevicePreview(" apps/*/lib/main.dart → every hit calls _shouldEnableDevicePreview()
-  □ grep -rn "DevicePreview(enabled: kDebugMode" apps/ → must return 0
-  □ grep -rn "DevicePreview(enabled: !kReleaseMode" apps/ → must return 0
+  □ device_preview 3.x: DevicePreview.enable() only behind _shouldEnableDevicePreview()
+  □ grep -rn "DevicePreview(enabled:" apps/ → must return 0 (2.x wrapper)
+  □ grep -rn "DevicePreview.appBuilder\|DevicePreview.locale(" apps/ → must return 0 (2.x glue)
 
 Android Cleartext Config (Firebase emulator)
   □ android/app/src/debug/AndroidManifest.xml has networkSecurityConfig + tools:replace
-  □ android/app/src/debug/res/xml/network_security_config.xml allowlists ONLY 10.0.2.2, localhost, 127.0.0.1
+  □ debug network_security_config.xml allowlists only loopback hosts (or a debug-only base-config); no machine IP committed
   □ grep -r "networkSecurityConfig" android/app/src/main/ → must return 0
   □ grep -r "cleartextTrafficPermitted.*true" android/app/src/release/ → must return 0
   □ xmlns:tools on root <manifest>, not <application>
 
+Toolchain floors
+  □ Gradle 9.5.0, AGP 9.3.1, Kotlin 2.4.20, Java 17; minSdk/compileSdk/targetSdk from flutter.*
+  □ iOS deployment target 15.0; SwiftPM on; usage-description keys present for every requested permission
+  □ flutter build apk --debug and flutter build ios --simulator --debug exit 0
+
 iOS UIScene
-  □ SceneDelegate extends UIResponder (NOT FlutterSceneDelegate)
-  □ FlutterEngine.run() called BEFORE GeneratedPluginRegistrant.register(with:)
-  □ AppDelegate.application(_:didFinishLaunchingWithOptions:) calls super
-  □ Info.plist has NO UIMainStoryboardFile or UISceneStoryboardFile keys
-  □ dependency_overrides NOT present in any individual app pubspec.yaml
+  □ Followed the current Flutter UIScene migration guide (FlutterSceneDelegate or FlutterSceneLifeCycleProvider)
+  □ Plugins registered in didInitializeImplicitFlutterEngine; AppDelegate calls super
+  □ Custom-engine fallback used only with a documented reproduced failure; then URLs/links forwarded manually
+  □ Info.plist has UIApplicationSceneManifest; no UIMainStoryboardFile/UISceneStoryboardFile if you own the engine
+  □ dependency_overrides only in the workspace root pubspec (see flutter-build-and-workspace.md)
 ```

@@ -1,13 +1,11 @@
 ---
-name: setup-team-memory
 description: One-shot setup of claude-mem + claude-mem-sync for team memory sharing. Installs, configures, and verifies end-to-end. Safe to run multiple times — skips steps already completed.
 allowed-tools: Bash, Read, Write, Edit, Glob
 ---
 
 # Setup Team Memory — claude-mem + claude-mem-sync
 
-One-shot installer and verifier for your team memory stack.
-Reference doc: `docs/tools/claude-mem-team-memory.md`
+One-shot installer and verifier for your team memory stack. This command is the reference: every step, the troubleshooting fixes and the schedule live below.
 
 ---
 
@@ -225,12 +223,10 @@ The plugin ships as TypeScript source — build and link the CLI after install:
 
 ```bash
 cd ~/.claude/plugins/marketplaces/claude-mem-sync
-echo "Installing deps..."
-bun install 2>&1 | tail -3
-echo "Building..."
-bun run build 2>&1 | tail -5
-echo "Linking CLI..."
-npm link 2>&1
+# Each step's OWN exit code (a pipe into tail would report tail's status); stop at the first non-zero
+bun install > /tmp/mem-sync-install.log 2>&1; echo "INSTALL EXIT:$?"; tail -3 /tmp/mem-sync-install.log
+bun run build > /tmp/mem-sync-build.log 2>&1; echo "BUILD EXIT:$?"; tail -5 /tmp/mem-sync-build.log
+npm link > /tmp/mem-sync-link.log 2>&1; echo "LINK EXIT:$?"; tail -3 /tmp/mem-sync-link.log
 ```
 
 Verify:
@@ -555,14 +551,15 @@ If overall verdict is READY, print:
   SETUP COMPLETE — What to do next
 ══════════════════════════════════════════════════════════
 
-1. COMMIT the new files to develop:
+1. COMMIT the new files on a feature branch and open a PR (never push to develop):
 
+   git switch -c feature/team-memory-setup
    git add .claude/memories/ .github/workflows/merge-memories.yml .gitignore
    git commit -m "chore: add claude-mem-sync team memory infrastructure"
-   git push origin develop
+   git push -u origin feature/team-memory-setup
+   → then run /create-pr (target: develop)
 
-2. SHARE this doc with all 4 teammates:
-   docs/tools/claude-mem-team-memory.md
+2. SHARE with every teammate:
    → Each teammate runs: /setup-team-memory
 
 3. AFTER your first week of coding, share your observations:
@@ -579,7 +576,7 @@ If overall verdict is READY, print:
 6. MONTHLY (optional):
    mem-sync distill --project your-project   # extract rules → .claude/rules/
 
-Full reference: docs/tools/claude-mem-team-memory.md
+Full reference: .claude/commands/setup-team-memory.md
 ══════════════════════════════════════════════════════════
 ```
 

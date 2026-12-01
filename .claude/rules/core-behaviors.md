@@ -71,6 +71,7 @@ Touch only what you're asked to touch.
 
 - Before designing around a constraint, prove it exists (grep the code, run the check); a remembered or assumed limit is not evidence.
 - An argument for reducing scope ("only N callers", "nobody uses X") is a measurable claim: count the population before relying on it.
+- Multi-item audit or hardening follow-up: do the blocking fixes first as their own reviewable set; before any work beyond them, state the file count per item.
 - Never open an issue, ticket or PR comment only because a reviewer or subagent suggested it; that is an outward-facing action the human approves.
 - File content goes through Write/Edit, never a shell heredoc or `echo`. Commit and PR bodies go in a file: `git commit -F <file>`, `gh pr create --body-file <file>`. Inside double quotes the shell runs `` `code` `` spans as commands and deletes them from the message.
 

@@ -51,6 +51,10 @@ Currency: always pass the currency code from data; never infer it from the local
 
 Visible text, `aria-label`, `alt`, `title`, page titles (route titles), live-region messages, validation messages and email/push templates. Do not build accessible names from untranslated keys.
 
+## 4b. Pseudo-localization and long-text pass
+
+Before real translations exist, run the UI under a generated pseudo-locale: accented characters (catches font and encoding gaps), ~30–40% expansion padding (catches clipping and fixed heights), bracket markers around each string (catches untranslated and concatenated text), and an RTL variant (catches physical left/right layout). Flutter: add a pseudo `Locale` to the l10n test harness and pump key screens with it; web: a pseudo message catalog behind a dev-only locale switch, exercised by the Playwright responsive suite. Any string that shows without markers is hard-coded. Pair it with 200% text size and one real long-word language; record the locales checked. A pseudo-locale is a test aid, never a shipped locale.
+
 ## 5. Review checklist
 
 - [ ] Model chosen and recorded (build-time vs runtime)
@@ -59,3 +63,4 @@ Visible text, `aria-label`, `alt`, `title`, page titles (route titles), live-reg
 - [ ] `<html lang dir>` set per locale; logical properties only (no `ml-*`/`mr-*`/`left-*` for layout direction)
 - [ ] Accessible names and titles translated
 - [ ] One RTL and one long-string locale checked
+- [ ] Pseudo-locale pass run on key screens (markers visible everywhere, no clipping at +40% length)

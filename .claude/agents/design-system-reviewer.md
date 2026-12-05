@@ -79,6 +79,7 @@ You are NOT dispatched for changes inside individual app feature directories —
 - A raw framework widget (button, text field, dropdown, chip) used in feature code when the shared library has a peer is a finding even if it is token-clean; token gates cannot see it.
 - A new global status band (offline, sync failure) outside the single shell owner is a finding (stacked banners double the safe-area inset).
 - New component whose value is a channel a theme cannot express (intent, icon, semantics) must ship with its enforcing check in the same change.
+- Each interaction pattern (confirm dialog, toast, bulk-selection bar, async-view host, step-up prompt) has ONE owner in the shared library; a second, parallel implementation in the diff is a finding. A changed shared component or token lists its consumers (grep imports) for re-verification; a variant is added only when its meaning differs from an existing one.
 
 ### Gate 8 — Semantic Inputs and States (NEEDS_REVIEW; BLOCK on colour-typed status)
 

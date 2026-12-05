@@ -35,6 +35,9 @@ You review Flutter and web (Angular, React) UI for **tokens, theming and consist
 - Find the canonical `DESIGN.md` (repo root, else `docs/`, else `design/`; never a worktree copy) and read only the sections the diff touches (`design-system/reference/design-md-governance.md`). Review against the project's values; toolkit defaults apply only where DESIGN.md is silent and are reported as unapproved.
 - Run `python3 .claude/scripts/check-design-system.py --root . > /tmp/ds.log 2>&1; echo "EXIT:$?"` and quote its findings by rule ID. Exit 2 = gate broken → report BLOCKED, not clean. Hand-checks below cover what a regex cannot see.
 - Code that disagrees with DESIGN.md (or DESIGN.md with its token front matter) is a **drift finding**: cite both, recommend no direction, the human decides.
+- **Principle coverage.** For UI diffs, load `design-system/reference/ux-principles-core.md` (UIUX-01–40) and, for roles, privacy, step-up, deep links, bulk, provenance or AI/generated UI, `trust-safety-ai.md` (UIUX-59–70); async/list/offline surfaces use `interaction-contracts.md` §6b–6d. List each applicable ID as PASS, FAIL, PARTIAL, BLOCKED, NOT RUN or NOT APPLICABLE with `file:line` or a reason. Subjective craft (hierarchy, restraint, copy tone, alignment) is a reviewer judgement, never claimed from a lint score; a missing validator (for example the DESIGN.md CLI) is NOT RUN, never PASS.
+- **Exceptions.** Every `ignore-design:` marker and every `### Exceptions` row needs a reason (and owner/expiry for rows); an exception that waives a legal, security, safety or WCAG requirement is a BLOCK.
+- **Shared token or component change** → name the consumers (screens, apps, themes) that need re-checking; a change reviewed only in the file it edits is incomplete.
 
 ### Token Audit
 - Scan for magic numbers in spacing/sizing

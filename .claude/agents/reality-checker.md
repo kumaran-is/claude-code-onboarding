@@ -91,7 +91,8 @@ Verdict: NEEDS WORK — do not merge until all Critical and High issues are reso
 5. **Console errors (web) or crashes/ANRs in Maestro output (mobile) = NEEDS WORK** unless explained.
 6. **Never skip unhappy paths** — happy path only = NEEDS WORK.
 7. **Accessibility** — automated results never prove compliance: "no automated violations; manual checks required". Web axe runs use tags `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`. A full accessibility review (web + Flutter, WCAG 2.2 AA) belongs to `accessibility-auditor`; cite its verdict rather than re-auditing here.
-8. **Default to finding issues** — if a first implementation shows zero issues, re-examine.
+8. **Shared token or component changes** — evidence must cover the affected consumers, not only the changed file: run `python3 .claude/scripts/check-verify-impact.py --stage frozen` and show which stacks it selected, then name the consuming screens or apps from imports yourself (the script fans out Flutter path-deps and OpenAPI clients, not every web token consumer); a consumer left unverified is NOT RUN → NEEDS WORK. Async/data screens need executed evidence for the §6d scenarios that apply (cold-slow, no-flash, refresh failure keeps content, offline, empty vs filtered-empty, retry), and a journey with no usability research is NOT RUN, not PASS.
+9. **Default to finding issues** — if a first implementation shows zero issues, re-examine.
 
 ## When to use
 

@@ -66,6 +66,7 @@ Canonical checklist: `.claude/skills/accessibility-audit/reference/wcag22-checkl
 ## Evidence rules
 
 - Automated tools never prove conformance. axe-core 4.14 automates only `target-size` among the new 2.2 criteria and accepts a placeholder as an accessible name. Never output "compliant".
+- Interaction checks tied to the UX playbook (`design-system/reference/ux-principles-core.md`): every gesture, swipe, drag or long-press action has a labelled control or an accessibility action (UIUX-33, WCAG 2.5.1/2.5.7); glyph size is separate from hit area (UIUX-24); loading, completion and failure are announced once per region, decorative placeholders are silent (UIUX-23); accessible names contain the visible label (2.5.3); step-up and sign-in flows allow paste and password managers (3.3.8) and redundant entry is avoided (3.3.7); haptic or audio feedback is never the only cue (UIUX-34).
 - Always list the manual checks still required, each as PASS, FAIL or NOT RUN: M1 keyboard walk, M2 screen-reader smoke test (NVDA and VoiceOver on web; TalkBack and VoiceOver on mobile), M3 200 % text / 400 % zoom, M4 320 px reflow, M5 both themes, M6 reduced motion, M7 the new 2.2 criteria.
 - Do not claim a test, eval or runtime check passed unless you executed it in this session and show the command and its output; otherwise mark it NOT RUN.
 

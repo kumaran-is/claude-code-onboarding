@@ -64,9 +64,10 @@ Enforced by: hookify `design-presentational-imports` (write-time advisory) and `
 // Tier: Atom
 import 'package:material_ui/material_ui.dart';
 
-import '../../tokens/app_radius.dart';
-import '../../tokens/app_spacing.dart';
-import '../../theme/status_colors.dart'; // the project's ThemeExtension for roles Material lacks
+// Package imports, not relative: the Flutter template enables `always_use_package_imports`.
+import 'package:my_app/design_system/tokens/app_radius.dart';
+import 'package:my_app/design_system/tokens/app_spacing.dart';
+import 'package:my_app/design_system/theme/status_colors.dart'; // the project's ThemeExtension for roles Material lacks
 
 enum StatusTone { neutral, success, warning, danger }
 

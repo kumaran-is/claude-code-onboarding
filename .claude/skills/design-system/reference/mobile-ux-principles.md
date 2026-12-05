@@ -64,32 +64,17 @@ Status: **applied** has a statement elsewhere in the toolkit; **here** is newly 
 
 ## Newly stated rules (review; not a gate)
 
-**Primary task dominant.** The first screenful answers “what can I do next?”. Secondary actions sit behind progressive disclosure (overflow, “more”, a later step). Do not compete with the primary CTA.
+Each rule below is now carried in full by a universal reference; the mobile-specific reading is kept here.
 
-**One job per screen.** Split a kitchen-sink surface rather than adding another panel.
-
-**Shared grammar, varying density.** The same tokens, components and patterns everywhere; a given audience may see fewer fields or a denser table, not a different visual language.
-
-**Prioritise now.** Default filters, sort and the first list rows reflect the current task, not an archive.
-
-**Few taps, safe confirms.** Frequent low-risk actions complete in at most three taps. Irreversible or high-cost actions keep an explicit confirm (principle 39).
-
-**Simple decisions.** Replace a multi-field puzzle with a default plus one optional choice.
-
-**Frictionless first success.** The shortest path to one real outcome; optional setup is skippable and never a modal tour that blocks the task.
-
-**No false urgency.** No fake stock counts, countdown theatre or blocking nags that are not backed by a real constraint.
-
-**Protect in-progress work.** Local drafts (forms, messages, partially filled flows) survive app backgrounding, configuration change and process death until the user discards them.
-
-**Show time and effort.** When a wait routinely exceeds a few seconds, name the remaining time, steps or size. Determinate only with a real measure (`interaction-contracts.md` §6b).
-
-**Consistent bulk selection.** Lists that support multi-select share one pattern for select-all, range select, an overflow action and an exit.
-
-**Permission in context.** Request a capability when the user invokes the feature that needs it, with one sentence of why. Never a first-launch permission bundle.
-
-**Deep links reload truth.** A cold start from a link fetches canonical state; the link payload is an identifier, not trusted content.
-
-**Interruptible work.** Uploads, exports, generated text and long syncs expose Stop/Cancel. Partial output stays unless the user discards it.
-
-**Auditable writes.** Create/update/delete of money, access, identity or user-visible records stores actor, action and time in the product's own history.
+| Rule | Now in |
+|---|---|
+| Primary task dominant; one job per screen; shared grammar with varying density; prioritise now; simple decisions (default plus one optional choice) | `ux-principles-core.md` 01, 16 |
+| Few taps (a default for frequent low-risk actions, not a universal cap); irreversible or high-cost actions keep an explicit confirm | `ux-principles-core.md` 28, `trust-safety-ai.md` §1 |
+| Frictionless first success; permission in context with one sentence of why (never a first-launch bundle) | `ux-principles-core.md` 27, `trust-safety-ai.md` §2 |
+| No false urgency (no fake stock counts, countdown theatre or blocking nags) | `trust-safety-ai.md` §4 (63) |
+| Protect in-progress work: drafts survive backgrounding, configuration change and process death until discarded | `interaction-contracts.md` §6d (lifecycle recovery) |
+| Show time and effort when a wait routinely exceeds a few seconds; determinate only with a real measure | `ux-principles-core.md` 26, `interaction-contracts.md` §6b |
+| Consistent bulk selection (select-all, range, overflow, exit) | `trust-safety-ai.md` §4 (70) |
+| Deep links reload truth: the payload is an identifier, not trusted content | `trust-safety-ai.md` §3 (66) |
+| Interruptible work: Stop/Cancel on uploads, exports, generated text, long syncs; partial output stays unless discarded | `trust-safety-ai.md` §5 (67) |
+| Auditable writes: money, access, identity and user-visible records store actor, action and time in the product's own history | `trust-safety-ai.md` §4 (69) |

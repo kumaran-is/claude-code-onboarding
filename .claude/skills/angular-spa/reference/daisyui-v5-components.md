@@ -33,6 +33,12 @@
   .loading { mask-image: none; -webkit-mask-image: none; border-radius: var(--radius-selector); opacity: 0.6; }
 }
 ```
+> **Hex tokens and dark contrast:** daisyUI's built-in themes are OKLCH, so `DS-TOKEN-DRIFT` (hex in DESIGN.md `colors` vs the
+> token source) is NOT APPLICABLE until the `@plugin "daisyui/theme"` blocks for `light` and `dark` carry hex values
+> (`--color-base-100`, `base-content`, `primary`, `primary-content`, `error`, `error-content`, converted from the built-in theme).
+> The default **dark** `primary-content` on `primary` is 4.13:1 and dark primary text on `base-100` is 3.4:1 (both below 4.5:1):
+> override dark `primary` and `primary-content` too (verified: `#8e8cff` on `#14133f` is 6.15:1, `#8e8cff` on `#1d232a` is 5.54:1;
+> 0 axe violations in both themes on Angular 22.3, 2026-12-05).
 > **Note:** Do NOT add `@import "daisyui"` — daisyUI is loaded via the `@plugin` directive in Tailwind CSS 4.3.5.
 > Verified on Angular 22.3 + Tailwind 4.3.5 + daisyUI 5.8.2 (2026-11-24): the built CSS contains
 > `.btn`, `[data-theme=dark]`, `@media (prefers-color-scheme:dark){:root:not([data-theme])…}`, the

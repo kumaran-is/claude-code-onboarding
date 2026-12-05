@@ -88,11 +88,12 @@
   },
   "overrides": {
     "eslint-plugin-jsx-a11y-x": {
-      "minimatch": "11.0.9"
+      "minimatch": "11.0.10"
     },
     "@ts-morph/common": {
-      "minimatch": "11.0.9"
-    }
+      "minimatch": "11.0.10"
+    },
+    "playwright-core": "1.65.1"
   },
   "engines": {
     "node": "^22.22.0 || ^24.15.0 || >=26.0.0"
@@ -280,7 +281,12 @@ Positive controls run: conditional `useState` → `react-hooks/rules-of-hooks`; 
 render → `react-hooks/refs` (compiler diagnostic); `<img>` without `alt` → `jsx-a11y-x/alt-text` (exit 1).
 Without the `overrides` block, `npm audit` reports 2 moderate advisories; with it, 0. The `@ts-morph/common`
 entry covers the same `minimatch@10.2.6` advisory reached through the `shadcn` CLI (`shadcn` → `ts-morph`);
-it takes effect only after a clean install (delete `node_modules` and the lockfile). The
+it takes effect only after a clean install (delete `node_modules` and the lockfile). `minimatch@11.0.9` itself
+gained advisory GHSA-3924-r96c-gp9w (affects 11.0.6 to 11.0.9; `npm audit` showed 4 low), so the override is
+`11.0.10` (observed 2026-12-05: `npm audit` 0 vulnerabilities). The `playwright-core` override must equal the
+`@playwright/test` version: `@axe-core/playwright@4.14.1` depends on `playwright-core ^1.63.0`, which resolved to
+1.65.2 beside `@playwright/test@1.65.1`, and the two copies made `tsc -b` fail with TS2322 when a `Page` was passed
+to `AxeBuilder`. Bump it together with `@playwright/test`. The
 `src/components/ui/**` block turns off two rules for CLI-generated files only: they export a `cva` helper
 beside the component (`react-refresh/only-export-components`) and `Label` is a bare `<label>` whose callers
 pass `htmlFor` (`jsx-a11y-x/label-has-associated-control`).
@@ -289,7 +295,7 @@ pass `htmlFor` (`jsx-a11y-x/label-has-associated-control`).
 and ESLint 9 is npm-deprecated, so the stack uses `eslint-plugin-jsx-a11y-x@0.2.0`, the es-tooling fork that
 peers `eslint ^9 || ^10` (same rules, prefix `jsx-a11y-x/`, config `jsxA11y.configs.recommended`). The fork
 depends on `minimatch@10.2.6`, which has a moderate DoS advisory (GHSA-g3hv-75wg-m249, fixed in 11.0.1, no
-10.x fix); the `overrides` block above moves it to `11.0.9`, the version ESLint 10 already uses. Verified
+10.x fix); the `overrides` block above moves it to `11.0.10` (`11.0.9` is itself affected, see above). Verified
 (ESLint 10.15.0): `eslint .` exit 0; planted `<img>` without `alt` and a conditional hook → exit 1;
 `label-has-associated-control` with a `controlComponents` glob (the `minimatch` path) still matches;
 `npm audit` 0 vulnerabilities. Drop the override once the fork ships a patched `minimatch`, and move back
@@ -301,9 +307,23 @@ to `eslint-plugin-jsx-a11y` if it adds ESLint 10 support (`npm view eslint-plugi
 the scaffold base into its `@layer base`: 44 px controls (the template CSS fails the axe `target-size` check at
 375 px), the page shell, the `<ViewTransition>` classes and reduced motion. The `:focus-visible` outline stays
 **outside** `@layer base`: shadcn components carry `outline-none`, a utility that beats any base-layer rule, which left
-a 1.5:1 ring as the only focus indicator (independent review, 2026-11-24). Light `--ring` is `oklch(0.556 0 0)`
+a 50% tinted ring as the only focus indicator (independent review, 2026-11-24). Light `--ring` is `oklch(0.556 0 0)`
 (3:1 non-text contrast). The light `--destructive` token is darkened because the shadcn default fails axe
-`color-contrast`.
+`color-contrast`. The light `--muted-foreground` default (`oklch(0.556 0 0)`, `#737373`) is 4.35:1 on `--muted`
+(`#f5f5f5`), below 4.5:1 (`designmd lint` reports `contrast-ratio`; axe does not, because no text sits on a full
+`--muted` surface): use `#6f6f6f` (4.61:1 on `--muted`, 5.02:1 on white).
+
+**Hex tokens for the drift gate.** `shadcn init` writes `oklch()` values. `check-design-system.py` `DS-TOKEN-DRIFT`
+reads hex only, so with oklch tokens it reports NOT APPLICABLE and checks nothing. To make it real, write the
+`:root` and `.dark` colours as hex (sRGB conversion of each oklch value; for the neutral preset they equal
+Tailwind's neutral palette, for example `oklch(0.205 0 0)` = `#171717`) and use `rgb(255 255 255 / 10%)` for the
+dark alpha borders, then copy the same hex into the `DESIGN.md` `colors`. The gate compares per named role: a
+`DESIGN.md` colour `primary` is checked against the token named `--primary` / `--color-primary` (or the Dart
+identifier ending in `Primary`), so a mutated `--primary` fails `DS-TOKEN-DRIFT` even when another role still holds
+the old hex. A role no token file names falls back to "the hex exists somewhere".
+
+After `shadcn init` / `add` re-pin: the CLI wrote `shadcn ^4.24.1` and `lucide-react ^1.88.0` (the registry's
+latest, not the 4.23.0 CLI or the table's pins), so the re-pin step in the scaffold command is mandatory.
 
 `src/index.css`
 
@@ -370,14 +390,15 @@ a 1.5:1 ring as the only focus indicator (independent review, 2026-11-24). Light
     --secondary: oklch(0.97 0 0);
     --secondary-foreground: oklch(0.205 0 0);
     --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
+    /* shadcn default oklch(0.556 0 0) = #737373 is 4.35:1 on --muted: below 4.5:1. #6f6f6f is 4.61:1. */
+    --muted-foreground: #6f6f6f;
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);
     /* shadcn default oklch(0.577 0.245 27.325) fails axe color-contrast (text-destructive on bg-destructive/10). */
     --destructive: oklch(0.505 0.2 27.5);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
-    /* shadcn default oklch(0.708 0 0) is ~1.5:1 on white: below the 3:1 non-text contrast (WCAG 1.4.11) for the focus indicator. */
+    /* shadcn default oklch(0.708 0 0) is ~2.6:1 on white: below the 3:1 non-text contrast (WCAG 1.4.11) for the focus indicator. */
     --ring: oklch(0.556 0 0);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);

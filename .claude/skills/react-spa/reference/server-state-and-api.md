@@ -334,7 +334,7 @@ function ProjectTable({ projects }: { projects: Project[] }) {
 export function ProjectList() {
   // Minimal form. Screens with real latency use the content-first model (150 ms delay / 400 ms hold, keepPreviousData,
   // single-flight Retry): design-system/reference/interaction-contracts.md §6b.1.
-  const { data, isPending, isError, isFetching, refetch } = useQuery(projectQueries.list())
+  const { data, isPending, isFetching, errorUpdateCount, refetch } = useQuery(projectQueries.list())
 
   // Persistent live region: it is mounted before its text changes, so screen readers announce the update.
   const status = (
@@ -343,7 +343,9 @@ export function ProjectList() {
     </p>
   )
 
-  if (isPending)
+  // Only the FIRST load shows the skeleton: in TanStack Query v5 a retry of a query that never succeeded is
+  // `isPending` again, so `isPending` alone would swap the error for the skeleton on every Retry click.
+  if (isPending && errorUpdateCount === 0)
     return (
       <div role="status" className="flex flex-col gap-2">
         <span className="sr-only">Loading projects…</span>
@@ -352,12 +354,13 @@ export function ProjectList() {
         <Skeleton className="h-10 w-full" aria-hidden="true" />
       </div>
     )
-  if (isError)
+  if (!data)
+    // No data: the error, or a retry in flight after an error. Retry is single-flight (disabled while fetching).
     return (
       <Alert variant="destructive" className="flex flex-col items-start gap-2">
         <AlertDescription>Projects could not be loaded.</AlertDescription>
-        <Button variant="outline" onClick={() => refetch()}>
-          Retry
+        <Button variant="outline" disabled={isFetching} onClick={() => refetch()}>
+          {isFetching ? 'Retrying…' : 'Retry'}
         </Button>
       </Alert>
     )
@@ -386,7 +389,10 @@ export function ProjectList() {
 }
 ```
 
-`isPending` = no data yet; `isFetching` = any request in flight (including background refetch), shown as
+`isPending` = no data yet, including a retry after a failure; `errorUpdateCount === 0` separates the first load
+(skeleton) from a retry (the error stays, button disabled, "Retrying…"), as `interaction-contracts.md` §6b
+requires (observed 2026-12-05: with plain `isPending` a Playwright test found the skeleton instead of the disabled
+button). `isFetching` = any request in flight (including background refetch), shown as
 a small status instead of blanking the list. Never return `[]`/`null` on error.
 
 `src/features/projects/components/ProjectList.test.tsx`

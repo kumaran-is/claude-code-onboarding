@@ -25,3 +25,5 @@ Automated tools never prove conformance: report "no automated violations; manual
   `div role="button"`.
 - Target size: WCAG 2.2 AA minimum 24×24 CSS px; house standard 44×44 px for web touch targets.
 - Motion: `prefers-reduced-motion` handled in `angular-animations.md`.
+- Keyboard-first (UIUX-38): native controls, logical tab order, visible focus not covered by sticky headers (2.4.11), dialogs trap focus, close on Escape and return focus to the opener; every drag or pointer-only action has a keyboard alternative (2.5.7). Verify with a Playwright keyboard/return-focus test.
+- Responsive and performance (UIUX-37, 39): no horizontal scroll at 320 CSS px or 400% zoom; use container queries where a component's width, not the viewport, drives layout; lazy-load routes, `@defer` non-critical blocks, reserve image/media dimensions, measure CLS/INP in lab (Chrome DevTools MCP) and field data where available.

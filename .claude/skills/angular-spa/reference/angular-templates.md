@@ -115,17 +115,20 @@ The full version (401 → sign in again, 403 → no retry, typed `LoadState` uni
 
 ```typescript
 import { Routes } from '@angular/router';
-import { signedInGuard } from './core/auth/signed-in.guard';
+import { signedInGuard } from './core/auth/signed-in-guard';
 
+// File names are the ones `ng generate` 22.3 emits: `signed-in-guard.ts`, `auth-interceptor.ts`, and each
+// component in its own folder (`features/auth/login/login.ts`, `features/not-found/not-found-page/not-found-page.ts`).
 export const routes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'users' },
-  { path: 'login', loadComponent: () => import('./features/auth/login').then((m) => m.Login) },
+  { path: 'login', loadComponent: () => import('./features/auth/login/login').then((m) => m.Login) },
   {
     path: 'users',
     canActivate: [signedInGuard], // UX only — the API authorizes every request
     loadChildren: () => import('./features/users/users.routes').then((m) => m.USER_ROUTES),
   },
-  { path: '**', loadComponent: () => import('./features/not-found').then((m) => m.NotFound) },
+  { path: 'unavailable', loadComponent: () => import('./features/unavailable/unavailable-page/unavailable-page').then((m) => m.UnavailablePage) }, // the guard sends a failed session restore here
+  { path: '**', loadComponent: () => import('./features/not-found/not-found-page/not-found-page').then((m) => m.NotFoundPage) },
 ];
 ```
 
@@ -139,7 +142,7 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { routes } from './app.routes';
-import { authInterceptor } from './core/auth/auth.interceptor';
+import { authInterceptor } from './core/http/auth-interceptor';
 import { API_CONFIG } from './core/config/api-config';
 
 export const appConfig: ApplicationConfig = {

@@ -288,12 +288,16 @@ const links = [
  */
 export function AppLayout() {
   const mainRef = useRef<HTMLElement>(null)
+  const previousPath = useRef<string | null>(null)
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
-    mainRef.current?.focus()
+    // Focus <main> only after the pathname CHANGES, never on first render: an app with a skip link
+    // (<a href="#main">) needs that link to be the first Tab stop, and a focused <main> on load skips it.
+    if (previousPath.current !== null && previousPath.current !== pathname) mainRef.current?.focus()
+    previousPath.current = pathname
   }, [pathname])
 
   function signOut() {

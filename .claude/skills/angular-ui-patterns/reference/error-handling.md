@@ -45,6 +45,9 @@ function readServerText(body: unknown): string | undefined {
 }
 
 export function toApiError(err: unknown): ApiError {
+  // rxResource/resource wrap the HttpErrorResponse in an Error whose `cause` is the response: unwrap it first,
+  // otherwise a 403 from a resource reads as `server`.
+  if (err instanceof Error && err.cause instanceof HttpErrorResponse) err = err.cause;
   if (!(err instanceof HttpErrorResponse)) return { kind: 'server', status: -1 };
   const detail = readServerText(err.error);
   const kind: ApiErrorKind =

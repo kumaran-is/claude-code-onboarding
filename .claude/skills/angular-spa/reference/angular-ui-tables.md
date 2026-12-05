@@ -378,6 +378,8 @@ protected toggleRow(id: string): void {
   (click)="toggleRow(row.id)">{{ expandedRows().has(row.id) ? '−' : '+' }}</button>
 ```
 
+**Density and data alternatives (UIUX-40).** Density (comfortable/compact/dense) is a product-level token choice applied to row height and padding; it never reduces a control below 24×24 CSS px (house 44 px) or text below the readable size. Narrow screens keep headers (or labelled card fields), sort, selection and units, and open a detail view rather than shrinking the table. Charts need honest scales, direct labels, a non-colour cue and an accessible summary or a table/data alternative. Test at 200% text and a 320 px viewport with Playwright.
+
 ---
 
 ## DataTable Component Interface

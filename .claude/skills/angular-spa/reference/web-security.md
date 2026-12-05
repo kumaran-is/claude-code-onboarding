@@ -5,11 +5,16 @@ guard, safe `returnUrl`, token storage and Angular XSS rules. Framework-neutral 
 (CSP, Trusted Types, headers, OAuth PKCE, uploads, postMessage, supply chain) lives in
 `../../security-reviewer/reference/web-frontend-security.md`.
 
-Every file below compiled against `@angular/*@21.2.26`, TypeScript 5.9.3, `strictTemplates`, and the
-specs in §Testing passed under `ng test` (Vitest); on 22.3.0 / TypeScript 6.0.3 the code was re-compiled
-but the specs were not re-run. Negative controls (the old interceptor and guard
-from earlier versions of this skill) were run and **failed** the same specs — see the report for
-commands.
+Every file below compiled against `@angular/*@22.3.0`, TypeScript 6.0.3, `strictTemplates`, and the
+specs in §Testing (interceptor, guard, `safeReturnUrl`, allow-list) passed under `ng test` (Vitest 5.1.2,
+2026-12-05, 62 tests in the scaffold app). Negative controls (the old interceptor and guard
+from earlier versions of this skill) were run on 21.2 and **failed** the same specs.
+
+File names are the ones `ng generate` 22.3 emits: `core/http/auth-interceptor.ts`,
+`core/auth/signed-in-guard.ts`, `core/auth/auth-session.ts`. `config/api-config.ts`, `auth/allowlist.ts` and
+`auth/safe-return-url.ts` are not generated: write them from this page. `isAllowlisted` parses every root with
+`new URL(root)`, so each `apiRoots` entry must be an **absolute origin** (`https://api.example.test/v1`; in dev
+`http://127.0.0.1:4200/api`); a relative `/api` root throws.
 
 ## Ground rules
 
@@ -154,7 +159,7 @@ only — cross-origin APIs need their own CSRF defence (SameSite cookies + serve
 ## Interceptor
 
 ```typescript
-// core/auth/auth.interceptor.ts
+// core/http/auth-interceptor.ts (imports: '../auth/allowlist', '../auth/auth-session', '../config/api-config')
 import { HttpErrorResponse, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
 import { DOCUMENT, inject } from '@angular/core';
 import { catchError, switchMap, throwError } from 'rxjs';
@@ -198,7 +203,7 @@ provider (see `angular-templates.md` §app.config.ts).
 ## Guard that waits for session restore
 
 ```typescript
-// core/auth/signed-in.guard.ts
+// core/auth/signed-in-guard.ts (the '/unavailable' route is generated in /scaffold-angular-app step 4)
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { Logger } from '../logging/logger';
@@ -269,11 +274,11 @@ and messages: `../../angular-ui-patterns/reference/error-handling.md`.
 
 ## Testing
 
-Specs that prove the behaviour (all passing under 21.2 Vitest; the pre-fix interceptor and guard
+Specs that prove the behaviour (all passing under 22.3 Vitest; the pre-fix interceptor and guard
 fail them):
 
 ```typescript
-// auth.interceptor.spec.ts (excerpt)
+// auth-interceptor.spec.ts (excerpt)
 it.each([
   'https://api.example.test.evil.com/v1/users', // look-alike host
   'https://api.example.test@evil.com/v1/users', // userinfo trick
@@ -315,7 +320,7 @@ it('does not loop when the retried request is still 401', async () => {
 ```
 
 ```typescript
-// signed-in.guard.spec.ts (excerpt) — RouterTestingHarness with a real router config
+// signed-in-guard.spec.ts (excerpt) — RouterTestingHarness with a real router config
 it('waits for a slow session restore instead of redirecting', async () => {
   setup(() => new Promise((resolve) => setTimeout(() => resolve(true), 50)));
   const harness = await RouterTestingHarness.create();

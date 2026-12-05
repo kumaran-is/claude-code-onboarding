@@ -408,11 +408,14 @@ Verified: a planted `console.error` and a `route.abort('failed')` request each f
 await expect(page).toHaveScreenshot('projects.png')
 ```
 
-with `expect: { toHaveScreenshot: { maxDiffPixelRatio: 0.01 } }` in `playwright.config.ts`. Create
+with `expect: { toHaveScreenshot: { maxDiffPixels: 0 } }` in `playwright.config.ts`. Do not use a ratio such
+as `maxDiffPixelRatio: 0.01`: on a 1280x800 page 1% is about 10,000 pixels, and changing the light `--primary`
+token (a 4,093-pixel button) passed with it (observed 2026-12-05, 6 baselines); with `maxDiffPixels: 0` the same
+mutation failed. Allow a small absolute number only after a measured, repeatable flake. Create
 baselines once with `playwright test --update-snapshots=missing` and commit `e2e/*-snapshots/`. Baselines are
 per platform (`*-darwin.png`, `*-linux.png`): generate the CI baselines in the CI image (or the official
-Playwright Docker image), never by copying macOS ones. Verified: a planted colour change fails
-`toHaveScreenshot` (and axe `color-contrast`), exit 1.
+Playwright Docker image), never by copying macOS ones. Verified: a planted colour change on a large area fails
+`toHaveScreenshot` (and axe `color-contrast`), exit 1; a single-token change fails only with zero tolerance (above).
 
 ## CI cannot skip tests
 

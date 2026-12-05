@@ -51,6 +51,9 @@ Accessibility consequences verified in Chromium at 375 and 1280 px:
 | Focus visible | do not remove outlines without a visible replacement; sticky headers must not hide focused elements (2.4.11) |
 | Motion | respect `prefers-reduced-motion` (token collapse above; test with `emulateMedia({ reducedMotion: 'reduce' })`) |
 | Lint | `eslint-plugin-jsx-a11y-x` `configs.recommended` (0.2.0, ESLint 10; see `tooling.md`) |
+| Keyboard alternatives (UIUX-38, WCAG 2.5.7) | every drag, swipe or pointer-only action has a keyboard path; Escape closes overlays; focus returns to the opener (Playwright keyboard test) |
+| Responsive (UIUX-37) | fluid Grid/Flex, Tailwind container queries (`@container`, `@md:`) where a component's own width drives layout; no horizontal scroll at 320 px or 400% zoom; focus order = DOM order across layouts |
+| Density (UIUX-40) | density is a token choice (row height, padding); never shrink targets below 24×24 px (house 44) or text; narrow screens keep headers/labels, sort, selection and units or open a detail view; charts get a summary or data-table alternative and a non-colour cue |
 
 ## i18n basics
 

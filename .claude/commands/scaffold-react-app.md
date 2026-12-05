@@ -56,6 +56,10 @@ Read the `react-spa` skill: `SKILL.md`, `reference/tooling.md`, `reference/tailw
 the steps below create has a verified source block in those references — copy it, then rename the
 sample feature.
 
+The sample feature (steps 6 and 8) assumes an authenticated layout (login, `middleware`, session) and a form. For a
+public app (for example a shop) omit them, and omit the dependencies only they use: `react-hook-form`,
+`@hookform/resolvers`, `dompurify`, `react-error-boundary` and `@tanstack/react-table` (remove them from step 2).
+
 ## Steps
 
 1. **Create the project** (the `CC_SCAFFOLD=` prefix is the per-command authorization that
@@ -65,29 +69,43 @@ sample feature.
    `npm i -E react@19.3.1 react-dom@19.3.1 react-router@8.5.2 @tanstack/react-query@5.108.4 @tanstack/react-table@9.3.1 react-hook-form@7.92.0 @hookform/resolvers@7.0.8 zod@4.6.7 react-error-boundary@6.1.6 dompurify@3.5.0`
 3. **Dev dependencies**: `npm uninstall oxlint`, then
    `npm i -DE typescript@6.0.3 vite@8.3.8 @vitejs/plugin-react@6.3.0 @types/react@19.3.0 @types/react-dom@19.3.0 @types/node@26.6.6 babel-plugin-react-compiler@1.0.0 @rolldown/plugin-babel@0.3.1 @babel/core@8.1.3 tailwindcss@4.3.5 @tailwindcss/vite@4.3.5 eslint@10.15.0 @eslint/js@10.0.1 typescript-eslint@8.74.0 globals@17.14.0 eslint-plugin-react-hooks@7.1.1 eslint-plugin-react-refresh@0.5.8 eslint-plugin-jsx-a11y-x@0.2.0 @tanstack/eslint-plugin-query@5.108.4 vitest@5.1.1 jsdom@31.0.1 @testing-library/react@16.3.3 @testing-library/dom@10.4.2 @testing-library/user-event@14.6.13 @testing-library/jest-dom@8.0.0 msw@3.0.7 @playwright/test@1.65.1 @axe-core/playwright@4.14.1`
-   Add the `overrides` block from `reference/tooling.md` (patched `minimatch` for the a11y plugin and the shadcn CLI), run
+   Add the `overrides` block from `reference/tooling.md` (`minimatch` 11.0.10 for the a11y plugin and the shadcn CLI, and `playwright-core` pinned to the `@playwright/test` version so `@axe-core/playwright` does not pull a second copy: that duplicate makes `tsc -b` fail with TS2322), run
    `npm install`, then pin the remaining template carets to exact versions in `package.json` and set the scripts from
    `reference/tooling.md` (`build`: `tsc -b && vite build`, `lint`, `test`, `e2e`).
 4. **Config** (`reference/tooling.md`): `tsconfig.app.json` with `strict`, `noUncheckedIndexedAccess`
    and the `@/*` path, and the same `paths` in the root `tsconfig.json` (the shadcn CLI reads the root file; no
-   `baseUrl`); `tsconfig.e2e.json` referenced from the root solution file; `vite.config.ts` with
+   `baseUrl`); `tsconfig.e2e.json` referenced from the root solution file (create `e2e/fixtures.ts` from
+   `reference/testing.md` in this step: with an empty `e2e/` `tsc -b` fails with TS18003 "No inputs were found"
+   until step 9); `vite.config.ts` with
    `tailwindcss()`, the React Compiler Babel preset and the `@` alias; `vitest.config.ts`; `eslint.config.js` with
    `react-hooks/exhaustive-deps: 'error'` and the `src/components/ui/**` override; `playwright.config.ts` with 375 and 1280 px projects;
-   `src/vite-env.d.ts` typing only public `VITE_*` values.
+   `src/vite-env.d.ts` typing only public `VITE_*` values (the template already has this file: overwrite it).
+   Add `test-results/` and `playwright-report/` to `.gitignore`.
 4b. **shadcn/ui on Base UI** (`reference/tailwind-shadcn.md`; the CLI is pinned, stdin closed because `init`
    otherwise waits for a preset prompt). First replace the template's `src/index.css` with the single line
    `@import "tailwindcss";`: `init` looks for it and exits 1 ("No Tailwind CSS configuration found") on the
    template stylesheet. Then
    `npx shadcn@4.23.0 init --base base -p nova --yes --no-monorepo </dev/null` and
    `npx shadcn@4.23.0 add button card input label field dialog dropdown-menu table skeleton toast empty alert spinner toggle-group </dev/null`.
-   The CLI writes caret ranges; re-pin exactly with
+   The CLI writes caret ranges and the registry's latest versions (observed: `shadcn ^4.24.1`, `lucide-react ^1.88.0`,
+   not the 4.23.0 CLI or the table's pins), so this re-pin is mandatory; re-pin exactly with
    `npm i -E @base-ui/react@1.9.0 cn@0.5.2 class-variance-authority@0.7.1 lucide-react@1.79.0 @fontsource-variable/geist@5.3.0`
    and `npm i -DE shadcn@4.23.0 tw-animate-css@1.4.0` (this also moves both to `devDependencies`; check that
    `tailwindcss` and `@tailwindcss/vite` are in `devDependencies` too). Replace `src/index.css` with the merged file in `reference/tooling.md`
    (shadcn tokens + 44 px controls, focus outline, reduced motion). Add `src/shared/ui/theme-context.ts`,
    `theme-provider.tsx`, `icons.ts` and `mode-toggle.tsx` (every shared component block starts with its `// Tier:` line; providers/contexts carry none).
-   Write `DESIGN.md` at the project root from `design-system/reference/design-md-governance.md` §5, filled from the
-   `:root`/`.dark` variables in `src/index.css` and marked `status: toolkit-default`; invent no brand values. Never add Radix packages next to Base UI.
+   Write `DESIGN.md` at the project root from the Google Labs-compatible template in `design-system/reference/design-md-governance.md` §5
+   (ten canonical sections, addenda as `###`), filled from the `:root`/`.dark` variables in `src/index.css` and marked
+   `status: toolkit-default`; invent no brand values; never overwrite an existing DESIGN.md. Never add Radix packages next to Base UI.
+   DESIGN.md notes observed with `designmd` 0.4.0 (2026-12-05): (a) a `motion:` front-matter key is reported
+   `token-like-ignored` (not a recognised key), so keep motion values in the Motion prose section; (b) `designmd spec`
+   lists 8 sections in its section order while the toolkit template uses 10 `##` headings (no warning was raised for the
+   extra two); (c) `shadcn init` writes `oklch()` tokens, so `DS-TOKEN-DRIFT` is NOT APPLICABLE until `:root`/`.dark`
+   carry hex (conversion: `reference/tooling.md`, "Hex tokens for the drift gate"); the gate matches each DESIGN.md hex
+   against all token-file hex values, not per named role; (d) the `### Screens` table must list `/` (the redirect) and
+   `/*` (404) as well as each page, and write params in React Router spelling (`/products/:productId`, not
+   `{productId}`), or `check-design-route-parity.py` fails; (e) `designmd lint` flags a token pair below 4.5:1 that axe
+   misses: the shadcn light `--muted-foreground` on `--muted` (use `#6f6f6f`, `reference/tooling.md`).
 5. **Folders**: `src/app/`, `src/features/`, `src/shared/{ui,lib}/`, `src/components/ui/` (CLI-owned),
    `src/test/`, `e2e/`, `build-tests/`. Delete the template files the app no longer uses: `src/App.tsx`,
    `src/App.css`, `src/assets/`, `.oxlintrc.json`.

@@ -165,3 +165,7 @@ describe('SettingsTabs (ViewTransition + addTransitionType)', () => {
 2. Chrome Performance panel (or the Chrome DevTools MCP `performance_start_trace`) for long tasks, layout
    and INP.
 3. Change one thing, measure again, report numbers ("list filter: 180 ms → 35 ms per keystroke").
+
+## Web UX performance (UIUX-39)
+
+Optimize images (modern formats, `srcset`, explicit `width`/`height` or aspect ratio so space is reserved), subset and `font-display`-tune fonts, lazy-load routes (`lazy`) and defer non-critical components, and keep skeleton geometry equal to the real content. Report layout shift (CLS), interaction latency (INP) and rendering from a Chrome DevTools MCP trace plus field data where the product has it; a framework choice or a Lighthouse score alone is not evidence. Budgets are per product (DESIGN.md); never add an artificial delay for perceived smoothness.

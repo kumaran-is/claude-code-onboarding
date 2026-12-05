@@ -171,7 +171,8 @@ One source of truth; derive the rest in render.
 - One key factory + `queryOptions()` per feature; the key contains every input the `queryFn` reads.
 - `queryFn: ({ signal }) => api.list(signal)`: forward the signal so superseded/unmounted requests abort.
 - Render four states: pending (`role="status"`), error (`role="alert"` + Retry), empty, success.
-  `isPending` is the first load; `isFetching` is any fetch, so a background refetch must not blank the page.
+  The skeleton is for `isPending && errorUpdateCount === 0` (a retry after a failure is `isPending` again in v5):
+  a retry keeps the error with a disabled "Retrying…" button. `isFetching` is any fetch, so a background refetch must not blank the page.
 - Mutations: `onMutate(variables, context)` → `context.client.cancelQueries` → snapshot → `setQueryData`
   → return the snapshot; `onError(error, variables, onMutateResult, context)` restores; `onSettled`
   invalidates the narrowest key. `invalidateQueries` refetches only **observed** queries.

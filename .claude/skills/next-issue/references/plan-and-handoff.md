@@ -53,7 +53,7 @@ Load the skill from `.claude/SKILLS_GUIDE.md` from the item's labels and the fil
 | MCP server | `mcp-builder` |
 | Schema / migration | `database-schema-designer` |
 
-Flutter UI work still follows `flutter-mobile` + `design-system` (DESIGN.md, tokens, Maestro). Web UI follows `angular-spa` or `react-spa` + `design-system` (Playwright). See **E2E quality contract** below — same gates, framework-specific tools; no extra Maestro agents.
+UI work loads `design-system` first (DESIGN.md, then `ux-principles-core.md` / `trust-safety-ai.md` / `interaction-contracts.md` §6d as the story needs); acceptance criteria for a UI story name its states (cold-slow, empty, filtered-empty, error, offline, pending) and the roles and risk level involved. Flutter UI work still follows `flutter-mobile` + `design-system` (DESIGN.md, tokens, Maestro). Web UI follows `angular-spa` or `react-spa` + `design-system` (Playwright). See **E2E quality contract** below — same gates, framework-specific tools; no extra Maestro agents.
 
 ## E2E quality contract (Flutter and web)
 

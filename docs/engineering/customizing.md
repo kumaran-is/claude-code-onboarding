@@ -213,4 +213,14 @@ When a framework releases a new major version, update these files:
 3. Test with a scaffold command to verify the generated code compiles
 4. Commit as `docs: update [framework] to vX.Y`
 
+### UI/UX standards: inheritance and upgrades
+
+The kit carries the universal UI/UX and engineering standards (`.claude/skills/design-system/`, `accessibility-audit`, the stack skills and the path-scoped rules). A product keeps its own identity in its `DESIGN.md`; the kit never ships brand values.
+
+- **New project:** `/scaffold-flutter-app`, `/scaffold-angular-app` and `/scaffold-react-app` write a Google Labs-compatible `DESIGN.md` with every value marked `status: toolkit-default`. Replace or approve the values; the standards then apply through the product's own tokens.
+- **Existing project that already has a `DESIGN.md`:** it is never rewritten. An older structure keeps working. To move to the canonical structure, ask Claude to propose the heading moves (`design-md-governance.md` §7) and review the diff.
+- **Upgrading the kit** (clone-and-copy-missing): copy new or changed `.claude/skills/design-system/`, `accessibility-audit/`, stack-skill references, rules, agents and scripts; keep your own `DESIGN.md`, token code, `.claude/hookify.design-*` customisations and exception markers. Then run `python3 .claude/scripts/check-design-system.py --root .` and read each new finding as a review item, not an auto-fix.
+- **Overrides:** a line-level literal uses `ignore-design: <reason>`; a structural exception goes in the `### Exceptions` table of `DESIGN.md` with owner, approval and expiry. An exception never waives a legal, security, safety or WCAG requirement.
+- **Rollback:** the standards are plain files: restore the previous copies of the directories you replaced. Nothing in a product's `DESIGN.md` or tokens is modified by an upgrade.
+
 ---

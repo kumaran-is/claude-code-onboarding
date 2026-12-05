@@ -45,7 +45,7 @@ One orchestration skill. Command: `/startup-design`. Existing scaffolds, design-
 3. Stitch: [reference/stitch-preflight.md](reference/stitch-preflight.md). Discover tools and schemas this session. No hardcoded MCP names or URLs.
 4. DESIGN.md: Google Labs ten sections + toolkit addenda (`design-md-governance.md` §5). Tokens from approved screens. `npx @google/design.md lint DESIGN.md` when that CLI exists; otherwise G4 CLI evidence is `NOT RUN`.
 5. Prototype: [reference/prototype.md](reference/prototype.md). Simulated banner required.
-6. Enterprise bar: [reference/enterprise-mapping.md](reference/enterprise-mapping.md) (routes to files; does not vendor the 30-section standard).
+6. Enterprise bar: [reference/enterprise-mapping.md](reference/enterprise-mapping.md) (routes to installed files; does not duplicate them).
 7. Dual mode: [reference/aidlc-and-standalone.md](reference/aidlc-and-standalone.md). Standalone production: [reference/production-handoff.md](reference/production-handoff.md) only after approval. AI-DLC: `--handoff-aidlc` after G5 `PROCEED`.
 
 ### Screen brief formula (G2)

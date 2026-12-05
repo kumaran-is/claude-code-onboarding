@@ -585,9 +585,11 @@ Proven 2026-11-23 on Flutter 3.50.1: a clean sample app → format, analyze, cod
 
 ```bash
 python3 .claude/scripts/check-design-system.py --root . > /tmp/ds-gate.log 2>&1; echo "DESIGN GATE EXIT:$?"; tail -25 /tmp/ds-gate.log
+# pre-pr: a missing designmd CLI must be BLOCKED (exit 1), not PARTIAL
+python3 .claude/scripts/check-design-system.py --root . --require-designmd-cli > /tmp/ds-gate.log 2>&1; echo "DESIGN GATE (pre-pr) EXIT:$?"; tail -25 /tmp/ds-gate.log
 ```
 
-Exit 0 = PASS (or `NOT APPLICABLE` when no UI source exists) · 1 = FAIL (literal design values, missing tier marker, presentational violation, second icon family, unwrapped animation runtime, parallel token scale) · 2 = BROKEN (the gate's own detector selftest failed; nothing was judged → FAIL). A missing `DESIGN.md` is a warning line, not a failure, unless the project passes `--require-design-md`. Rules and fixes: `/lint-design-system`.
+Exit 0 = PASS (or `NOT APPLICABLE` when no UI source exists) · 3 = PARTIAL (the pinned `designmd` CLI did not run) · 1 = FAIL (literal design values, missing tier marker, presentational violation, second icon family, unwrapped animation runtime, parallel token scale) · 2 = BROKEN (the gate's own detector selftest failed; nothing was judged → FAIL). A missing `DESIGN.md` is a warning line, not a failure, unless the project passes `--require-design-md`. The verdict line reads `PARTIAL (NOT RUN: DS-DESIGN-MD-FORMAT)` with exit 3 when the pinned `designmd` CLI is absent and `PASS (NOT APPLICABLE: ...)` when DESIGN.md has no front-matter tokens: report both as they print, never as a plain PASS. In `pre-pr` mode add `--require-designmd-cli` so a missing CLI is BLOCKED. Rules and fixes: `/lint-design-system`. A token or shared-component change makes every consuming stack/app a reached gate: run `check-verify-impact.py` and verify consumers, not only the edited file. A green design gate never substitutes for contrast, keyboard, reduced-motion or async-state tests, which stay BLOCKED or NOT RUN when they did not run.
 
 ### AI assets and evals (golden data, `prompts/`, governance records or AI code present; otherwise NOT APPLICABLE)
 

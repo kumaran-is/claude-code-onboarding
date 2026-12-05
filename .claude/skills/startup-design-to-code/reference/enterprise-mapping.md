@@ -1,23 +1,24 @@
-# Enterprise standard → existing toolkit
+# UI/UX and engineering bar → toolkit homes
 
-Do not copy the 30-section enterprise document into always-loaded rules. Apply it by routing to files that already exist.
+Do not copy design guidance into always-loaded rules. Apply it by routing to installed files; every row below resolves inside this toolkit.
 
-| Standard (v1.2) | Toolkit home |
+| Topic | Toolkit home |
 |---|---|
-| §1–2 north star / invariants | `design-system/SKILL.md` pre-flight; `mobile-ux-principles.md` |
-| §3 DESIGN.md authority | `design-md-governance.md` |
-| §4 Atomic Design | `atomic-decision-tree.md` |
-| §5 Smart/dumb | `atomic-decision-tree.md`; Angular `smart-dumb-components.md` |
-| §6 truthful async UI | `interaction-contracts.md` §6b |
-| §7 refresh / offline | `interaction-contracts.md` §6c |
-| §8 journeys | this skill G0/G2; `feature-forge` if a backlog is requested |
-| §9–13 color, type, space, icons, motion | `token-governance.md`; Flutter `ui-standards-tokens` |
-| §14 accessibility | `accessibility-audit` + `accessibility-auditor` |
-| §15 forms / trust | `interaction-contracts.md`; `web-security.md` for `/login` |
-| §16 performance | `web-performance-optimization`; Flutter polish refs |
-| §17–18 framework + UI library | `/scaffold-flutter-app`, `/scaffold-angular-app`, `/scaffold-react-app` |
-| §19–20 DoD / tests | `/verify`; Playwright vs Maestro per `testing-tool-selection.md` |
-| §22 governance | `/lint-design-system`; `ui-standards-expert`; `design-system-reviewer` |
-| §30 Google Labs DESIGN.md | this skill G4; https://github.com/google-labs-code/design.md |
+| North star and invariants (truthful state, accessibility, one source of authority) | `design-system/SKILL.md` pre-flight; `ux-principles-core.md` (12 always-on rules) |
+| DESIGN.md authority, precedence, exceptions, upgrades | `design-md-governance.md` |
+| Atomic Design, smart/dumb components | `atomic-decision-tree.md`; Angular `smart-dumb-components.md` |
+| Truthful async UI (loading, empty, error, offline, pending) | `interaction-contracts.md` §6b |
+| Refresh, pagination, realtime, lifecycle recovery | `interaction-contracts.md` §6c–6d |
+| Journeys and screens | this skill G0/G2; `feature-forge` if a backlog is requested |
+| Colour, type, space, icons, motion tokens | `token-governance.md`; Flutter `ui-standards-tokens` |
+| Visual hierarchy, density, copy, onboarding (UIUX-01–40) | `ux-principles-core.md` |
+| Accessibility | `accessibility-audit` + `accessibility-auditor` |
+| Roles, privacy, step-up, deep links, bulk actions, AI/generated UI (UIUX-59–70) | `trust-safety-ai.md`; `web-security.md` for `/login` |
+| Performance | `web-performance-optimization`; Flutter polish refs |
+| Localization, RTL, pseudo-locale | `i18n-rtl-intl.md` |
+| Framework and UI library scaffolds | `/scaffold-flutter-app`, `/scaffold-angular-app`, `/scaffold-react-app` |
+| Definition of done and tests | `/verify`; Playwright vs Maestro per `testing-tool-selection.md` |
+| Governance and review | `/lint-design-system`; `ui-standards-expert`; `design-system-reviewer` |
+| Google Labs DESIGN.md format | this skill G4; https://github.com/google-labs-code/design.md |
 
 Reviewers to dispatch (existing, do not create new ones): `ui-standards-expert`, `design-system-reviewer`, `accessibility-auditor`, `architect`, `code-reviewer`, `security-reviewer`, `riverpod-reviewer` (Flutter), `reality-checker` before merge of UI.

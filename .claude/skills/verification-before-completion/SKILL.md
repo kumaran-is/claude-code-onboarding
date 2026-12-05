@@ -146,7 +146,7 @@ Do not keep a private list of commands here — use the authoritative ones:
 | Evidence a claim needs (own exit code, positive control, env parity) | `.claude/rules/verification-and-reporting.md` → "Action Claims Require Evidence" |
 | When to run which gate, reusing results whose inputs have not changed, findings ledger, standing habits | [reference/verification-loop.md](reference/verification-loop.md) |
 | How to write a positive control that cannot lie (anchor guards, inert mutations, restore in `finally`, the absence trap, stale `.pyc`) | [reference/positive-control-harness.md](reference/positive-control-harness.md) |
-| Gates per workflow type (Feature/PR, Architecture, Database, UI, Release) | `.claude/rules/verification-and-reporting.md` → "Quality Gates" (the single canonical completion checklist) |
+| Gates per workflow type (Feature/PR in `.claude/rules/verification-and-reporting.md`; Architecture, Database, UI, Release), spec conformance, confidence-level format | [reference/quality-gates.md](reference/quality-gates.md) |
 | Pre-deploy readiness across all stacks | `/ship-check` |
 
 Capture each tool's **own** exit code (`cmd > log 2>&1; echo $?`), never a pipe's. In a monorepo, run the command for every changed target separately — one target's green run is never evidence for another, and `npm test` in a Python project proves nothing.

@@ -32,7 +32,7 @@ Three to six screens. At most two or three variants of the highest-impact screen
 
 ## G4
 
-Ten Google Labs sections in order: Overview; Colors; Typography; Layout; Elevation & Depth; Shapes; Motion & Micro-interaction; Voice & Content Strategy; Components; Do's and Don'ts. Then toolkit addenda (Icons, States, Refresh, Accessibility, Gap policy, Approved screens) from `design-md-governance.md` §5. Semantic tokens, `{path.to.token}` references. G4 `PASS` requires those headings and token-family data, not merely an empty `omitted:` list. CLI lint is structural; it is not WCAG certification.
+Ten Google Labs sections in order: Overview; Colors; Typography; Layout; Elevation & Depth; Shapes; Motion & Micro-interaction; Voice & Content Strategy; Components; Do's and Don'ts. Toolkit addenda (Icons, States, Refresh decisions, Accessibility bar, Gap policy, Exceptions, Approved screens) are `###` subsections under the canonical sections (`design-md-governance.md` §5); an older file that carries them as top-level `##` headings is still accepted. Semantic tokens, `{path.to.token}` references. G4 `PASS` requires those headings and token-family data, not merely an empty `omitted:` list. CLI lint is structural; it is not WCAG certification.
 
 ## G5
 

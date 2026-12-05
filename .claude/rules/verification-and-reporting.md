@@ -23,16 +23,9 @@ Actually check code before saying "missing" or "implemented". Don't guess. Don't
 ### Evidence: [Actual code snippet or function signature]
 ```
 
-### Spec Conformance (when plan/spec exists for this feature):
+### Spec Conformance (when a plan/spec exists)
 
-```
-- Completeness: All WHEN/THEN scenarios from spec covered? [YES/NO — list uncovered]
-- Correctness: Behavior matches spec intent, not just "code exists"? [YES/NO — evidence]
-- Coherence: Design decisions from plan reflected in code structure? [YES/NO — evidence]
-- Constraints: All non-functional requirements met? [YES/NO — list violated]
-```
-
-> Skip this section if no spec/plan document exists for the feature being verified.
+Report Completeness, Correctness, Coherence and Constraints, each YES/NO with evidence (template: `.claude/skills/verification-before-completion/reference/quality-gates.md`). Skip when no spec exists.
 
 ### When User Challenges Your Analysis
 
@@ -125,37 +118,7 @@ Options:
 
 ## Confidence Levels on Research Claims
 
-When reporting findings from external sources (web search, MCP docs, code analysis, library
-behavior), every non-trivial claim MUST carry an explicit confidence level.
-
-### Required Format
-
-```
-[HIGH] The `useEffect` cleanup function runs before the next effect and on unmount.
-       Source: React docs (MCP-verified this session, react.dev/reference/react/useEffect)
-
-[MEDIUM] This pattern should work with NestJS 12.x — the `@Module()` API hasn't changed
-         in v10→v11 based on changelog review, but I haven't run it against this specific version.
-
-[LOW] I believe this package supports tree-shaking, but I haven't verified the bundle output.
-     You should confirm with `npm run build -- --stats` before relying on it.
-```
-
-### Confidence Definitions
-
-| Level | Meaning | When to use |
-|-------|---------|-------------|
-| **HIGH** | MCP/docs verified this session, or tested with tool output | API signatures, tested code, official docs fetched |
-| **MEDIUM** | Reasoning from adjacent knowledge, changelog review, or strong prior | Version compatibility, inferred behavior, partially verified |
-| **LOW** | Best guess, memory-based, or not verified | Unverified claims, things that "should" work, assumptions |
-
-### Rules
-
-- **HIGH** requires a source (file:line, MCP URL, or tool output in the same response)
-- **MEDIUM** requires a reason ("based on X", "changelog shows Y")
-- **LOW** requires an action item ("verify with Z before relying on this")
-- Never present a LOW claim as if it were HIGH — that is confabulation
-- If you cannot assign at least MEDIUM confidence, say "I don't know" and propose how to find out
+Every non-trivial claim from an external source (web, MCP docs, code analysis) carries **[HIGH]** (source: file:line, MCP URL or tool output this session), **[MEDIUM]** (with a reason) or **[LOW]** (with a verify-by action). Never present LOW as HIGH; if you cannot reach MEDIUM, say "I don't know" and propose how to find out. Format and examples: `.claude/skills/verification-before-completion/reference/quality-gates.md`.
 
 ---
 
@@ -185,31 +148,8 @@ Before declaring any workflow type complete, the following gates must pass. Thes
 - [ ] `npm audit --audit-level=high` (Node.js) or `pip-audit` on the exported `uv.lock` (Python; see `/verify pre-pr`) or `mvn dependency-check:check` (Java) — zero critical/high CVEs
 - [ ] Change description written (CHANGES MADE / THINGS I DIDN'T TOUCH / POTENTIAL CONCERNS)
 
-### Architecture Gate
-- [ ] ADR (Architecture Decision Record) created for the key tech choice
-- [ ] `architect` agent or `/design-architecture` command was used
-- [ ] API contracts defined before implementation starts
-- [ ] No circular dependencies introduced
+### Other workflow gates
 
-### Database Schema Gate
-- [ ] Migration is reversible (has both up and down)
-- [ ] Indexes defined for expected query patterns
-- [ ] `postgresql-database-reviewer` agent verdict = **SAFE TO APPLY** (running it and proceeding with open issues does not pass this gate)
-- [ ] No direct table drops without explicit human approval
-
-### UI / Design System Gate
-- [ ] No hardcoded colors — all colors use theme tokens (Flutter: `colorScheme`, Angular: daisyUI semantic)
-- [ ] No raw spacing values — all spacing uses semantic tokens (Flutter: `AppSpacing`, Angular: Tailwind scale)
-- [ ] No inline TextStyles — all typography uses theme text styles
-- [ ] Target size >= 24×24 CSS px (WCAG 2.2 AA); house standard 48dp (Flutter) / 44px (web)
-- [ ] Project `DESIGN.md` sections read (or its absence reported); no invented brand values
-- [ ] `/lint-design-system` exits 0 (tier on line 1, shared components presentational, one icon family)
-- [ ] Exception markers (`// ignore-design: [reason]`) reviewed and justified
-
-### Release / Merge Gate
-- [ ] `/review-code` verdict = **APPROVE** (NEEDS_REVIEW requires written justification in PR; BLOCK = hard block)
-- [ ] `/audit-security` verdict = **APPROVED** — Lock Document exists at `docs/approvals/security-YYYY-MM-DD-<commit>.md` (no file = audit was not run or failed; `/ship-check` will block without it)
-- [ ] CLAUDE.md tech stack versions still accurate
-- [ ] No TODOs or stub implementations in changed files
+Architecture (ADR first, `architect` used, contracts before code), Database schema (reversible migration, indexes, `postgresql-database-reviewer` = SAFE TO APPLY, no table drop without approval), UI / design system (tokens only, `DESIGN.md` read, `/lint-design-system` exit 0, exceptions justified, target size) and Release / merge (`/review-code` APPROVE, `/audit-security` APPROVED with Lock Document, no TODOs or stubs): `.claude/skills/verification-before-completion/reference/quality-gates.md`. Load it before declaring that kind of work done.
 
 **If ANY gate item is NO → do NOT declare done. State which gate items are open.**

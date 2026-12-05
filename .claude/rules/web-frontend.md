@@ -31,6 +31,8 @@ Path-scoped: loads for web-app files only. Globs avoid `**/*.ts` and `**/src/**/
 - Wire DTOs are not domain models: map them in one service/module, never pass DTOs to templates or components.
 - Compile-time types do not check runtime data. Parse untrusted JSON at the boundary (API responses, SSE frames, model output, URL params, storage) with a schema (Zod) into the domain type. Model UI state as a discriminated union with an exhaustive `never` check. No `any`: use `unknown` and narrow.
 
+**Web UX (UIUX-37–40), Angular and React alike:** fluid layout with no horizontal scroll at 320 px / 400% zoom; keyboard path for every pointer or drag action, dialog focus returns to the opener; reserve media space and measure CLS/INP; density never shrinks targets or text, narrow tables keep headers/units or open a detail view. Details: `design-system/reference/ux-principles-core.md` §Platform; React rows in `react-spa/reference/accessibility-and-i18n.md`, Angular in `angular-spa/reference/accessibility-checklist.md`.
+
 **Accessibility:** target WCAG 2.2 AA (`.claude/skills/accessibility-audit/`). Axe finding nothing means "no automated violations; manual checks required", never "compliant".
 
 **Angular UI mode:** every Angular workspace records one mode in `package.json` `config.uiMode` (`daisyui` default, `spartan`, `hybrid`). Before UI work run `bash .claude/scripts/angular-ui-mode.sh detect <workspace>` and use only that mode's components and ownership (`.claude/skills/angular-spa/reference/ui-mode-selection.md` §4); never add the unselected library. `post-edit-angular-ui-mode-advisory.sh` flags drift on edit.

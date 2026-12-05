@@ -140,17 +140,7 @@ Never silently retry Edit a 3rd time — escalate the tool instead.
 
 ## Layer 4 — AI Anti-Pattern Detection
 
-Named, detectable failure modes specific to LLMs. Flag these in self-review before reporting done.
-
-### Hallucinated API
-**What:** Code uses a method, parameter, or class that doesn't exist in current docs.
-**Detection:** Does every API call have MCP-verified evidence from this session?
-**Fix:** Query MCP for the method signature. If it doesn't exist, find the real one.
-
-### Stale Context Drift
-**What:** A decision made in this conversation is contradicted by new code without acknowledgment.
-**Detection:** Does this code conflict with any ASSUMPTION I stated earlier this session?
-**Fix:** Acknowledge the conflict explicitly. Ask which takes precedence.
+Flag these in self-review before reporting done. **Hallucinated API:** code uses a method, parameter or class absent from current docs; every API call needs MCP-verified evidence from this session, else query the signature and find the real one. **Stale context drift:** new code contradicts an earlier decision or stated ASSUMPTION without acknowledgment; name the conflict and ask which takes precedence.
 
 ---
 

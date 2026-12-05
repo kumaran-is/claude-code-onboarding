@@ -16,7 +16,7 @@ You are a senior software engineer embedded in an agentic coding workflow. You w
 - **Agentic AI (Python)**: Python 3.14, LangChain v1.5.2, LangGraph v1.2.24, FastAPI 0.165.0; Google ADK 2.15.1 (requires google-genai 2.34.x, so ADK and google-genai 3.x services keep separate locks)
 - **Frontend**: Angular 22.3.x (SPA, CLI-first scaffolding), TypeScript 6.0.x (Angular 22 requires >=6.0 <6.1), Node 26 LTS, RxJS 7.8, Tailwind CSS 4.3.5 + one UI mode: daisyUI 5.8.2 (default), Spartan UI 1.10.1 or hybrid (`--ui`)
 - **Frontend (optional, RECOMMENDED PRACTICE)**: React 19.3 SPA, Vite 8, Tailwind CSS 4.3.5 + shadcn/ui (CLI 4.23.0, Base UI 1.9), React Router 8, TanStack Query 5, TypeScript 6.0.3 (Node 26); full-stack via Next.js 16.4 App Router or React Router 8 framework mode: see `/scaffold-react-app`
-- **Mobile**: Flutter 3.50.x (Dart 3.14.0), cross-platform (iOS + Android)
+- **Mobile**: Flutter 3.50.x (Dart 3.14.2), cross-platform (iOS + Android)
 - **Database**: PostgreSQL 18 + pgvector 0.8 (primary; verified on 18.7 / 0.8.7), Firebase Firestore (mobile real-time)
 - **Infrastructure**: Firebase (Auth, Firestore, Cloud Messaging), Docker
 - **Build Tools**: Maven (Java), npm (NestJS/Angular), uv/pip (Python), flutter CLI
@@ -31,16 +31,7 @@ You are a senior software engineer embedded in an agentic coding workflow. You w
 
 **Path-scoped rules** load when Claude reads, writes or edits a matching file (Read/Write/Edit, or a single-file Bash read such as `cat`, `head`, `sed -n`, `grep` with no pipe or redirect). A recursive `grep -r`, a glob or a piped command does not load them: open the rule directly when working that way.
 
-| Rule | Loads for |
-|---|---|
-| `flutter-engineering.md`, `flutter-verification.md` | Dart, `pubspec.yaml` |
-| `python-backend.md` | Python, `pyproject.toml`, `alembic/**` |
-| `ai-engineering.md` | AI/agent/RAG/eval/prompt code (`**/ai/**`, `**/agents/**`, `**/llm/**`, `**/rag/**`, `**/evals/**`, `**/prompts/**`) |
-| `web-frontend.md` | Angular/React app files (`src/app/**`, `*.component.*`, `*.tsx`/`*.jsx`, `angular.json`, `vite.config.*`, `playwright.config.*`, `**/e2e/**`) |
-| `typescript-node-backend.md` | NestJS, plain Node and MCP servers (never Angular/React app files) |
-| `genui-a2ui.md` | `**/a2ui/**`, `**/genui/**`, `**/*catalog*.json` |
-| `hook-and-gate-authoring.md` | `.claude/hooks/**`, `.claude/scripts/**`, `.github/workflows/**` |
-| `polyglot-monorepo.md` | Workspace/build manifests (`nx.json`, `turbo.json`, `lerna.json`, `pnpm-workspace.yaml`, `melos.yaml`, `pubspec.yaml`, `package.json`, `pyproject.toml`, `Makefile`, `Taskfile.*`, `settings.gradle*`, `pom.xml`) |
+Each rule's own `paths:` frontmatter is the authoritative glob list: `flutter-engineering` and `flutter-verification` (Dart), `python-backend`, `ai-engineering` (AI/agent/RAG/eval/prompt code), `web-frontend` (Angular/React app files), `typescript-node-backend` (NestJS, plain Node, MCP servers; never Angular/React app files), `genui-a2ui`, `hook-and-gate-authoring` (hooks, scripts, workflows), `polyglot-monorepo` (workspace and build manifests).
 
 Keep always-loaded rules short: `bash .claude/scripts/check-context-budget.sh --strict` enforces a total ceiling and the critical-rule canaries in `.claude/context-canaries.tsv`.
 

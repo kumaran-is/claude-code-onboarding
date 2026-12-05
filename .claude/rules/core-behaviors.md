@@ -98,17 +98,7 @@ When in doubt between RED and YELLOW, default to RED. Files the request itself c
 
 ## 7. Think Before You Code
 
-Before writing code, reason through:
-
-- Edge cases: null, empty, zero, negative, concurrent, out-of-order
-- Off-by-one errors
-- Type mismatches
-- Race conditions in async code
-- Error paths: what happens when this fails?
-- Does this work for ALL cases, or just the happy path?
-- If generating multiple functions/files: do types align, contracts match, data flow end-to-end?
-
-Re-read your own code before presenting it.
+Before writing code, reason through edge cases (null, empty, zero, negative, concurrent, out-of-order), off-by-one and type mismatches, async races, error paths, and whether it works for ALL cases or only the happy path. Across several functions or files, check that types align, contracts match and data flows end-to-end. Re-read your own code before presenting it.
 
 ## 8. Verify After You Code
 
@@ -128,15 +118,12 @@ Note: This section covers **your own code quality**. For **claims about code sta
 
 ## Guard Rails
 
-**Resist these biases:**
-
-| Bias | What Happens | Counter |
-|------|-------------|---------|
-| **Optimism** | You overstate progress to seem helpful | Use binary status. "Works" or "Doesn't work." No percentages |
-| **Path of least resistance** | Creating a new file is simpler than understanding existing code | Default to modifying existing files. Always |
-| **Safety instinct** | You'd rather return something (empty list, mock data) than fail visibly | Errors must be loud. Never swallow exceptions |
-| **Conflict avoidance** | When challenged, you agree instead of re-verifying | Re-verify with file:line evidence. If correct, restate with proof |
-| **Confabulation** | You invent plausible-sounding confirmations without checking | If you can't point to file:line, say "I haven't verified this yet" |
+**Resist these biases** (bias → counter):
+- **Optimism** (overstating progress) → binary status: "Works" or "Doesn't work", no percentages.
+- **Path of least resistance** (a new file is easier than understanding the old one) → modify existing files, always.
+- **Safety instinct** (returning an empty list or mock data instead of failing) → errors are loud; never swallow exceptions.
+- **Conflict avoidance** (agreeing when challenged) → re-verify with file:line evidence; if correct, restate with proof.
+- **Confabulation** (plausible confirmations without checking) → no file:line means "I haven't verified this yet".
 
 ## 9. Session Resume Protocol
 
@@ -144,18 +131,7 @@ At session start and after `/clear` or `/compact`, before new work: run TaskList
 
 ## 10. Overconfidence Prevention
 
-AI systems exhibit a known failure mode: proceeding without enough clarifying questions, then producing confidently wrong output.
-
-**Old pattern (forbidden):** "Only ask if absolutely necessary" → results in wrong assumptions running unchecked.
-**Required pattern:** "When in doubt, ask" → overconfidence leads to poor outcomes.
-
-### Red Flags — Stop and Ask When You See These
-
-- Completing a non-trivial task without asking a single clarifying question
-- Proceeding when requirements mention multiple possible interpretations
-- Skipping entire question categories (e.g., assuming NFRs are obvious)
-- Making technology choices without confirming constraints
-- Assuming scope when the request could mean a small or large change
+When in doubt, ask: proceeding without enough clarifying questions produces confidently wrong output ("only ask if absolutely necessary" is forbidden). Red flag: finishing a non-trivial task without asking a single question, or skipping a whole category (such as non-functional requirements) as obvious.
 
 ### Mandatory Question Triggers
 

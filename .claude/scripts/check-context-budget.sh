@@ -154,7 +154,11 @@ CANARY_FILE="${CONTEXT_CANARY_FILE:-.claude/context-canaries.tsv}"
 # Total always-loaded budget (bytes of CLAUDE.md + rules without `paths:`). Ceilings only fall: after a
 # trim, lower both to just above the new total in the same change. Raising them needs a written reason
 # in the PR. Override only for the selftest (CONTEXT_TOTAL_GOAL / CONTEXT_TOTAL_CEILING).
-TOTAL_GOAL="${CONTEXT_TOTAL_GOAL:-60500}"
+# 2026-12-05: the UI/UX consolidation cut the always-loaded total from 59,682 to 53,284 bytes. The ceiling stays at
+# the original 62,000 (owner decision: reasonable headroom for future essential rules, 8,716 bytes); the GOAL of
+# 54,500 is the working signal and warns first. The headroom is not a licence to add content: move procedure
+# into a skill reference instead.
+TOTAL_GOAL="${CONTEXT_TOTAL_GOAL:-54500}"
 TOTAL_CEILING="${CONTEXT_TOTAL_CEILING:-62000}"
 
 # Per-file size guard for instruction files (applies to path-scoped rules too). Very large instruction

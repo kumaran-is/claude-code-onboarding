@@ -85,46 +85,9 @@ catch (e) {
 - NEVER create mock data unless explicitly requested
 - Language-specific patterns: see each technology's skill (e.g., `java-spring-api`, `nestjs-api`, `python-dev`, `flutter-mobile`)
 
-## DRY Enforcement
+## DRY, Abstraction and Logging
 
-Before writing ANY code:
-
-1. CHECK: Does this logic exist in shared/common utilities? → YES: import it
-2. ASK: Will another module need this? → YES: create in shared utilities first
-
-**Forbidden:** inline utility logic when shared version exists; duplicating logic across files.
-
-| Metric | Target | Action |
-| ------ | ------ | ------ |
-| File size | ~400–500 lines | Extract when hard to navigate |
-| Duplicate code blocks | 0 | Extract to shared |
-| Inline utilities | 0 | Move to shared |
-
-### Rule of Three — Abstraction Threshold
-
-Use this to decide WHEN to create a shared utility or abstraction:
-
-| Occurrences | Action |
-|-------------|--------|
-| 1 use | Inline — no abstraction |
-| 2 uses | Accept the duplication — abstracting now is premature |
-| 3+ uses | Create a shared utility/service — abstraction is justified |
-
-**Why:** Abstracting at 1-2 uses means guessing at the right interface. At 3 uses, the pattern is proven and the correct abstraction is usually obvious.
-
-**Exception:** If a shared utility is already < 50 lines AND is used consistently across the codebase, extracting at 2 uses is acceptable — but not required.
-
-**Code review check:** Before approving a new helper, service, or base class, ask: "Is this abstraction backed by 3+ actual use cases today?" If not, inline it.
-
-## Logging Standards
-
-- **Structured:** All logs include context (user type, action, timestamp)
-- **Centralized:** Single logging utility used everywhere
-- **Leveled:** Appropriate levels (debug, info, warn, error)
-- Log all error conditions with full context
-- Log sync operations (start, success, failure)
-- NEVER log sensitive data (passwords, tokens, PII)
-- No `print()` or `console.log` in production code — enforced as a hard STOP in `first-principles.md` Layer 1
+Check shared utilities before writing logic; never duplicate or inline what a shared version covers. **Rule of Three:** 1 use inline, 2 uses accept the duplication, 3+ uses extract (exception: an already-shared utility under 50 lines may extract at 2). Before approving a new helper, service or base class ask "is it backed by 3+ real uses today?"; if not, inline it. Logs are structured, centralized and leveled; error and sync conditions are logged with context; NEVER log passwords, tokens or PII; no `print()`/`console.log` in production code (`first-principles.md` Layer 1). Tables and rationale: `.claude/skills/clean-code/reference/reuse-logging-performance.md`.
 
 ## Output Quality
 
@@ -157,13 +120,7 @@ Validate diagram syntax before writing. Test renders in target environment.
 
 ## Performance
 
-Never optimize without evidence. Profile first.
-
-- Use DevTools (Chrome for Angular, Flutter DevTools for mobile, JProfiler/VisualVM for Java) before assuming a bottleneck
-- Follows the naive-then-optimize pattern: correct first, then profile, then optimize the proven bottleneck
-- Quantify improvements: "Reduced load time from 1200ms to 400ms" not "made it faster"
-- No premature optimization — measure before and after, or don't optimize
-- Database queries: use `EXPLAIN ANALYZE` before rewriting. Verify index usage
+Never optimize without evidence: profile first, correct before fast, quantify before and after ("1200 ms to 400 ms", not "faster"), `EXPLAIN ANALYZE` before rewriting a query (`.claude/skills/clean-code/reference/reuse-logging-performance.md`).
 
 ## Security and Accessibility Baseline
 
@@ -182,11 +139,7 @@ These rules apply to ALL code changes — not just when a reviewer agent is disp
 
 ### Accessibility
 
-- All UI changes must follow WCAG 2.2 AA (canonical checklist: `.claude/skills/accessibility-audit/reference/wcag22-checklist.md`); automated tools never prove conformance
-- Semantic HTML (Angular) / proper widget semantics (Flutter)
-- Interactive elements must be keyboard-navigable and screen-reader accessible
-- Color contrast ratio >= 4.5:1 for normal text, >= 3:1 for large text
-- Target size: >= 24×24 CSS px is the WCAG 2.2 AA minimum; house standard 44px (web) / 48dp (Flutter)
+- All UI changes follow WCAG 2.2 AA; automated tools never prove conformance. Canonical checklist (semantics, keyboard, contrast 4.5:1 / 3:1, target size ≥ 24×24 CSS px with house standard 44 px web / 48 dp Flutter): `.claude/skills/accessibility-audit/reference/wcag22-checklist.md`
 
 ## Pre-Submit Checklist
 

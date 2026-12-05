@@ -18,7 +18,12 @@ Checks (rule IDs in the output; the canonical rules live in
   DS-ICON-ISOLATION icon package imported outside the icon wrapper / shared UI library
   DS-ICON-FAMILY    more than one icon family in one app
   DS-ANIM           Lottie/Rive runtime imported outside a shared animation wrapper
-  DS-ANIM-DECISION  Lottie/Rive listed as a dependency but DESIGN.md Motion does not name that engine
+  DS-ANIM-DECISION  Lottie/Rive dependency without a DESIGN.md Motion decision record (decision, rationale, state source,
+                    reduced motion); naming the engine is not enough (rules in design_md_checks.py)
+  DS-EXCEPTION      DESIGN.md `### Exceptions` register: ids, owner, approver, unexpired, no safety/a11y waiver, cited rows exist
+  DS-CONTRAST       DESIGN.md component text/background pair below 4.5:1
+  DS-TOKEN-DRIFT    DESIGN.md hex colour absent from every token source file
+  DS-DESIGN-MD-FORMAT  pinned `designmd lint` result; CLI absent = PARTIAL (NOT RUN), --require-designmd-cli = BLOCKED
   DS-REFRESH        RefreshIndicator / pull-to-refresh used without a `refresh-strategy:` record
   DS-AUTHORITY      Dart colour literals defined in more than one token root (workspace-wide)
   DS-REDUCED-MOTION daisyUI loading-* indicator in an app whose global stylesheet lacks the reduced-motion override
@@ -34,12 +39,16 @@ Every run first proves each detector on planted fixtures (positive and negative 
 that stops matching exits 2 before any project file is judged.
 
 Usage: check-design-system.py [--root DIR] [--files F ...] [--require-design-md] [--selftest]
-Exit: 0 no errors (warnings may print), 1 errors found, 2 detector broken or bad usage.
+Exit: 0 no errors (warnings may print), 1 errors found, 2 detector broken or bad usage, 3 PARTIAL (no errors, but a
+required validation did not run: the pinned designmd CLI is absent; --require-designmd-cli turns this into exit 1).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import re
@@ -48,6 +57,22 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+
+def _load_design_md_checks():
+    """DESIGN.md structure rules live in design_md_checks.py next to this script (one detector, three callers)."""
+    path = Path(__file__).resolve().parent / "design_md_checks.py"
+    spec = importlib.util.spec_from_file_location("design_md_checks", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["design_md_checks"] = module  # dataclasses resolve their module through sys.modules
+    spec.loader.exec_module(module)
+    return module
+
+
+dmc = _load_design_md_checks()
+EXIT_PARTIAL = 3  # a required validation (the pinned designmd CLI) did not run: never reported as 0 / PASS
 
 SKIP_DIRS = {
     "node_modules", ".git", ".dart_tool", "build", "dist", ".angular", "coverage", ".next", "out",
@@ -511,12 +536,12 @@ def scan(root: Path, only: list[Path] | None = None) -> tuple[list[Finding], int
                         deps |= anim_deps_from_package_json(pkg.read_text(encoding="utf-8"))
             except OSError:
                 continue
-            for engine in sorted(deps):
-                if not re.search(rf"\b{engine}\b", design_text, re.I):
-                    rel_root = app_root.relative_to(root).as_posix() if app_root != root else "."
+            if deps:
+                rel_root = app_root.relative_to(root).as_posix() if app_root != root else "."
+                motion_body = dmc.split_front_matter(design_text)[1]
+                for issue in dmc.check_motion_decision(motion_body, deps):
                     findings.append(Finding(rel_root, 0, "DS-ANIM-DECISION", "error",
-                                            f"{engine} is a dependency; record it in DESIGN.md Motion "
-                                            "(native/CSS is the default; do not add a runtime as a side effect)"))
+                                            f"{issue.message} (native/CSS is the default; do not add a runtime as a side effect)"))
     return findings, sum(counts.values()), counts
 
 
@@ -717,13 +742,80 @@ def selftest(verbose: bool) -> int:
         one, n_one, _ = scan(tmp, [tmp / "app/lib/features/home/celebration.dart"])
         if n_one != 1 or {f.rule for f in one} != {"DS-ANIM"}:
             failures.append(f"--files mode: expected 1 file with DS-ANIM, got {n_one} file(s) {sorted({f.rule for f in one})}")
+        # --files through main(): a path that does not exist exits 2 (never a clean 0); a listed DESIGN.md runs the DESIGN.md rules.
+        def run_main(*argv: str) -> int:
+            os.environ["DESIGN_GATE_NESTED"] = "1"
+            try:
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    return main(["--root", str(tmp), *argv])
+            finally:
+                os.environ.pop("DESIGN_GATE_NESTED", None)
+        if run_main("--files", str(tmp / "does/not/exist.dart")) != 2:
+            failures.append("--files with a missing path must exit 2")
+        if run_main("--files", str(tmp / "app/lib/features/home/celebration.dart")) != 1:
+            failures.append("--files with a violating file must still exit 1")
+        if run_main("--require-design-md") != 1:
+            failures.append("--require-design-md with no DESIGN.md must exit 1 (never a silent pass)")
+        # --files on a token source must still run DESIGN.md drift (editing tokens is how drift is introduced).
+        # Separate tree: a DESIGN.md here must not pollute DESIGN.md discovery under tmp.
+        drift_root = Path(tempfile.mkdtemp(prefix="ds-drift-")).resolve()
+        try:
+            (drift_root / "lib/design_system/tokens").mkdir(parents=True)
+            (drift_root / "lib/features/home").mkdir(parents=True)
+            (drift_root / "pubspec.yaml").write_text("name: drift_files\n", encoding="utf-8")
+            token = drift_root / "lib/design_system/tokens/color_tokens.dart"
+            token.write_text("const primary = Color(0xFF1A1C1E); const surface = Color(0xFFFFFFFF);\n", encoding="utf-8")
+            (drift_root / "lib/features/home/home_screen.dart").write_text("class HomeScreen {}\n", encoding="utf-8")
+            (drift_root / "DESIGN.md").write_text(
+                "---\ncolors:\n  primary: \"#1A1C1E\"\n  surface: \"#FFFFFF\"\n---\n# D\n", encoding="utf-8")
+            fake_cli = drift_root / "fake-designmd"
+            fake_cli.write_text("#!/bin/sh\necho '{\"findings\":[],\"summary\":{}}'\nexit 0\n", encoding="utf-8")
+            fake_cli.chmod(0o755)
+            prev_cli = os.environ.get("DESIGNMD_BIN")
+            os.environ["DESIGNMD_BIN"] = str(fake_cli)
+
+            def run_captured(*argv: str) -> tuple[int, str]:
+                os.environ["DESIGN_GATE_NESTED"] = "1"
+                buf = io.StringIO()
+                try:
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                        return main(["--root", str(drift_root), *argv]), buf.getvalue()
+                finally:
+                    os.environ.pop("DESIGN_GATE_NESTED", None)
+
+            rc, out = run_captured("--files", str(token))
+            if rc != 0 or "DESIGN.md rules (file-level run)" in out:
+                failures.append(f"--files on a matching token source must run DESIGN.md rules and pass, got rc={rc} {out[-200:]}")
+            token.write_text("const primary = Color(0xFF123456); const surface = Color(0xFFFFFFFF);\n", encoding="utf-8")
+            rc, out = run_captured("--files", str(token))
+            if rc != 1 or "DS-TOKEN-DRIFT" not in out:
+                failures.append(f"--files on a drifted token source must FAIL DS-TOKEN-DRIFT, got rc={rc} {out[-300:]}")
+            rc, out = run_captured("--files", str(drift_root / "lib/features/home/home_screen.dart"))
+            if rc != 0 or "DESIGN.md rules (file-level run)" not in out or "DS-TOKEN-DRIFT" in out:
+                failures.append(f"--files on a feature file must skip DESIGN.md drift (feature isolation), got rc={rc} {out[-300:]}")
+            (drift_root / "DESIGN.md").unlink()
+            token.write_text("const primary = Color(0xFF1A1C1E); const surface = Color(0xFFFFFFFF);\n", encoding="utf-8")
+            rc, out = run_captured("--files", str(token))
+            if rc not in (0, 3) or "still applies DESIGN.md rules" in out or "DS-TOKEN-DRIFT" in out:
+                failures.append(
+                    f"--files on a token source with no DESIGN.md must not claim DESIGN.md rules ran, got rc={rc} {out[-300:]}"
+                )
+            if prev_cli is None:
+                os.environ.pop("DESIGNMD_BIN", None)
+            else:
+                os.environ["DESIGNMD_BIN"] = prev_cli
+        finally:
+            shutil.rmtree(drift_root, ignore_errors=True)
         # DESIGN.md discovery: root copy is canonical, worktree copies are ignored, others are reported.
         (tmp / ".worktrees" / "x").mkdir(parents=True)
         (tmp / ".worktrees" / "x" / "DESIGN.md").write_text("stale\n", encoding="utf-8")
         canonical, _ = discover_design_md(tmp)
         if canonical is not None:
             failures.append(f"DESIGN.md discovery: expected none, got {canonical}")
-        (tmp / "DESIGN.md").write_text("# Design\n## Motion\nNative/CSS; Lottie decorative only.\n", encoding="utf-8")
+        motion_record = ("# Design\n## Motion\nNative/CSS by default.\n- Lottie: decision: adopt, decorative only; "
+                         "rationale: celebration illustration; state source: none (static timeline); "
+                         "reduced motion: static first frame\n")
+        (tmp / "DESIGN.md").write_text(motion_record, encoding="utf-8")
         (tmp / "app" / "DESIGN.md").write_text("# Copy\n", encoding="utf-8")
         canonical, others = discover_design_md(tmp)
         if canonical != tmp / "DESIGN.md" or others != [tmp / "app" / "DESIGN.md"]:
@@ -736,13 +828,24 @@ def selftest(verbose: bool) -> int:
         named, _, _ = scan(tmp)
         anim_dec = {(f.path, f.rule) for f in named if f.rule == "DS-ANIM-DECISION"}
         if ("lottie_app", "DS-ANIM-DECISION") in anim_dec:
-            failures.append("lottie named in DESIGN.md Motion must not raise DS-ANIM-DECISION")
+            failures.append("a complete Lottie decision record in DESIGN.md Motion must not raise DS-ANIM-DECISION")
+        # mutation: merely naming the engine (the old, vacuous pass) must now raise the finding
+        (tmp / "DESIGN.md").write_text("# Design\n## Motion\nNative/CSS; Lottie decorative only.\n", encoding="utf-8")
+        mutated, _, _ = scan(tmp)
+        if ("lottie_app", "DS-ANIM-DECISION") not in {(f.path, f.rule) for f in mutated}:
+            failures.append("naming Lottie without a decision record must raise DS-ANIM-DECISION")
+        (tmp / "DESIGN.md").write_text(motion_record, encoding="utf-8")
         if ("rive_app", "DS-ANIM-DECISION") not in anim_dec:
             failures.append("rive dependency without a DESIGN.md Motion mention must raise DS-ANIM-DECISION")
         if verbose:
             print(f"  scanned {scanned} of {expected_files} fixture files, {len(findings)} findings")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    sink = io.StringIO()
+    with contextlib.redirect_stdout(sink):
+        dmc_rc = dmc.selftest()
+    if dmc_rc != 0:
+        failures.append("design_md_checks selftest failed: " + " | ".join(sink.getvalue().strip().splitlines()[-3:]))
     if failures:
         for f in failures:
             print(f"  FAIL {f}")
@@ -756,14 +859,16 @@ def selftest(verbose: bool) -> int:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--root", default=".", help="project root (DESIGN.md is discovered here)")
-    parser.add_argument("--files", nargs="+", help="judge only these files (no project-level checks)")
+    parser.add_argument("--files", nargs="+", help="judge only these files (skips project-level scan checks; DESIGN.md rules still run when DESIGN.md or a token source is listed)")
     parser.add_argument("--require-design-md", action="store_true", help="missing DESIGN.md is an error")
     parser.add_argument("--selftest", action="store_true", help="run the planted-fixture controls only")
+    parser.add_argument("--require-designmd-cli", action="store_true",
+                        help="a missing designmd CLI is an error (BLOCKED) instead of a PARTIAL verdict; use in CI and pre-PR")
     args = parser.parse_args(argv)
 
     if args.selftest:
         return selftest(verbose=True)
-    if selftest(verbose=False) != 0:
+    if os.environ.get("DESIGN_GATE_NESTED") != "1" and selftest(verbose=False) != 0:  # NESTED: the selftest's own main() probes
         print("check-design-system: detector selftest failed; no project file was judged", file=sys.stderr)
         return 2
 
@@ -772,11 +877,49 @@ def main(argv: list[str]) -> int:
         print(f"check-design-system: --root {root} is not a directory", file=sys.stderr)
         return 2
     only = [Path(f) if Path(f).is_absolute() else (Path.cwd() / f) for f in args.files] if args.files else None
+    if only is not None:
+        absent = [str(p) for p in only if not p.exists()]
+        if absent:  # a gate that is told to judge a path that is not there must fail, never report clean
+            print(f"check-design-system: --files path(s) do not exist: {', '.join(absent)}", file=sys.stderr)
+            return 2
     findings, scanned, counts = scan(root, only)
     canonical, others = discover_design_md(root)
+    # DESIGN.md rules (drift, contrast, exceptions, CLI) run for a full scan, a listed DESIGN.md,
+    # or a listed token source — editing tokens is how drift is introduced.
+    design_listed = bool(only) and canonical is not None and any(p.resolve() == canonical.resolve() for p in only)
 
-    if scanned == 0:
-        print(f"design-system: NOT APPLICABLE (0 UI source files under {root})")
+    def _rel_posix(p: Path) -> str:
+        try:
+            return p.resolve().relative_to(root).as_posix()
+        except ValueError:
+            return p.name
+
+    token_listed = bool(only) and any(dmc.TOKEN_FILE.search(_rel_posix(p)) for p in only)
+    run_design_md = canonical is not None and ((only is None and scanned > 0) or design_listed or token_listed)
+    not_run: list[str] = []
+    not_applicable: list[str] = []
+    if run_design_md:
+        try:
+            issues, notes = dmc.run_all(root, canonical, set())
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            print(f"check-design-system: DESIGN.md rules could not run: {exc}", file=sys.stderr)
+            return 2
+        for issue in issues:
+            rel = canonical.relative_to(root).as_posix() if issue.path == "DESIGN.md" else issue.path
+            findings.append(Finding(rel, issue.line, issue.rule, issue.severity, issue.message))
+        for note in notes:
+            print(f"design-system: {note}")
+            if "NOT RUN" in note:
+                not_run.append(note.split()[0])
+            elif "NOT APPLICABLE" in note:
+                not_applicable.append(note.split()[0])
+        if args.require_designmd_cli and any(n == "DS-DESIGN-MD-FORMAT" for n in not_run):
+            findings.append(Finding(canonical.relative_to(root).as_posix(), 0, "DS-DESIGN-MD-FORMAT", "error",
+                                    "BLOCKED: the pinned designmd CLI is required here and was not found"))
+
+    if scanned == 0 and not design_listed and not token_listed:
+        what = f"0 of {len(only)} listed file(s) are UI sources" if only else f"0 UI source files under {root}"
+        print(f"design-system: NOT APPLICABLE ({what})")
         return 0
     if canonical:
         print(f"DESIGN.md: {canonical.relative_to(root).as_posix()} (canonical)")
@@ -792,9 +935,26 @@ def main(argv: list[str]) -> int:
         print(f.render())
     errors = sum(1 for f in findings if f.severity == "error")
     warnings = len(findings) - errors
+    if only is not None and not design_listed and not token_listed:
+        not_applicable.append("project-level and DESIGN.md rules (file-level run)")
+    elif only is not None and not design_listed and token_listed:
+        if canonical is not None:
+            not_applicable.append("project-level scan checks (token-file run still applies DESIGN.md rules)")
+        else:
+            not_applicable.append("project-level scan checks (no DESIGN.md; DESIGN.md rules not run)")
+    if errors:
+        verdict = "FAIL"
+    elif not_run:
+        verdict = "PARTIAL (NOT RUN: " + ", ".join(sorted(set(not_run))) + ")"
+    elif not_applicable:
+        verdict = "PASS (NOT APPLICABLE: " + ", ".join(sorted(set(not_applicable))) + ")"
+    else:
+        verdict = "PASS"
     print(f"design-system: scanned {scanned} files (flutter {counts['flutter']}, angular {counts['angular']}, "
-          f"react {counts['react']}); {errors} error(s), {warnings} warning(s) -> {'FAIL' if errors else 'PASS'}")
-    return 1 if errors else 0
+          f"react {counts['react']}); {errors} error(s), {warnings} warning(s) -> {verdict}")
+    if errors:
+        return 1
+    return EXIT_PARTIAL if not_run else 0
 
 
 if __name__ == "__main__":

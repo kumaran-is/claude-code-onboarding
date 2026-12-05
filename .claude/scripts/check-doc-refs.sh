@@ -12,6 +12,8 @@
 #       `path:line` or `path:start-end` suffix is within the file. Placeholders (<...>, *, {..}, my-*, xxx, NNN,
 #       YYYY) are skipped: they name a file the reader creates.
 #   S1  At least one Markdown file was scanned (an empty scan fails instead of reporting clean).
+#   S2  Source independence: no installed file (anything outside docs/plans/) names or ships the temporary
+#       UI/UX source documents (by file name or their local import folder). Provenance may live only in docs/plans/.
 #
 # Usage: check-doc-refs.sh [--root <repo>] | --selftest     Exit 0 = clean, 1 = violations, 2 = usage / nothing scanned.
 set -uo pipefail
@@ -29,6 +31,11 @@ TOOLKIT_PATH = re.compile(r"`(\.claude/(?:skills|agents|commands|rules|hooks|scr
 PLACEHOLDER = re.compile(r"[<>*{}]|(^|/)my-|xxx|NNN|YYYY")
 HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 HTML_ANCHOR = re.compile(r"<a\s+[^>]*(?:name|id)=\"([^\"]+)\"", re.I)
+# Fragments are joined so this script never matches itself.
+SEP = r"[\s_\-]*"  # space, hyphen and underscore spellings are the same name
+SOURCE_NAMES = re.compile("|".join([f"Enterprise{SEP}Experience", f"ui{SEP}design{SEP}prompt{SEP}principles",
+                                    f"claude{SEP}code{SEP}ui{SEP}ux{SEP}toolkit", "book/" + "UI-Design"]), re.I)
+TEXT_EXT = (".md", ".sh", ".py", ".yml", ".yaml", ".json", ".txt", ".tsv", ".toml", ".js", ".ts", ".dart", ".html", ".css")
 
 
 def slug(text):
@@ -108,10 +115,42 @@ def scan(root):
     return problems, len(files), (links, paths)
 
 
+def scan_sources(root):
+    """S2: installed files must not name or ship the temporary source documents."""
+    out = subprocess.run(["git", "-C", root, "ls-files", "-co", "--exclude-standard"], capture_output=True, text=True)
+    if out.returncode != 0:
+        print(f"check-doc-refs: git ls-files failed in {root}: {out.stderr.strip()}", file=sys.stderr)
+        return None
+    problems = []
+    tracked = set(out.stdout.splitlines())
+    # a copy of .claude/ also carries gitignored files (git ls-files skips them): walk what an install would copy
+    for dirpath, _, names in os.walk(os.path.join(root, ".claude")):
+        for fn in names:
+            tracked.add(os.path.relpath(os.path.join(dirpath, fn), root))
+    for rel in sorted(tracked):
+        if rel.startswith("docs/plans/") or "node_modules/" in rel or "__pycache__/" in rel:
+            continue
+        full = os.path.join(root, rel)
+        if SOURCE_NAMES.search(rel):
+            problems.append(f"S2 {rel}: a source document must not be shipped in the repository")
+            continue
+        if not rel.endswith(TEXT_EXT) or not os.path.isfile(full):
+            continue
+        with open(full, encoding="utf-8", errors="ignore") as fh:
+            for lineno, line in enumerate(fh, 1):
+                if SOURCE_NAMES.search(line):
+                    problems.append(f"S2 {rel}:{lineno}: names a temporary source document (provenance belongs in docs/plans/ only)")
+    return problems
+
+
 def run(root):
     problems, scanned, counts = scan(root)
     if problems is None:
         return 2
+    extra = scan_sources(root)
+    if extra is None:
+        return 2
+    problems += extra
     if scanned == 0:
         print(f"S1 no Markdown files found under {root}: nothing was checked")
         return 2
@@ -180,6 +219,33 @@ def selftest():
         if out.count("\n") - 1 != len(cases):
             print(f"  FAIL control: expected exactly {len(cases)} findings\n{out}")
             fail = 1
+        leak = "See Enterprise" + "_Experience_Design_Standard.md section 4.\n"
+        write(".claude/skills/demo/leak.md", leak)
+        write("docs/plans/matrix.md", leak)
+        write(".claude/scripts/shipped" + "/ui_design" + "_prompt_principles.md", "x\n")
+        buf2 = io.StringIO()
+        with contextlib.redirect_stdout(buf2):
+            run(tmp)
+        out2 = buf2.getvalue()
+        for label, needle, want in [
+            ("positive S2: installed file naming a source is flagged", "S2 .claude/skills/demo/leak.md:1", True),
+            ("positive S2: a shipped source file is flagged", "must not be shipped", True),
+            ("negative S2: docs/plans provenance is allowed", "docs/plans/matrix.md", False),
+        ]:
+            ok = (needle in out2) == want
+            print(f"  {'ok  ' if ok else 'FAIL'} {label}")
+            fail |= not ok
+        write(".claude/temp/ignored.md", "see enterprise" + "-experience notes\n")
+        write(".gitignore", ".claude/temp/\n")
+        buf3 = io.StringIO()
+        with contextlib.redirect_stdout(buf3):
+            run(tmp)
+        ok = "S2 .claude/temp/ignored.md:1" in buf3.getvalue()
+        print(f"  {'ok  ' if ok else 'FAIL'} positive S2: a gitignored file inside .claude/ and a hyphen spelling are caught")
+        fail |= not ok
+        os.remove(os.path.join(tmp, ".claude/temp/ignored.md"))
+        os.remove(os.path.join(tmp, ".claude/skills/demo/leak.md"))
+        os.remove(os.path.join(tmp, ".claude/scripts/shipped" + "/ui_design" + "_prompt_principles.md"))
         write("README.md", "# Top\n[ok](.claude/skills/demo/SKILL.md#demo)\n")
         with contextlib.redirect_stdout(io.StringIO()):
             rc_clean = run(tmp)

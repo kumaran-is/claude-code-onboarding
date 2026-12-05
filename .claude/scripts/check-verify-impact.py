@@ -97,6 +97,16 @@ MAESTRO_DIR_NAMES = {".maestro", "maestro"}
 AUTH_RE = re.compile(
     r"(?i)(auth|oauth|jwt|password|secret|encrypt|payment|stripe|pci|billing)",
 )
+# Shared design surface: DESIGN.md, token/theme files, global stylesheets and shared UI libraries. A change here
+# reaches every UI consumer, so it is never "docs only" and never limited to the app that happens to contain it.
+DESIGN_SURFACE_RE = re.compile(
+    r"(^|/)design\.md$|(^|/)(tokens?|themes?|design[_-]system|ui[_-]kit|typography|foundations)/"
+    r"|(^|/)[\w.-]*(tokens?|themes?)[\w.-]*\.(css|scss|dart|json)$"
+    r"|(^|/)([\w-]+[.-])?(tokens?|themes?)\.ts$"  # theme.ts, design-tokens.ts, app.theme.ts; never theme.service.ts
+    r"|(^|/)(libs/ui|packages/ui|components/ui|shared/ui)/"
+    r"|(^|/)(styles|index|tailwind|globals|app)\.(css|scss)$|tailwind\.config\.|(^|/)app_(theme|color_scheme|colors)\.dart$"
+)
+UI_STACKS = ("flutter", "angular", "react")
 PATH_DEP_RE = re.compile(r"""path:\s*['\"]?([^'\"\s]+)['\"]?""")
 
 
@@ -276,6 +286,8 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
     unknown = sorted(f for f, k in kinds.items() if k == "unknown")
     docs_only = bool(files) and all(k == "docs" for k in kinds.values())
     empty = not files
+    design_files = sorted(f for f in files if DESIGN_SURFACE_RE.search(f.replace("\\", "/").lower()))
+    docs_only = docs_only and not design_files
 
     stacks: set[str] = set()
     for k in kinds.values():
@@ -294,6 +306,20 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
             ps = nearest_pubspec(root, f)
             if ps:
                 flutter_touched.add(ps.parent)
+
+    design_notes: list[str] = []
+    if design_files:
+        ui_present = [st for st in detect_present_stacks(root) if st in UI_STACKS]
+        for st in ui_present:
+            stacks.add(st)
+        design_notes.append(f"design surface changed ({len(design_files)} file(s)): verifying every present UI stack {ui_present or 'none found'}")
+        if "flutter" in ui_present:
+            # DESIGN.md and tokens outside any Flutter package are shared by all Flutter apps; a token file inside a
+            # package reaches its consumers through the path-dependency fan-out below.
+            for f in design_files:
+                if f.lower().endswith("design.md") or not nearest_pubspec(root, f):
+                    flutter_touched.update(p.parent if p.name == "pubspec.yaml" else p for p in flutter_packages(root))
+                    break
 
     fan_notes: list[str] = []
     flutter_all = set()
@@ -352,6 +378,9 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
 
     cheap_gates: list[str] = []
     test_gates: list[str] = []
+    if design_files:
+        cheap_gates.append("design-system gate (check-design-system.py)")
+        test_gates.append("contrast and visual regression per UI stack (flutter test goldens/guidelines, playwright + axe)")
     if "flutter" in stacks:
         cheap_gates.extend(["dart format", "flutter analyze"])
         pkgs = sorted(flutter_all or flutter_touched)
@@ -412,6 +441,7 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
         "present_stacks": present,
         "flutter_packages": sorted(str(p.relative_to(root)) for p in (flutter_all or flutter_touched)),
         "fan_out": fan_notes,
+        "design_fan_out": design_notes,
         "openapi_consumers": openapi_extra,
         "cheap_gates": cheap_gates,
         "gates": uniq_gates,
@@ -523,6 +553,32 @@ def selftest() -> int:
         check("negative-no-generic-flutter-test-when-packages", "flutter test" not in r["gates"], str(r["gates"]))
         check("negative-flutter-iteration-has-no-playwright-gate", "playwright test (web only)" not in r["gates"], str(r["gates"]))
         check("empty-files-EMPTY", run([], "iteration")["selection"] == "EMPTY")
+
+        # Shared design surface: tokens, shared UI and DESIGN.md reach every UI consumer (never docs-only).
+        r = run(["DESIGN.md"], "iteration")
+        check("positive-design-md is not docs-only", r["selection"] != "DOCS", str(r["selection"]))
+        check("positive-design-md selects flutter and angular", {"flutter", "angular"} <= set(r["stacks"]), str(r["stacks"]))
+        check("positive-design-md fans out to every Flutter package",
+              {"apps/tenant", "packages/shared_core"} <= set(r["flutter_packages"]), str(r["flutter_packages"]))
+        check("positive-design-md adds the design gate", "design-system gate (check-design-system.py)" in r["gates"], str(r["gates"]))
+        check("positive-design-md records the fan-out", bool(r["design_fan_out"]), str(r["design_fan_out"]))
+        r = run(["packages/shared_core/lib/tokens/color_tokens.dart"], "iteration")
+        check("positive-flutter-token reaches path-dep consumer", any("tenant" in x for x in r["flutter_packages"]), str(r["flutter_packages"]))
+        check("positive-flutter-token also verifies web consumers", "angular" in r["stacks"], str(r["stacks"]))
+        r = run(["web/admin/src/styles.css"], "iteration")
+        check("positive-web-stylesheet is not unknown and selects angular", r["selection"] != "DOCS" and "angular" in r["stacks"], str(r))
+        check("mutation-web-stylesheet reaches flutter consumers of shared tokens", "flutter" in r["stacks"], str(r["stacks"]))
+        for path in ("app/globals.css", "src/App.css", "lib/core/app_colors.dart", "packages/ui/src/button.tsx",
+                     "src/theme.ts", "src/design-tokens.ts", "src/app/app.theme.ts", "src/styles/typography/scale.css",
+                     "src/foundations/spacing.ts"):
+            check(f"positive-design-surface {path}", bool(DESIGN_SURFACE_RE.search(path.lower())), path)
+        for path in ("services/api/auth/tokens.py", "src/auth/token.service.ts", "src/app/theme.service.ts",
+                     "docs/tokens.md", "src/app/app.component.css"):
+            check(f"negative-not-design-surface {path}", not DESIGN_SURFACE_RE.search(path.lower()), path)
+        r = run(["services/api/main.py"], "iteration")
+        check("negative-backend change adds no design gate", not any("design-system" in g for g in r["gates"]) and not r["design_fan_out"], str(r["gates"]))
+        r = run(["docs/guide.md"], "iteration")
+        check("negative-plain-docs stays docs-only with no design fan-out", r["selection"] == "DOCS" and not r["design_fan_out"], str(r["selection"]))
 
         r = run(["packages/shared_core/lib.dart"], "iteration")
         check("positive-shared-package fans out to tenant", any("tenant" in p for p in r["flutter_packages"]), str(r["flutter_packages"]))

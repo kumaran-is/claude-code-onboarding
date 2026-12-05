@@ -36,8 +36,7 @@ MAP_CANDIDATES = (
     "docs/wireframes/app-screen-map.json",
     "docs/screens/app-screen-map.json",
 )
-SCREENS_H2 = re.compile(r"^##\s+Screens\b.*$", re.M | re.I)
-NEXT_H2 = re.compile(r"^##\s+", re.M)
+SCREENS_H2 = re.compile(r"^(#{2,3})\s+Screens\b.*$", re.M | re.I)  # legacy `## Screens` or canonical `### Screens` under Layout
 ROUTE_TICK = re.compile(r"`(/[A-Za-z0-9_\-/{}.]+)`")
 ROUTE_KV = re.compile(r"\broute:\s*`?(/[A-Za-z0-9_\-/{}.]+)`?", re.I)
 SKIP = {
@@ -73,7 +72,8 @@ def screens_section(text: str) -> str:
     if not m:
         return ""
     rest = text[m.end() :]
-    n = NEXT_H2.search(rest)
+    level = len(m.group(1))
+    n = re.search(rf"^#{{1,{level}}}\s+", rest, re.M)  # ends at the next heading of the same or higher level
     return rest[: n.start()] if n else rest
 
 
@@ -241,6 +241,33 @@ def selftest() -> int:
         (root / "lib" / "router.dart").write_text("GoRoute(path: '/home');\nGoRoute(path: '/extra');\n", encoding="utf-8")
         rc, out = check(root)
         ok(rc == 1 and any("/extra" in l for l in out), "positive: code route missing from DESIGN.md FAILs", out)
+
+        (root / "DESIGN.md").write_text(
+            "# Design\n## Layout\n### Screens\n| id | route |\n|----|-------|\n| home | /home |\n| settings | /settings |\n"
+            "### Localization\nNo routes here: `/ignored`\n## Components\n",
+            encoding="utf-8",
+        )
+        (root / "lib" / "router.dart").write_text(
+            "GoRoute(path: '/home');\nGoRoute(path: '/settings');\n",
+            encoding="utf-8",
+        )
+        rc, out = check(root)
+        ok(rc == 0 and any("DESIGN.md" in l for l in out), "negative: canonical ### Screens under Layout passes", out)
+        (root / "lib" / "router.dart").write_text("GoRoute(path: '/home');\nGoRoute(path: '/new');\n", encoding="utf-8")
+        rc, out = check(root)
+        ok(rc == 1 and any("/new" in l for l in out), "positive: ### Screens map still FAILs on a missing route", out)
+        # mutation: a route that appears only in the sibling ### Localization section must not satisfy the map
+        (root / "lib" / "router.dart").write_text("GoRoute(path: '/home');\nGoRoute(path: '/ignored');\n", encoding="utf-8")
+        rc, out = check(root)
+        ok(rc == 1 and any("/ignored" in l for l in out), "mutation: route outside the ### Screens section does not count", out)
+        # legacy structure: a top-level ## Screens ends at the next ## heading
+        (root / "DESIGN.md").write_text(
+            "# Design\n## Screens\n| id | route |\n|----|-------|\n| home | /home |\n## Notes\nSee `/ignored`\n", encoding="utf-8")
+        rc, out = check(root)
+        ok(rc == 1 and any("/ignored" in l for l in out), "mutation: legacy ## Screens stops at the next ## heading", out)
+        (root / "lib" / "router.dart").write_text("GoRoute(path: '/home');\n", encoding="utf-8")
+        rc, out = check(root)
+        ok(rc == 0, "negative: legacy ## Screens matching code passes", out)
 
         (root / "DESIGN.md").unlink()
         (root / "docs" / "screen-inventory.md").write_text(

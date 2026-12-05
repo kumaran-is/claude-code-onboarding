@@ -113,6 +113,10 @@ Rules:
 - **Staleness is a policy, not a caption.** Keep a per-collection `fetchedAt` to decide when to refresh and to separate "never synced" from "synced and empty". Showing a freshness label is a separate per-screen design call. For one record show the later of the collection stamp and the row's own stamp — both mean the server answered; a record's `updated_at` does not. A read at the same version must not move `fetchedAt`.
 - If the app uses Firestore offline persistence, set it explicitly and give it an explicit cache size — do not rely on defaults. See [firestore-status-bus.md](firestore-status-bus.md).
 
+## 8b. UI truth for the read path (UIUX-36, 53–58)
+
+Show only states that exist: "Saved on this device", "Updating", "Pending sync", "Offline", "Last updated <time>", "Could not refresh"; never a timestamp you do not have, and never "offline" for a domain error. After resume, reconnect or a deep link, reconcile with an authoritative snapshot (version or cursor) before trusting cached rows; deduplicate by stable id and keep order; pagination failures retry the page, not the list. Contract and scenario set: `design-system/reference/interaction-contracts.md` §6d.
+
 ## 9. Tier boundaries on the read side
 
 - Before declaring a section online-only, check whether the device already holds it: when a live read fails, fall back to the cached detail for **display** and keep decisions that need freshness on the live read.

@@ -22,21 +22,46 @@ Related: router + auth integration snippet in [flutter-architecture-patterns.md]
 
 `currentUser == null` is also true while the auth SDK is still initialising. Never start authenticated work on `value == null`.
 
-- Expose a tri-state phase and branch on it, not on nullability:
+- Expose a phase and branch on it, not on nullability. `unavailable` is the bounded failsafe: the auth SDK did not answer in time. It is NOT signed out (the app trusts no credentials and shows a retryable error), and a late answer still wins:
 
 ```dart
-enum AuthPhase { unresolved, signedOut, signedIn }
+enum AuthPhase { unresolved, unavailable, signedOut, signedIn }
+
+@Riverpod(keepAlive: true)
+Duration authResolveTimeout(Ref ref) => const Duration(seconds: 8); // override in tests
+
+/// true once auth has not resolved within the timeout; retry() restarts the clock AND the subscription.
+@Riverpod(keepAlive: true)
+class AuthBoot extends _$AuthBoot {
+  @override
+  bool build() {
+    final timer = Timer(ref.watch(authResolveTimeoutProvider), () => state = true);
+    ref.onDispose(timer.cancel);
+    return false;
+  }
+
+  void retry() {
+    ref.invalidate(authStateProvider);
+    ref.invalidateSelf();
+  }
+}
 
 @Riverpod(keepAlive: true)
 AuthPhase authPhase(Ref ref) {
   final auth = ref.watch(authStateProvider); // AsyncValue<User?>
-  if (auth.hasError) return AuthPhase.signedOut;   // stream error → treat as signed out
-  if (!auth.hasValue) return AuthPhase.unresolved; // still initialising
-  return auth.value == null ? AuthPhase.signedOut : AuthPhase.signedIn;
+  // Prefer the last known answer. A stream error is NOT signed out: it is unavailable
+  // (retryable). Mapping hasError → signedOut sends a signed-in user to /login on one blip.
+  if (auth.hasValue) {
+    return auth.value == null ? AuthPhase.signedOut : AuthPhase.signedIn;
+  }
+  if (auth.hasError || ref.watch(authBootProvider)) return AuthPhase.unavailable;
+  return AuthPhase.unresolved;
 }
 ```
 
-- **Close the class once, structurally, at the root.** Withhold the widget tree's `child` (show a splash) until `authPhase != unresolved`. Gate on *resolution*, not on splash-animation dismissal. Keep a bounded failsafe (a few seconds) so the app still renders if auth never emits; its reads then fail with 401 exactly as before.
+The router redirect treats `unavailable` like `unresolved` (to the unauthenticated splash). The app-root `builder` shows the splash for `unresolved`, and for `unavailable` an `ErrorView` (`authUnavailable` copy: "We could not confirm whether you are signed in. Check your connection and try again.", Retry → `ref.read(authBootProvider.notifier).retry`). Pair it with the start-up failure screen in `flutter-templates.md` (`bootFailed`: "The app could not start. Check your connection and try again.", with a timeout around `initialize()` so a hung SDK cannot stick on the native splash). Widget tests live in the scaffolded app (`test/widget/auth_boot_test.dart`), not in this file. Proven on Flutter 3.50.2: never emits → splash, then error after the bound; retry restarts the wait; a late answer recovers as signed out; an answer inside the bound never shows the error; a stream error with no prior value is unavailable, not signed out; a stream error after a value is not mapped to signed out; initialisation failure and a hung `initialize()` both show Retry. Removing the timeout from `authPhase` fails 3 of them.
+
+- **Close the class once, structurally, at the root.** Withhold the widget tree's `child` (show a splash) until `authPhase != unresolved`. Gate on *resolution*, not on splash-animation dismissal. Keep a bounded failsafe (a few seconds) so the app never spins forever if auth never emits: the `unavailable` phase above. `/scaffold-flutter-app` implements it (the snippet above is the scaffold's code).
 - **Do not fix this one provider at a time.** Gating one of ten boot providers leaves every future screen unprotected.
 - The auth HTTP interceptor must pass a 401 for a request made *before any credentials existed* straight through. Treating it as a dead session and wiping local data (database, keys, media) turns a start-up race into data loss. Wipe only on a real sign-out or a definitive server rejection — never on a transient failure, and classify by error type, not message text (see [flutter-security-hardening.md](flutter-security-hardening.md), token refresh).
 - Authenticated calls reached from boot code carry their own `AuthPhase.signedIn` gate (load local cache unconditionally; fetch remote only when signed in, and re-run on sign-in).
@@ -56,7 +81,9 @@ redirect: (context, state) {
 // ✅ return null only when you have DECIDED no redirect is needed
 redirect: (context, state) {
   final phase = ref.read(authPhaseProvider);
-  if (phase == AuthPhase.unresolved) return '/splash'; // safe, unauthenticated, no requests
+  if (phase == AuthPhase.unresolved || phase == AuthPhase.unavailable) {
+    return '/splash'; // safe, unauthenticated, no requests; unavailable is not signed out
+  }
   ...
 }
 ```

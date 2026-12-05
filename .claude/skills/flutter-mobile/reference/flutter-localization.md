@@ -23,16 +23,17 @@ flutter:
 ```yaml
 analyzer:
   exclude:
-    - lib/l10n/app_localizations*.dart   # gen-l10n output
+    - lib/core/l10n/app_localizations*.dart   # gen-l10n output (the scaffold keeps ARB files in lib/core/l10n)
 ```
 
 `l10n.yaml` (next to `pubspec.yaml`; options verified against docs.flutter.dev/ui/internationalization):
 
 ```yaml
-arb-dir: lib/l10n
+arb-dir: lib/core/l10n
 template-arb-file: app_en.arb
 output-localization-file: app_localizations.dart
 output-class: AppLocalizations
+nullable-getter: false   # default is true: `AppLocalizations.of(context)` is then nullable (unchecked_use_of_nullable_value errors)
 untranslated-messages-file: build/untranslated_messages.json   # report gaps instead of only printing them
 ```
 
@@ -81,7 +82,7 @@ Template `app_en.arb` — every key has an `@key` description for translators:
 Translation `app_es.arb` carries the same keys and the same `{placeholders}` (no `@` blocks needed). Call sites:
 
 ```dart
-final l10n = AppLocalizations.of(context)!; // `!` only if nullable-getter is left at its default
+final l10n = AppLocalizations.of(context); // with `nullable-getter: false`; add `!` only if you leave it at its default
 Text(l10n.openTaskCount(openCount));
 ```
 
@@ -141,9 +142,9 @@ Set<String> _keys(Map<String, dynamic> arb) =>
 void main() {
   test('every ARB file has the template keys', () {
     final template = jsonDecode(
-      File('lib/l10n/app_en.arb').readAsStringSync(),
+      File('lib/core/l10n/app_en.arb').readAsStringSync(),
     ) as Map<String, dynamic>;
-    final files = Directory('lib/l10n')
+    final files = Directory('lib/core/l10n')
         .listSync()
         .whereType<File>()
         .where((f) => f.path.endsWith('.arb'))
@@ -160,7 +161,7 @@ void main() {
 
 Extend it to compare `{placeholder}` sets per key if translations are edited by hand.
 
-Without Dart, or as a CI step: `python3 .claude/scripts/check_l10n_parity.py lib/l10n` checks keys in both directions (missing and extra) and top-level ICU placeholder sets against the template named in `l10n.yaml`; exit 2 (template only, or no ARB files) is BLOCKED, not clean.
+Without Dart, or as a CI step: `python3 .claude/scripts/check_l10n_parity.py lib/core/l10n` checks keys in both directions (missing and extra) and top-level ICU placeholder sets against the template named in `l10n.yaml`; exit 2 (template only, or no ARB files) is BLOCKED, not clean.
 
 ## 5. Formats and locale selection
 

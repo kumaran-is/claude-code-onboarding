@@ -54,6 +54,7 @@ Black-box E2E needs a debug-only seam (an auth bypass, a seeded backend, test de
 | Deep link host | host dropped; route matches on the **path** | same | Use an empty host: `myapp:///orders/42` (not `myapp://orders/42`, which lands on `/42`) |
 | First custom-scheme `openLink` | shows `Open in "<App>"?` and blocks later steps | none | Dismiss conditionally while that alert is visible (§4 snippet) |
 
+- Android emulator: a ~170 MB debug APK needs more than 500 MB free on the data partition (`INSTALL_FAILED_INSUFFICIENT_STORAGE` otherwise); `setAirplaneMode: enabled`/`disabled` works for an offline flow (verified on an Android emulator 2026-12-05: a task persisted across relaunch).
 - A stale older build with the same URL scheme on the simulator can capture links: if deep-link flows are red on a screen that looks
   like another app, list installed apps (`xcrun simctl listapps <udid>`) and uninstall stale ones before blaming code.
 - Flutter 3.50 builds iOS plugins with Swift Package Manager by default; only CocoaPods-only plugins still add a `Podfile`.
@@ -72,7 +73,7 @@ Black-box E2E needs a debug-only seam (an auth bypass, a seeded backend, test de
 - Shared steps → `runFlow: { file: helpers/_x.yaml, env: {...} }`; conditional steps → `runFlow: { when: { platform: iOS, visible: '…' }, commands: [...] }`.
 - `text:` is a **full-match, case-insensitive regex** on the accessibility label, and Flutter merges a title with its subtitle into one node: use
   `"(?s).*Title.*"`. For per-row dynamic names give widgets `Semantics(identifier: …)` and match `id:` by regex rather than painted text.
-- Wait with `extendedWaitUntil` / `waitForAnimationToEnd`; never fixed sleeps. `scrollUntilVisible` travels one direction: walk top→bottom, scroll
+- Wait with `extendedWaitUntil` / `waitForAnimationToEnd`; never fixed sleeps. After every `launchApp` (including a kill-and-relaunch), wait until the first actionable control is visible before `tapOn` — `tapOn` alone races Flutter semantics, especially after airplane-mode restore. `scrollUntilVisible` travels one direction: walk top→bottom, scroll
   `direction: UP` explicitly to return, never a bare `assertVisible` below the fold.
 - A flow that mutates a server-persisted preference (locale, theme) restores it in the smallest window, with a self-heal guard.
 - Capture `takeScreenshot` at the final business outcome and at the first failing checkpoint.

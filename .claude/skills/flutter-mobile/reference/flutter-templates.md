@@ -56,12 +56,12 @@ Feature code: `Icon(AppIcons.add, semanticLabel: l10n.addUser)`. Framework/syste
 
 ## pubspec.yaml Essentials
 
-Resolved together with `flutter pub get` and analyzed clean on Flutter 3.50.1 / Dart 3.14.0. Exact pins: bump them deliberately, re-resolve, re-run codegen and tests.
+Resolved together with `flutter pub get` and analyzed clean on Flutter 3.50.2 / Dart 3.14.2. Exact pins: bump them deliberately, re-resolve, re-run codegen and tests.
 
 ```yaml
 environment:
   sdk: ^3.14.0
-  flutter: 3.50.1 # exact, never a range: CI's flutter-version-file reads it (deployment-ci-cd/reference/flutter-ci.md)
+  flutter: 3.50.2 # exact, never a range: CI's flutter-version-file reads it (deployment-ci-cd/reference/flutter-ci.md)
 
 dependencies:
   flutter:
@@ -91,6 +91,11 @@ dependencies:
   firebase_auth: 7.1.0
   firebase_crashlytics: 6.1.0
   firebase_app_check: 0.5.2
+
+  # Localisation (flutter-localization.md)
+  flutter_localizations:
+    sdk: flutter
+  intl: 0.20.3                    # flutter_localizations requires ^0.20.3; 0.20.2 fails to resolve
 
 dev_dependencies:
   flutter_test:
@@ -158,9 +163,43 @@ void main() => bootstrap(() => const App());
 
 ### bootstrap.dart — all async init here
 ```dart
-Future<void> bootstrap(FutureOr<Widget> Function() builder) async {
+/// [initialize] is injectable so the failure path is testable. A failed or hung initialisation
+/// shows a retryable error (the app did not start) instead of a blank screen, native splash, or crash.
+Future<void> bootstrap(
+  FutureOr<Widget> Function() builder, {
+  Future<void> Function() initialize = initializeServices,
+  Duration initializeTimeout = const Duration(seconds: 15),
+}) async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  try {
+    await initialize().timeout(initializeTimeout);
+  } on Object catch (error, stackTrace) {
+    AppLog.error('start-up initialisation failed', error: error, stackTrace: stackTrace);
+    runApp(ProviderScope( // riverpod_lint requires a scope at every runApp root
+      child: BootFailedApp(
+        onRetry: () => unawaited(bootstrap(
+          builder,
+          initialize: initialize,
+          initializeTimeout: initializeTimeout,
+        )),
+      ),
+    ));
+    return;
+  }
+
+  runApp(
+    ProviderScope(
+      // Riverpod 3 retries failed providers with backoff by default; null shows the error at once.
+      retry: (retryCount, error) => null,
+      observers: [if (kDebugMode) const RiverpodLogger()],
+      child: await builder(),
+    ),
+  );
+}
+
+/// Firebase, then the Crashlytics hooks, then App Check. Throws when any of them fails.
+Future<void> initializeServices() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
 
   // Framework-level error hook — catches Flutter rendering errors
@@ -179,13 +218,25 @@ Future<void> bootstrap(FutureOr<Widget> Function() builder) async {
         ? const AppleDebugProvider()
         : const AppleAppAttestWithDeviceCheckFallbackProvider(),
   );
+}
 
-  runApp(
-    ProviderScope(
-      observers: [if (kDebugMode) const RiverpodLogger()],
-      child: await builder(),
-    ),
-  );
+/// Shown when initialisation failed: no providers, router or Firebase, so it works when nothing else does.
+class BootFailedApp extends StatelessWidget {
+  const BootFailedApp({super.key, required this.onRetry});
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        localizationsDelegates: const [AppLocalizations.delegate, ...GlobalMaterialLocalizations.delegates],
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: ErrorView(message: context.l10n.bootFailed, retryLabel: context.l10n.retry, onRetry: onRetry),
+          ),
+        ),
+      );
 }
 
 /// Debug-only provider failure log. Riverpod 3 observers receive a context.
@@ -203,7 +254,9 @@ final class RiverpodLogger extends ProviderObserver {
 }
 ```
 
-Firebase is initialised before the Crashlytics hooks are installed (they call into an initialised app). App Check 0.5 takes provider objects (`providerAndroid`, `providerApple`); the old `androidProvider:`/`appleProvider:` enum parameters no longer compile.
+Firebase is initialised before the Crashlytics hooks are installed (they call into an initialised app). Add ARB keys `bootFailed` and `authUnavailable` (copy in `flutter-navigation-and-auth-boot.md`). App Check 0.5 takes provider objects (`providerAndroid`, `providerApple`); the old `androidProvider:`/`appleProvider:` enum parameters no longer compile.
+
+`firebase_options.dart` without credentials: a scaffold may ship a clearly named PLACEHOLDER `DefaultFirebaseOptions` so it compiles, but the iOS API key must be 39 characters starting with `A` (`'AIza'` + 35 more). Otherwise iOS aborts at launch, before Dart runs: `[FirebaseInstallations][I-FIS008000] Could not configure Firebase Installations due to invalid FirebaseApp options. FirebaseOptions.APIKey doesn't match the expected format: API Key length must be 39 characters, API Key must start with A`. Replace the file with `flutterfire configure` output before real use.
 
 ### app.dart — MaterialApp.router only
 ```dart
@@ -288,7 +341,7 @@ Container(color: ext.brandPrimary);
 
 ## Global DI Providers — core/di/providers.dart
 
-All `@Riverpod(keepAlive: true)` singletons live here. Never scatter them across features. Generated providers take the plain `Ref` (Riverpod 3 removed the per-provider `DioRef`-style types).
+All `@Riverpod(keepAlive: true)` singletons live here (in the scaffold the Dio client is the exception: it lives only in `core/network/dio_provider.dart`). Never scatter them across features. Generated providers take the plain `Ref` (Riverpod 3 removed the per-provider `DioRef`-style types).
 
 ```dart
 part 'providers.g.dart';
@@ -424,6 +477,8 @@ class UserList extends _$UserList {
 }
 ```
 
+Sealed Freezed state and `AsyncValue` combine by nesting: the notifier returns `Future<TaskListState>`, where `TaskListState` is a Freezed `sealed` union of the data cases (`empty`, `loaded(tasks)`). Loading and error stay in the `AsyncValue`; the screen does `ref.watch(p).when(loading:, error:, data: (state) => switch (state) { ... })`. Do not add loading/error cases to the sealed class.
+
 ## Screen Template
 
 ```dart
@@ -482,7 +537,7 @@ GoRouter appRouter(Ref ref) {
     redirect: (context, state) {
       final location = state.matchedLocation;
       switch (ref.read(authPhaseProvider)) {
-        case AuthPhase.unresolved:
+        case AuthPhase.unresolved || AuthPhase.unavailable:
           return location == '/splash' ? null : '/splash';
         case AuthPhase.signedOut:
           return location == '/login' ? null : '/login';
@@ -525,6 +580,7 @@ void main() {
   testWidgets('UserListScreen shows users', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
+        retry: (_, _) => null, // else a failing provider retries with backoff and the error state never shows
         overrides: [userListProvider.overrideWith(_FakeUserList.new)],
         child: const MaterialApp(home: UserListScreen()),
       ),
@@ -868,7 +924,9 @@ final appTextTheme = const TextTheme(
 abstract final class AppColorScheme {
   static const light = ColorScheme(
     brightness:           Brightness.light,
-    primary:              ColorTokens.brandPrimary500,
+    // 700, not 500: white on brandPrimary500 (#6366F1) is 4.47:1, below the 4.5:1 AA floor
+    // for a 14 sp button label (`textContrastGuideline` fails). White on #4338CA passes.
+    primary:              ColorTokens.brandPrimary700,
     onPrimary:            ColorTokens.neutral0,
     primaryContainer:     ColorTokens.brandPrimary50,
     onPrimaryContainer:   ColorTokens.brandPrimary900,

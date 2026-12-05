@@ -57,6 +57,11 @@ jobs:
           bash .claude/scripts/check-doc-refs.sh --selftest
           bash .claude/scripts/check-doc-refs.sh
 
+      - name: UI/UX traceability matrix (owner phrases present, matrix current)
+        run: |
+          python3 .claude/scripts/check-ux-traceability.py --selftest
+          python3 .claude/scripts/check-ux-traceability.py --check docs/plans/2026-12-05-ui-ux-standards-traceability.md
+
   ai-asset-gates:
     name: AI asset validators (golden data, eval gate, prompts, governance, model registry, memory, attack classes)
     runs-on: ubuntu-latest
@@ -222,3 +227,61 @@ jobs:
           bash .claude/scripts/check-pins.sh .github/workflows/*.yml .github/workflows/*.yaml .github/actions/*/action.yml .github/actions/*/action.yaml
           # CI templates in skills, commands and agents teach the same rule (placeholders like @<40-hex-sha> allowed)
           git ls-files -z -- '.claude/**/*.md' README.md | xargs -0 bash .claude/scripts/check-pins.sh
+
+  clean-install:
+    name: Clean install of the installed toolkit (no source documents, pinned DESIGN.md CLI, design gate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'  # the stack's Node 26 LTS; @google/design.md 0.4.0 declares node >=18 and was run on 26.13.1
+
+      - name: Install the toolkit into an empty project (copy only what a product installs)
+        run: |
+          set -euo pipefail
+          proj="$RUNNER_TEMP/clean-install"
+          mkdir -p "$proj/lib/design_system/tokens"
+          cp -R .claude "$proj/.claude"
+          cp CLAUDE.md "$proj/CLAUDE.md"
+          printf 'name: clean_app\ndependencies:\n  flutter:\n    sdk: flutter\n' > "$proj/pubspec.yaml"
+          printf 'void main() {}\n' > "$proj/lib/main.dart"
+          printf 'const brand = Color(0xFF1A1C1E);\nconst surface = Color(0xFFFFFFFF);\n' > "$proj/lib/design_system/tokens/color_tokens.dart"
+          printf -- '---\nversion: alpha\nname: Clean App\ncolors:\n  primary: "#1A1C1E"\n  surface: "#FFFFFF"\ncomponents:\n  button:\n    backgroundColor: "{colors.primary}"\n    textColor: "{colors.surface}"\n---\n\n# Clean App\n\n## Overview\nFixture.\n\n## Motion & Micro-interaction\nNative/CSS only.\n' > "$proj/DESIGN.md"
+          (cd "$proj" && npm init -y > /dev/null && npm install --save-dev --save-exact --ignore-scripts @google/design.md@0.4.0)
+          echo "PROJ=$proj" >> "$GITHUB_ENV"
+
+      - name: Installed copy names no source document and ships none
+        run: |
+          set -uo pipefail
+          sep='[[:space:]_-]*'
+          pat="Enterprise${sep}Experience|ui${sep}design${sep}prompt${sep}principles|claude${sep}code${sep}ui${sep}ux${sep}toolkit|book/""UI-Design"
+          rc=0; grep -r -a -l -i -E -e "$pat" "$PROJ/.claude" "$PROJ/CLAUDE.md" > leaks.log || rc=$?
+          if [ "$rc" -eq 0 ]; then cat leaks.log; echo "::error::installed copy names a source document"; exit 1; fi
+          [ "$rc" -eq 1 ] || { echo "::error::grep failed (exit $rc)"; exit 1; }
+          names=$(find "$PROJ/.claude" "$PROJ/CLAUDE.md" -iname "*Enterprise*Experience*" -o -iname "*ui*design*prompt*principles*" -o -iname "*claude*code*ui*ux*toolkit*")
+          if [ -n "$names" ]; then echo "$names"; echo "::error::installed copy ships a source document"; exit 1; fi
+
+      - name: Design gate on the clean project (pinned CLI required; PARTIAL is a failure here)
+        run: |
+          set -uo pipefail
+          rc=0; python3 "$PROJ/.claude/scripts/check-design-system.py" --root "$PROJ" --require-designmd-cli > gate.log 2>&1 || rc=$?
+          cat gate.log
+          [ "$rc" -eq 0 ] || { echo "::error::design gate exit $rc"; exit 1; }
+          tail -1 gate.log | grep -q -- '-> PASS$' || { echo "::error::verdict is not PASS"; exit 1; }
+
+      - name: Positive control (token drift must fail the same gate)
+        run: |
+          set -uo pipefail
+          sed -i 's/FF1A1C1E/FF1A1C1F/' "$PROJ/lib/design_system/tokens/color_tokens.dart"
+          rc=0; python3 "$PROJ/.claude/scripts/check-design-system.py" --root "$PROJ" --require-designmd-cli > drift.log 2>&1 || rc=$?
+          cat drift.log
+          [ "$rc" -eq 1 ] || { echo "::error::drift mutation must exit 1, got $rc"; exit 1; }
+          grep -q 'DS-TOKEN-DRIFT' drift.log || { echo "::error::drift finding missing"; exit 1; }

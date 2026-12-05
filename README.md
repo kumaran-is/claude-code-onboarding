@@ -18,7 +18,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0.x-3178C6?style=flat&logo=typescript&logoColor=white)
 ![A2UI](https://img.shields.io/badge/A2UI-1.0-0F9D58?style=flat&logo=google&logoColor=white)
 ![Flutter](https://img.shields.io/badge/Flutter-3.50.x-02569B?style=flat&logo=flutter&logoColor=white)
-![Dart](https://img.shields.io/badge/Dart-3.14.0-0175C2?style=flat&logo=dart&logoColor=white)
+![Dart](https://img.shields.io/badge/Dart-3.14.2-0175C2?style=flat&logo=dart&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?style=flat&logo=postgresql&logoColor=white)
 ![pgvector](https://img.shields.io/badge/pgvector-0.8-4169E1?style=flat&logo=postgresql&logoColor=white)
 ![Weaviate](https://img.shields.io/badge/Weaviate-serverless-4AC37E?style=flat&logo=weaviate&logoColor=white)
@@ -34,7 +34,7 @@ This is a pre-configured Claude Code toolkit: skills, agents, slash commands, ho
 | **Backend** | Java 25 LTS, Spring Boot 4.2.x (Spring Framework 7.1; MVC default, WebFlux when justified), Node.js 26.13.x, NestJS 12.6.x, Fastify, Prisma 7, Python 3.14, FastAPI 0.165.x, TypeScript 6.0.x |
 | **Agentic AI** | LangChain 1.5.2, LangGraph 1.2.24, Google ADK 2.15.1, FastAPI 0.165.0 |
 | **Frontend** | Angular 22.3.x, TypeScript 6.0.x, Tailwind CSS 4.3.5, React 19.3 + Vite 8 (optional), A2UI 1.0 |
-| **Mobile** | Flutter 3.50.x, Dart 3.14.0 |
+| **Mobile** | Flutter 3.50.x, Dart 3.14.2 |
 | **Data & infra** | PostgreSQL 18 + pgvector 0.8, Weaviate, Firebase, Docker |
 
 Clone it, install Claude Code, run `/next`.

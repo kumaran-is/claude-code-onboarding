@@ -28,7 +28,7 @@ Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop
 - **Official UI skills** — vendored daisyUI, Spartan UI, shadcn/ui, and Angular developer skills (MIT).
 - **Playwright Test Agents in `/next`** — official Planner / Generator / Healer as conditional specialists for Angular/React journeys (`browser-testing/reference/playwright-test-agents.md`). `/verify` and CI still run `playwright test`. Healer never skips, `test.fixme`s, or weakens assertions to hide application bugs. This toolkit does not vendor the generated agents or add a `playwright-test` MCP server. `init-agents --loop=claude` **replaces** product `.mcp.json`; scaffold docs require backup then `merge-playwright-test-mcp.py`.
 - **`/next` E2E quality contract** — Flutter/Maestro and Angular/React/Playwright share the same gates (plan coverage, update tests, run on a real device/browser, classify FAIL vs TEST_DEFECT vs SETUP/INFRA, never weaken assertions, independent review). `--scan-skip-delta` fail-closes on new `test.fixme` / `test.skip` and on Maestro `optional: true`. No Maestro Planner/Generator/Healer agents.
-- **Design system gate** — blocking `DESIGN.md` checks (atomic tiers, tokens, async UI states) at write time and in CI-style verification.
+- **Design system gate** — `DESIGN.md` as the product contract: atomic tiers, tokens, contrast, exceptions, motion decisions, plus 70 UX principles and 43 enterprise rows as installed owner files. Traceability matrix generated from those files. Source playbooks are not shipped (S2).
 - **Accessibility** — WCAG 2.2 AA checklist with i18n/RTL guidance for web and Flutter.
 - **A2UI 1.0** — generative UI contract (v0.9.x compatibility path), catalog validator, contract reviewer, and scaffold/parity/validate commands.
 - **Python FastAPI depth** — architecture, auth, sessions, Alembic safety, reliability/idempotency, asyncio, uv packaging, and CI/supply-chain/Docker references.
@@ -75,6 +75,8 @@ Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop
 - Agentic AI recursion limits, fail-closed guardrails, ADK session `await`s, and eval rank/A-B statistics.
 - Hooks fail closed on unreadable review evidence; runtime state lives under `.git/claude-state`, not the working tree.
 - Flutter/web UI skills follow `DESIGN.md`; Playwright suites gate on executed tests, not empty passes.
+- DESIGN.md token drift is per-role (contrast prefixes and a matching `.dark` value cannot hide a drifted `:root`); `--files` still runs DESIGN.md rules when a token source is listed; matrix Executed cells are `selftest-backed` only when fixtures exist.
+- Flutter auth-boot maps a stream error to `unavailable` (retryable), not `signedOut`.
 
 ### Security
 

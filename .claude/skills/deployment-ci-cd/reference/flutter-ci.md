@@ -17,8 +17,8 @@ the emulator action are DOCUMENTED BUT NOT TESTED. iOS CI on `macos-*` runners i
 Action pins (resolved 2026-11-23 with `git ls-remote`, commit SHAs; re-resolve before copying):
 `actions/checkout` v7.0.1, `subosito/flutter-action` v2.23.0, `actions/setup-java` v6.3.0,
 `actions/upload-artifact` v7.0.2, `ReactiveCircus/android-emulator-runner` v2.38.0.
-`flutter-version-file` reads the **exact** Flutter version from `pubspec.yaml` (`environment: flutter: 3.50.1`, never a
-range — flutter-action v2.23.0 README); that constraint resolves with `flutter pub get` on 3.50.1. `cache: true` caches
+`flutter-version-file` reads the **exact** Flutter version from `pubspec.yaml` (`environment: flutter: 3.50.2`, never a
+range — flutter-action v2.23.0 README); that constraint resolves with `flutter pub get` on 3.50.2 only (an exact pin never matches another patch). `cache: true` caches
 the SDK and, unless `pub-cache` is set, the pub cache too.
 
 ```yaml

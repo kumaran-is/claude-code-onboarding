@@ -114,14 +114,22 @@ chmod +x your-project/.claude/hooks/*.sh
 [ -f your-project/.claude/settings.json ] || cp claude-code-onboarding/.claude/settings.json your-project/.claude/
 ```
 
-Diff and merge `CLAUDE.md`, `.mcp.json`, and `.claude/settings.json` yourself — do not replace live copies with the kit files. Hooks only run if `settings.json` registers them; merge those entries if the file already exists. Keep only the MCP servers you need (`${ENV_VAR}` tokens). If `.git/hooks/pre-commit` already exists, chain the secrets scan; otherwise:
+Diff and merge `CLAUDE.md`, `.mcp.json`, and `.claude/settings.json` yourself — do not replace live copies with the kit files. Hooks only run if `settings.json` registers them. After copying scripts, preview then apply from a human terminal:
+
+```bash
+python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root your-project --dry-run
+# human reviews the preview, then:
+python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root your-project --apply
+```
+
+The installer is idempotent, preserves stronger existing deny/allow/defaultMode, reports `bypassPermissions` and `enableAllProjectMcpServers: true` as conflicts without overwriting them, and never writes `~/.claude` or `settings.local.json`. `--check` does not claim a secure install while those keys remain. Keep only the MCP servers you need (`${ENV_VAR}` tokens). If `.git/hooks/pre-commit` already exists, chain the secrets scan; otherwise:
 
 ```bash
 cp claude-code-onboarding/git-hooks/pre-commit-secrets.sh your-project/.git/hooks/pre-commit
 chmod +x your-project/.git/hooks/pre-commit
 ```
 
-Then trim unused skills/agents/commands. This kit's committed `.claude/settings.json` sets `permissions.defaultMode` to `auto` with **no allow/deny lists**. Put personal allow rules in `.claude/settings.local.json` (gitignored).
+Then trim unused skills/agents/commands. Preview security hook and permission merges with `python3 .claude/scripts/apply-aisec-hook-registration.py --dry-run`; a human applies them (`--apply`). This kit's committed `.claude/settings.json` sets `permissions.defaultMode` to `default` (manual approval for unmatched tools), secret `Read` denies, and a narrow git `allow` list. Project-level `auto` and `bypassPermissions` do not take effect on Claude Code ≥ 2.1.257. Do not set `bypassPermissions` or `enableAllProjectMcpServers: true`. Put extra personal allow rules in `.claude/settings.local.json` (gitignored); the installer never writes that file or `~/.claude`.
 
 ### Set up your editor
 
@@ -179,7 +187,7 @@ Restart the session. Full team-sharing setup: [docs/getting-started/claude-mem.m
 
 `/new-project` routes a description to the matching scaffold (Spring, NestJS, Python, Angular, Flutter, and related). Append `use context7` when you need live docs instead of training data.
 
-Claude Code may still ask about some tools. This kit uses `auto` mode plus hooks — not `--dangerously-skip-permissions`. On a real project, add frequent tools to `.claude/settings.local.json`.
+Claude Code may still ask about some tools. This kit uses `permissions.defaultMode: default` plus hooks — not `--dangerously-skip-permissions` and not unrestricted `auto`/`bypassPermissions`. On a real project, add frequent low-risk tools to `.claude/settings.local.json` without weakening deny rules or approval gates.
 
 ## Engineering workflow
 
@@ -306,7 +314,7 @@ Do not inventory every file here — counts rot. Use [`.claude/SKILLS_GUIDE.md`]
 
 - Prompts, `@file` contents, and tool output go to Anthropic's API. Never paste live secrets.
 - `.mcp.json` must use `${ENV_VAR}` references, never hardcoded tokens.
-- Committed `settings.json`: `model: sonnet`, `permissions.defaultMode: auto`, **no** allow/deny lists.
+- Committed `settings.json`: `model: sonnet`, `permissions.defaultMode: default`, secret `Read` denies, narrow git `allow`. Hooks plus PreToolUse MCP/control-plane guards are the committed guardrails — not a complete OS security boundary.
 - Hooks are **guardrails, not a security boundary**. They block common `rm -rf`, force-push to main, `DROP DATABASE`, piping curl to a shell, and **Write/Edit** of `.env`, keys, and lockfiles. Wrappers such as `bash -c`, `env`, `time`, and `pnpm exec` can skip some `nx init` / raw-scaffold checks. `CC_NX_INIT=1` is a transcript marker, not a cryptographic gate.
 - Update lockfiles with the package manager in Bash (`npm install`, `uv lock`, `flutter pub get`). Hooks block Claude from **Write/Edit** of those files so they are not hand-edited; they do not block legitimate package-manager updates.
 - Install the git secrets hook after clone (`git-hooks/pre-commit-secrets.sh`). Never `--no-verify` around it.

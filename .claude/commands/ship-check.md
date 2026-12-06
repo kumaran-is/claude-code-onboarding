@@ -57,7 +57,7 @@ pass --skip-security-lock with explicit justification.
 Every command below records its OWN exit code (`cmd > log 2>&1; echo "EXIT:$?"`, then `tail` the log); `cmd | tail; echo $?` reports `tail`'s status and turns a failure into a pass.
 
 ### All stacks — the `/verify pre-pr` gate
-Run every block of [`/verify`](verify.md) for the detected stacks with `MODE=pre-pr` (Spring, Python, Node — NestJS / TypeScript Node / MCP servers, Web — Angular and React, Flutter). `verify.md` is the single source of the gate commands; copy its per-check lines into the report rather than re-running different commands here. Any `FAIL` or `BLOCKED` makes the verdict **NOT READY**; `NOT RUN` is listed with its reason and never counted as passed; a stack or app the impact JSON lists (every present stack when the selection is FULL or unknown) that the gate did not run is a blocker.
+Run every block of [`/verify`](verify.md) for the detected stacks with `MODE=pre-pr` (Spring, Python, Node — NestJS / TypeScript Node / MCP servers, Web — Angular and React, Flutter). `verify.md` is the single source of the gate commands; copy its per-check lines into the report rather than re-running different commands here. Any `FAIL` or `BLOCKED` makes the verdict **NOT READY**; `NOT RUN` is listed with its reason and never counted as passed; a stack or app the impact JSON lists (every present stack when the selection is FULL or unknown) that the gate did not run is a blocker. Unavailable mandatory verification is NOT READY. Native Claude Code PreToolUse evidence and remote CI stay NOT RUN until executed. A passing AISEC traceability checker is integrity, not runtime proof.
 
 ### Ship-only additions (release artefacts and stricter checks `/verify` does not run)
 ```bash

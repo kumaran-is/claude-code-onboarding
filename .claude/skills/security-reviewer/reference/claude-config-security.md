@@ -11,6 +11,12 @@ Adapted from the AgentShield scan categories (github.com/affaan-m/agentshield).
 
 ---
 
+Fresh onboarding (this kit): `permissions.defaultMode` is **`default`** so unmatched tools ask a human. Project-level `auto` and `bypassPermissions` do **not** take effect on Claude Code ≥ 2.1.257 (`default` does). Do not commit `bypassPermissions`. Secret `Read` denies cover nested `.env` / keys. A narrow git `allow` list is not unrestricted automation. Optional `--profile low-risk` on `apply-aisec-hook-registration.py` adds bounded selftest allows only after explicit human `--apply`; it never auto-approves plans or PRs.
+
+Existing-project upgrades: `python3 .claude/scripts/apply-aisec-hook-registration.py --dry-run` then human `--apply`. Preserve stronger settings. Detect `bypassPermissions` and `enableAllProjectMcpServers=true` as conflicts and do not overwrite them. `--check` exits 1 on those keys in committed or local settings. Never write `~/.claude` or `settings.local.json`. A JSON key is not the effective posture: host + user + managed + project all apply.
+
+AISEC PreToolUse matchers (`Write|Edit|MultiEdit|Delete|StrReplace`, `Bash|Shell`, `mcp__.*`) set `timeout` 10 and `onFailure: block`. Official docs claim `onFailure: block` from Claude Code ≥ 2.1.295 and that project `auto`/`bypassPermissions` do not take effect ≥ 2.1.257; those host claims are **NOT VERIFIED** on native Claude Code in this upgrade. Cursor ignores `permissionDecision: ask`, so control-plane mutation is **denied**. Path hooks are not OS isolation. `enableAllProjectMcpServers=true` starts MCP processes at session start, before PreToolUse; the installer never overwrites that file and does not claim process-identity or startup prevention.
+
 ## 1 — `settings.json` permissions
 
 An `allow` rule runs without a prompt, so every allow rule is an execution grant. Judge each

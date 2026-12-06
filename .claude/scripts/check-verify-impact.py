@@ -44,6 +44,8 @@ DOC_MARKERS = {
         "BLOCKED",
         "NOT RUN",
         "Playwright",
+        "apply-aisec-hook-registration.py",
+        "check-aisec-traceability.py",
     ),
     KIT / "commands" / "next.md": (
         "/create-pr",
@@ -61,6 +63,7 @@ DOC_MARKERS = {
         "/create-pr",
         "does not merge",
         "--stage frozen",
+        "Unavailable mandatory verification is NOT READY",
     ),
     KIT / "commands" / "create-pr.md": (
         "/verify pre-pr",
@@ -96,6 +99,11 @@ OPENAPI_NAMES = {"openapi.yaml", "openapi.yml", "openapi.json"}
 MAESTRO_DIR_NAMES = {".maestro", "maestro"}
 AUTH_RE = re.compile(
     r"(?i)(auth|oauth|jwt|password|secret|encrypt|payment|stripe|pci|billing)",
+)
+AISEC_RE = re.compile(
+    r"(aisec|ai-security|pre-mcp-failclosed|control.plane|mcp-allowlist|"
+    r"mcp-config\.sha256|(^|/)\.mcp\.json$|(^|/)\.claude/settings\.json$)",
+    re.I,
 )
 # Shared design surface: DESIGN.md, token/theme files, global stylesheets and shared UI libraries. A change here
 # reaches every UI consumer, so it is never "docs only" and never limited to the app that happens to contain it.
@@ -238,7 +246,7 @@ def classify_file(rel: str) -> str:
         return "infra"
     if ".github/workflows" in low:
         return "ci"
-    if AUTH_RE.search(low):
+    if AISEC_RE.search(low) or AUTH_RE.search(low):
         return "security"
     return "unknown"
 
@@ -415,6 +423,11 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
         cheap_gates.append("openapi consumer check")
     if "terraform" in stacks:
         cheap_gates.append("terraform validate")
+    if any(AISEC_RE.search(f.replace("\\", "/")) for f in files) or (
+        selection == "FULL" and stage == "frozen"
+    ):
+        cheap_gates.append("AISEC hook registration (apply-aisec-hook-registration.py --check)")
+        cheap_gates.append("AISEC traceability (check-aisec-traceability.py --check)")
     if (any(kinds.get(f) == "security" or AUTH_RE.search(f) for f in files) or selection == "FULL") and stage == "frozen":
         test_gates.append("security audit (pre-pr)")
 
@@ -660,6 +673,10 @@ def selftest() -> int:
         check("negative-angular-does-not-list-maestro", "maestro test" not in r["gates"], str(r["gates"]))
         r = run(["services/api/main.py"], "iteration")
         check("negative-python-does-not-select-flutter", "flutter" not in r["stacks"], str(r["stacks"]))
+        check("negative-python does not add aisec gates", not any("AISEC" in g for g in r["gates"]), str(r["gates"]))
+        r = run([".claude/scripts/check-aisec-traceability.py"], "iteration")
+        check("positive-aisec-script adds aisec gates", any("AISEC hook registration" in g for g in r["gates"]), str(r["gates"]))
+        check("aisec-script does not select flutter", "flutter" not in r["stacks"], str(r["stacks"]))
 
     docs = scan_docs()
     check("scan-docs clean", docs == [], str(docs))

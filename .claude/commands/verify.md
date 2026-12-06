@@ -581,6 +581,17 @@ Proven 2026-11-23 on Flutter 3.50.1: a clean sample app → format, analyze, cod
 
 **UI/E2E on a Flutter Android/iOS target** uses Maestro only (`.claude/rules/testing-tool-selection.md`); if Maestro or a device is missing the check is `BLOCKED`, never a browser substitute.
 
+### AISEC harness (control-plane, MCP PreToolUse, traceability; every mode when those files changed or selection is FULL)
+
+```bash
+python3 .claude/scripts/apply-aisec-hook-registration.py --check > /tmp/aisec-hooks.log 2>&1; echo "AISEC HOOKS EXIT:$?"; tail -20 /tmp/aisec-hooks.log
+python3 .claude/scripts/check-aisec-traceability.py --check docs/plans/2026-12-05-ai-security-traceability.md > /tmp/aisec-matrix.log 2>&1; echo "AISEC MATRIX EXIT:$?"; tail -20 /tmp/aisec-matrix.log
+python3 .claude/scripts/control_plane_paths.py --selftest; python3 .claude/scripts/check-control-plane-edit.py --selftest; python3 .claude/scripts/check-control-plane-bash.py --selftest
+bash .claude/scripts/pre-mcp-failclosed.sh --selftest
+```
+
+Exit 0 = the named control is registered or the selftest passed. Exit 1 = FAIL. Missing scripts = BLOCKED, never PASS. A green matrix is integrity, not runtime security. Native Claude Code PreToolUse lifecycle is NOT RUN until observed on Claude Code.
+
 ### Design system (any Flutter, Angular or React target; every mode)
 
 ```bash

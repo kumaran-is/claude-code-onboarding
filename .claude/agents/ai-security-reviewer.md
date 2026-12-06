@@ -166,6 +166,7 @@ Abort condition: code cannot be read (permission error, binary, minified)
 - AI Playbook §2.2–2.6, §2.13, §3.2: `.claude/skills/ai-playbook/playbook.md`
 - Guardrails G1–G24 (requirements and toolkit map): `.claude/skills/ai-playbook/reference/engineering-guardrails.md`
 - Tool safety: `.claude/skills/agentic-ai-dev/reference/tool-execution-safety.md`; MCP requirement levels and T1–T8: `.claude/skills/security-reviewer/reference/mcp-security.md`; inference/fallback: `.claude/skills/agentic-ai-dev/reference/llm-inference-and-model-routing.md`
+- Harness AISEC-01–50, control-plane, MCP PreToolUse vs SessionStart, A0–A4 mapping: `.claude/skills/security-reviewer/reference/aisec-harness-controls.md`
 - RAG security: `.claude/skills/rag-security-reviewer/SKILL.md`
 - AI tracing and redaction: `.claude/skills/deployment-ci-cd/reference/ai-observability.md`
 - Attack classes, OWASP LLM Top 10 (2025) / Agentic Top 10 (2026) and MITRE ATLAS mapping: `.claude/skills/security-reviewer/reference/ai-threat-model-attack-classes.md` §3.1 (sources: https://genai.owasp.org/llm-top-10/, https://atlas.mitre.org/)

@@ -1,9 +1,28 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "model": "sonnet",
-    "permissions": {
-    "defaultMode": "auto"
+  "permissions": {
+    "defaultMode": "default",
+    "deny": [
+      "Read(./**/.env)",
+      "Read(./**/.env.*)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)",
+      "Read(./**/credentials.json)",
+      "Read(./**/credentials.*)",
+      "Read(./**/id_rsa)",
+      "Read(./**/id_ed25519)",
+      "Read(./**/*.p12)",
+      "Read(./**/*.p8)"
+    ],
+    "allow": [
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git rev-parse *)"
+    ]
   },
+  "enableAllProjectMcpServers": false,
   "enabledPlugins": {
     "security-guidance@claude-plugins-official": true
   },
@@ -141,6 +160,39 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/skill-invocation-telemetry.py --hook",
             "timeout": 5,
             "onFailure": "continue"
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|Delete|StrReplace",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/check-control-plane-edit.py",
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Shell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/check-control-plane-bash.py",
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/scripts/pre-mcp-failclosed.sh",
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       }

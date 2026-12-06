@@ -46,7 +46,7 @@ Report `✅ Skill security scan passed — [filename]` with the patterns checked
 
 ### Scope: Our MCP Servers
 
-Approved servers: `.claude/mcp-allowlist.txt` + `.claude/mcp-config.sha256` (`session-mcp-governance.sh` warns on drift). Why each was approved and its risk: `.claude/skills/security-reviewer/reference/mcp-security.md` §7. A new server passes the scan above before it is added to both. Servers that need care per use (elevated, archived or deprecated): `postgres`, `docker`, `voicemode`, `stripe`, `gcp-*`, `firestore`, `cloud-sql-*`, `cloud-storage`, `mobile-mcp`, `appstore-connect`, `google-play-developer`. Confirm scope, project and credentials before each use; never point them at production data.
+Approved servers: `.claude/mcp-allowlist.txt` + `.claude/mcp-config.sha256`. `session-mcp-governance.sh` is **advisory** (SessionStart). Tool execution is denied by PreToolUse `pre-mcp-failclosed.sh` when the server is missing, unallowlisted, or the `.mcp.json` hash drifted. Why each was approved and its risk: `.claude/skills/security-reviewer/reference/mcp-security.md` §7. A new server passes the scan above before it is added to both. Servers that need care per use (elevated, archived or deprecated): `postgres`, `docker`, `voicemode`, `stripe`, `gcp-*`, `firestore`, `cloud-sql-*`, `cloud-storage`, `mobile-mcp`, `appstore-connect`, `google-play-developer`. Confirm scope, project and credentials before each use; never point them at production data.
 
 ## P1 — Skill Trigger Routing
 

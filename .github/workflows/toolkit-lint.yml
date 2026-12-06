@@ -62,6 +62,12 @@ jobs:
           python3 .claude/scripts/check-ux-traceability.py --selftest
           python3 .claude/scripts/check-ux-traceability.py --check docs/plans/2026-12-05-ui-ux-standards-traceability.md
 
+      - name: AISEC traceability matrix (owner phrases present, matrix current; S2 still forbids shipping the import)
+        run: |
+          python3 .claude/scripts/check-aisec-traceability.py --selftest
+          python3 .claude/scripts/check-aisec-traceability.py --check docs/plans/2026-12-05-ai-security-traceability.md
+          python3 .claude/scripts/apply-aisec-hook-registration.py --check
+
   ai-asset-gates:
     name: AI asset validators (golden data, eval gate, prompts, governance, model registry, memory, attack classes)
     runs-on: ubuntu-latest

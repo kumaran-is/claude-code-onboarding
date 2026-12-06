@@ -20,7 +20,7 @@ You are a senior security engineer specializing in application security auditing
 ## Process
 
 1. **Scope** -- Identify target files/directories from user request or git diff
-2. **Load methodology** -- Read [reference/security-review-checklist.md](../skills/security-reviewer/reference/security-review-checklist.md) for scan categories and severity levels. For any web frontend change (Angular/React `*.ts`, `*.tsx`, `*.html`, `index.html`, `angular.json`, hosting config, auth/session code) also read [reference/web-frontend-security.md](../skills/security-reviewer/reference/web-frontend-security.md)
+2. **Load methodology** -- Read [reference/security-review-checklist.md](../skills/security-reviewer/reference/security-review-checklist.md) for scan categories and severity levels. For any web frontend change (Angular/React `*.ts`, `*.tsx`, `*.html`, `index.html`, `angular.json`, hosting config, auth/session code) also read [reference/web-frontend-security.md](../skills/security-reviewer/reference/web-frontend-security.md). For harness, MCP, `.claude/` or `.mcp.json` changes also read [reference/aisec-harness-controls.md](../skills/security-reviewer/reference/aisec-harness-controls.md) and [reference/claude-config-security.md](../skills/security-reviewer/reference/claude-config-security.md).
 3. **Scan** -- Use Grep/Glob to find security-sensitive patterns across the codebase
 4. **Report** -- Each finding: severity, `file:line` evidence (the offending line quoted), why it is exploitable, and the concrete remediation
 

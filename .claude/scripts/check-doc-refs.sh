@@ -13,7 +13,7 @@
 #       YYYY) are skipped: they name a file the reader creates.
 #   S1  At least one Markdown file was scanned (an empty scan fails instead of reporting clean).
 #   S2  Source independence: no installed file (anything outside docs/plans/) names or ships the temporary
-#       UI/UX source documents (by file name or their local import folder). Provenance may live only in docs/plans/.
+#       UI/UX or AI-security source documents (by file name or their local import folder). Provenance may live only in docs/plans/.
 #
 # Usage: check-doc-refs.sh [--root <repo>] | --selftest     Exit 0 = clean, 1 = violations, 2 = usage / nothing scanned.
 set -uo pipefail
@@ -34,7 +34,10 @@ HTML_ANCHOR = re.compile(r"<a\s+[^>]*(?:name|id)=\"([^\"]+)\"", re.I)
 # Fragments are joined so this script never matches itself.
 SEP = r"[\s_\-]*"  # space, hyphen and underscore spellings are the same name
 SOURCE_NAMES = re.compile("|".join([f"Enterprise{SEP}Experience", f"ui{SEP}design{SEP}prompt{SEP}principles",
-                                    f"claude{SEP}code{SEP}ui{SEP}ux{SEP}toolkit", "book/" + "UI-Design"]), re.I)
+                                    f"claude{SEP}code{SEP}ui{SEP}ux{SEP}toolkit", "book/" + "UI-Design",
+                                    f"Enterprise{SEP}AI{SEP}Security{SEP}Principles",
+                                    "book/" + "AI/AI-security",
+                                    "mydrive/work/book/" + "AI/AI-security"]), re.I)
 TEXT_EXT = (".md", ".sh", ".py", ".yml", ".yaml", ".json", ".txt", ".tsv", ".toml", ".js", ".ts", ".dart", ".html", ".css")
 
 
@@ -246,6 +249,27 @@ def selftest():
         os.remove(os.path.join(tmp, ".claude/temp/ignored.md"))
         os.remove(os.path.join(tmp, ".claude/skills/demo/leak.md"))
         os.remove(os.path.join(tmp, ".claude/scripts/shipped" + "/ui_design" + "_prompt_principles.md"))
+        sec_leak = "See Enterprise" + " AI Security Principles v1.2.0.\n"
+        write(".claude/skills/demo/aisec-leak.md", sec_leak)
+        write("docs/plans/aisec-matrix.md", sec_leak)
+        write(".claude/skills/demo/path-leak.md", "Load /Users/x/mydrive/work/book/" + "AI/AI-security/guide.md\n")
+        write("docs/security/Enter" + "prise_AI_Sec" + "urity_Principles_and_Engineering_Standard.md", "must-not-ship\n")
+        buf_sec = io.StringIO()
+        with contextlib.redirect_stdout(buf_sec):
+            run(tmp)
+        out_sec = buf_sec.getvalue()
+        for label, needle, want in [
+            ("positive S2: installed file naming the AI-security source is flagged", "S2 .claude/skills/demo/aisec-leak.md:1", True),
+            ("positive S2: operational path to AI-security import fails", "S2 .claude/skills/demo/path-leak.md:1", True),
+            ("positive S2: docs/security copy of the import must not be shipped", "must not be shipped", True),
+            ("negative S2: docs/plans AI-security provenance is allowed", "docs/plans/aisec-matrix.md", False),
+        ]:
+            ok = (needle in out_sec) == want
+            print(f"  {'ok  ' if ok else 'FAIL'} {label}")
+            fail |= not ok
+        os.remove(os.path.join(tmp, ".claude/skills/demo/aisec-leak.md"))
+        os.remove(os.path.join(tmp, ".claude/skills/demo/path-leak.md"))
+        os.remove(os.path.join(tmp, "docs/security/Enter" + "prise_AI_Sec" + "urity_Principles_and_Engineering_Standard.md"))
         write("README.md", "# Top\n[ok](.claude/skills/demo/SKILL.md#demo)\n")
         with contextlib.redirect_stdout(io.StringIO()):
             rc_clean = run(tmp)

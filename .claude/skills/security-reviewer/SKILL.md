@@ -48,6 +48,7 @@ Read [reference/security-review-checklist.md](reference/security-review-checklis
 | [reference/ai-red-team-cases-and-gates.md](reference/ai-red-team-cases-and-gates.md) | Companion to the threat model (its §7, §8, §12, §13): red-team case authoring and the finding → regression-case loop, T0–T3 security review gates, the verified mocked-provider attack-class fixture, adoption checklist | Writing or reviewing red-team cases; setting per-tier security gates; adopting the threat model |
 | [reference/mcp-security.md](reference/mcp-security.md) | MCP spec MUST vs recommended practice, MCP server and tool-execution severities, `.mcp.json` review | Any MCP server, MCP tool or `.mcp.json` change |
 | [reference/claude-config-security.md](reference/claude-config-security.md) | Claude Code config audit: allow-rule worst cases, deny-rule bypasses, guard hooks that fail open (exit codes, unquoted paths), MCP pins and argv secrets, agent permission modes; commands that derive the current state | Before committing any `.claude/` or `.mcp.json` change |
+| [reference/aisec-harness-controls.md](reference/aisec-harness-controls.md) | Installed AISEC-01–50 harness controls, A0–A4 mapping onto ai-governance, MCP PreToolUse vs SessionStart, control-plane deny, residuals | Harness, MCP, control-plane, autonomy, or `/audit-security` on AI-enabled work |
 
 ## Error Handling
 

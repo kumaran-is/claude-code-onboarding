@@ -1,0 +1,661 @@
+#!/usr/bin/env python3
+"""Idempotent installer: register AISEC PreToolUse hooks and merge a safe permission posture.
+
+Write/Edit of settings.json is blocked from the agent control plane; this script is the
+authorized installer. Never writes ~/.claude or settings.local.json.
+
+  --dry-run   preview material changes; write nothing
+  --check     exit 1 when required matchers, onFailure=block, a safe posture, or local
+              unsafe keys (bypassPermissions, enableAllProjectMcpServers=true) are missing
+  --apply     merge hooks + permission posture (preserves stronger existing settings)
+  --profile low-risk   optional extra allow rules; never bypassPermissions / never auto
+  --root DIR  project root (default: cwd)
+
+Fresh onboarding: project defaultMode auto is ineffective (Claude Code ≥ 2.1.257) and is
+migrated to default. enableAllProjectMcpServers is set false. bypassPermissions and
+blanket MCP auto-start are conflicts and are not overwritten. --check does not claim
+secure installation readiness while those local keys remain.
+Test: python3 .claude/scripts/apply-aisec-hook-registration.py --selftest
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+REQUIRED = [
+    {
+        "matcher": "Write|Edit|MultiEdit|Delete|StrReplace",
+        "command_suffix": ".claude/scripts/check-control-plane-edit.py",
+    },
+    {
+        "matcher": "Bash|Shell",
+        "command_suffix": ".claude/scripts/check-control-plane-bash.py",
+    },
+    {
+        "matcher": "mcp__.*",
+        "command_suffix": ".claude/scripts/pre-mcp-failclosed.sh",
+    },
+]
+
+FRESH_DENY = [
+    "Read(./**/.env)",
+    "Read(./**/.env.*)",
+    "Read(./**/*.pem)",
+    "Read(./**/*.key)",
+    "Read(./**/credentials.json)",
+    "Read(./**/credentials.*)",
+    "Read(./**/id_rsa)",
+    "Read(./**/id_ed25519)",
+    "Read(./**/*.p12)",
+    "Read(./**/*.p8)",
+]
+FRESH_ALLOW = [
+    "Bash(git status)",
+    "Bash(git diff *)",
+    "Bash(git log *)",
+    "Bash(git rev-parse *)",
+]
+LOW_RISK_ALLOW = [
+    "Bash(python3 .claude/scripts/* --selftest)",
+    "Bash(python3 .claude/scripts/* --check)",
+    "Bash(bash .claude/hooks/* --selftest)",
+    "Bash(bash .claude/scripts/* --selftest)",
+]
+UNSAFE_MODES = {"bypassPermissions"}
+INEFFECTIVE_PROJECT_MODES = {"auto"}
+FRESH_MODE = "default"
+
+
+def entries() -> list[dict]:
+    return [
+        {
+            "matcher": "Write|Edit|MultiEdit|Delete|StrReplace",
+            "hooks": [{
+                "type": "command",
+                "command": 'python3 "$CLAUDE_PROJECT_DIR"/.claude/scripts/check-control-plane-edit.py',
+                "timeout": 10,
+                "onFailure": "block",
+            }],
+        },
+        {
+            "matcher": "Bash|Shell",
+            "hooks": [{
+                "type": "command",
+                "command": 'python3 "$CLAUDE_PROJECT_DIR"/.claude/scripts/check-control-plane-bash.py',
+                "timeout": 10,
+                "onFailure": "block",
+            }],
+        },
+        {
+            "matcher": "mcp__.*",
+            "hooks": [{
+                "type": "command",
+                "command": '"$CLAUDE_PROJECT_DIR"/.claude/scripts/pre-mcp-failclosed.sh',
+                "timeout": 10,
+                "onFailure": "block",
+            }],
+        },
+    ]
+
+
+def command_of(block: dict) -> str:
+    hooks = block.get("hooks") or []
+    if not hooks:
+        return ""
+    return str(hooks[0].get("command") or "")
+
+
+def hook0(block: dict) -> dict:
+    hooks = block.get("hooks") or []
+    if not hooks or not isinstance(hooks[0], dict):
+        return {}
+    return hooks[0]
+
+
+def has_registration(pre: list, spec: dict) -> bool:
+    for block in pre:
+        if block.get("matcher") != spec["matcher"]:
+            continue
+        if spec["command_suffix"] not in command_of(block):
+            continue
+        h0 = hook0(block)
+        return h0.get("onFailure") == "block" and int(h0.get("timeout") or 0) >= 1
+    return False
+
+
+def missing_hooks(settings: dict) -> list[str]:
+    pre = ((settings.get("hooks") or {}).get("PreToolUse") or [])
+    return [s["command_suffix"] for s in REQUIRED if not has_registration(pre, s)]
+
+
+def apply_hooks(settings: dict) -> list[str]:
+    pre = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
+    added: list[str] = []
+    for spec, block in zip(REQUIRED, entries()):
+        found = False
+        for existing in pre:
+            if spec["command_suffix"] not in command_of(existing):
+                continue
+            found = True
+            h0 = hook0(existing)
+            if existing.get("matcher") != spec["matcher"]:
+                existing["matcher"] = spec["matcher"]
+                added.append(spec["command_suffix"] + " matcher->" + spec["matcher"])
+            if h0.get("onFailure") != "block" or "timeout" not in h0:
+                if existing.get("hooks"):
+                    existing["hooks"][0]["onFailure"] = "block"
+                    existing["hooks"][0].setdefault("timeout", 10)
+                added.append(spec["command_suffix"] + " onFailure->block")
+            break
+        if not found:
+            pre.append(block)
+            added.append(spec["command_suffix"])
+    return added
+
+
+def merge_permissions(settings: dict, *, profile: str | None) -> tuple[list[dict], bool]:
+    """Return (reports, conflict). Never removes existing deny/allow. Never writes user settings."""
+    reports: list[dict] = []
+    conflict = False
+    perm = settings.setdefault("permissions", {})
+    if not isinstance(perm, dict):
+        reports.append({"severity": "conflict", "msg": "permissions is not an object; not overwritten"})
+        return reports, True
+    mode = perm.get("defaultMode")
+    if mode in UNSAFE_MODES:
+        reports.append({
+            "severity": "conflict",
+            "msg": "permissions.defaultMode is bypassPermissions: unsafe and not overwritten. "
+                   "Remediate to default in a human-edited settings.json. Project-level "
+                   "bypassPermissions does not take effect on Claude Code ≥ 2.1.257.",
+        })
+        conflict = True
+    elif mode in INEFFECTIVE_PROJECT_MODES or mode is None:
+        reports.append({
+            "severity": "change",
+            "msg": f"defaultMode {mode!r} → {FRESH_MODE} "
+                   "(project auto/bypassPermissions do not take effect ≥ 2.1.257; default does)",
+        })
+        perm["defaultMode"] = FRESH_MODE
+    else:
+        reports.append({"severity": "keep", "msg": f"defaultMode {mode!r} preserved"})
+
+    deny = list(perm.get("deny") or [])
+    for rule in FRESH_DENY:
+        if rule not in deny:
+            reports.append({"severity": "add", "msg": f"deny {rule}"})
+            deny.append(rule)
+    perm["deny"] = deny
+
+    allow = list(perm.get("allow") or [])
+    migrating_fresh = (not allow) and (mode in INEFFECTIVE_PROJECT_MODES or mode is None)
+    if migrating_fresh:
+        for rule in FRESH_ALLOW:
+            if rule not in allow:
+                reports.append({"severity": "add", "msg": f"allow {rule}"})
+                allow.append(rule)
+    elif allow:
+        reports.append({"severity": "keep", "msg": "existing allow list preserved (not expanded by default)"})
+    else:
+        reports.append({
+            "severity": "keep",
+            "msg": "empty allow list preserved (narrower than adding defaults; unmatched tools ask)",
+        })
+    if profile == "low-risk":
+        for rule in LOW_RISK_ALLOW:
+            if rule not in allow:
+                reports.append({"severity": "add", "msg": f"allow {rule} (explicit low-risk profile)"})
+                allow.append(rule)
+    if allow:
+        perm["allow"] = allow
+    return reports, conflict
+
+
+def merge_mcp_startup(settings: dict) -> tuple[list[dict], bool]:
+    """Fresh default is false. True is a conflict and is never overwritten."""
+    reports: list[dict] = []
+    val = settings.get("enableAllProjectMcpServers")
+    if val is True:
+        reports.append({
+            "severity": "conflict",
+            "msg": "enableAllProjectMcpServers=true starts MCP processes before PreToolUse; "
+                   "not overwritten. Set false in a human-edited settings.json.",
+        })
+        return reports, True
+    if val is False:
+        reports.append({"severity": "keep", "msg": "enableAllProjectMcpServers false preserved"})
+        return reports, False
+    settings["enableAllProjectMcpServers"] = False
+    reports.append({
+        "severity": "change",
+        "msg": "enableAllProjectMcpServers → false (fresh default; no blanket project MCP auto-start)",
+    })
+    return reports, False
+
+
+def check_posture(settings: dict) -> list[str]:
+    fails: list[str] = []
+    fails.extend("missing " + m for m in missing_hooks(settings))
+    perm = settings.get("permissions") or {}
+    mode = perm.get("defaultMode")
+    if mode in UNSAFE_MODES:
+        fails.append("unsafe defaultMode bypassPermissions")
+    if mode in INEFFECTIVE_PROJECT_MODES:
+        fails.append("ineffective project defaultMode auto (migrate to default)")
+    deny = perm.get("deny") or []
+    for rule in FRESH_DENY:
+        if rule not in deny:
+            fails.append("missing deny " + rule)
+    if settings.get("enableAllProjectMcpServers") is True:
+        fails.append("unsafe enableAllProjectMcpServers=true")
+    return fails
+
+
+def _load_local(root: Path) -> tuple[dict | None, str | None]:
+    local = root / ".claude" / "settings.local.json"
+    if not local.is_file():
+        return None, None
+    try:
+        data = json.loads(local.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None, f"unreadable {local} (not overwritten)"
+    if not isinstance(data, dict):
+        return None, f"malformed {local} (not overwritten)"
+    return data, None
+
+
+def local_conflicts(root: Path) -> list[str]:
+    """Blocking local issues. Never writes the local file."""
+    data, err = _load_local(root)
+    if err:
+        return ["CONFLICT " + err]
+    if data is None:
+        return []
+    out: list[str] = []
+    perm = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
+    mode = perm.get("defaultMode")
+    if mode in UNSAFE_MODES:
+        out.append(
+            "CONFLICT .claude/settings.local.json defaultMode bypassPermissions; "
+            "not overwritten; remediate to default before claiming secure installation"
+        )
+    if data.get("enableAllProjectMcpServers") is True:
+        out.append(
+            "CONFLICT .claude/settings.local.json enableAllProjectMcpServers=true "
+            "starts MCP processes before PreToolUse; not overwritten; set false "
+            "and keep only enabledMcpjsonServers before claiming secure installation"
+        )
+    return out
+
+
+def local_warnings(root: Path) -> list[str]:
+    """Non-blocking local notes; never write them."""
+    data, err = _load_local(root)
+    if err:
+        return []
+    if data is None:
+        return []
+    out: list[str] = []
+    perm = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
+    mode = perm.get("defaultMode")
+    if mode in INEFFECTIVE_PROJECT_MODES:
+        out.append(
+            "WARN .claude/settings.local.json defaultMode auto was not overwritten; "
+            "project-scope auto does not take effect on Claude Code ≥ 2.1.257"
+        )
+    return out
+
+
+def load_settings(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def dump_settings(path: Path, settings: dict) -> None:
+    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+
+def preview(hook_adds: list[str], reports: list[dict], conflict: bool, *, written: bool = False) -> str:
+    lines = [
+        "AISEC installer result:" if written else "AISEC installer preview (no files written):",
+    ]
+    if hook_adds:
+        lines.append("  hooks: " + ", ".join(hook_adds))
+    else:
+        lines.append("  hooks: already registered")
+    for r in reports:
+        lines.append(f"  {r['severity']}: {r['msg']}")
+    lines.append("  never writes ~/.claude or .claude/settings.local.json")
+    if conflict:
+        lines.append("  CONFLICT: existing unsafe permission or MCP startup mode preserved; human remediation required")
+    return "\n".join(lines)
+
+
+def apply_to(settings: dict, *, profile: str | None) -> tuple[list[str], list[dict], bool]:
+    hook_adds = apply_hooks(settings)
+    reports, conflict = merge_permissions(settings, profile=profile)
+    mcp_reports, mcp_conflict = merge_mcp_startup(settings)
+    reports.extend(mcp_reports)
+    return hook_adds, reports, conflict or mcp_conflict
+
+
+def selftest() -> int:
+    fail = 0
+    tmp = Path("/tmp/aisec-hook-reg-selftest")
+    tmp.mkdir(parents=True, exist_ok=True)
+
+    def check(name: str, cond: bool, detail: str = "") -> None:
+        nonlocal fail
+        if cond:
+            print(f"  ok   {name}")
+        else:
+            print(f"  FAIL {name} {detail}")
+            fail += 1
+
+    fixture = tmp / "settings.json"
+    fixture.write_text(json.dumps({
+        "permissions": {"defaultMode": "auto"},
+        "hooks": {"PreToolUse": [
+            {"matcher": "Write|Edit", "hooks": [{"type": "command", "command": "old.sh"}]},
+        ]},
+    }), encoding="utf-8")
+    original = fixture.read_text(encoding="utf-8")
+    dry = json.loads(original)
+    apply_to(dry, profile=None)
+    check("dry-run in-memory only until dump", fixture.read_text(encoding="utf-8") == original)
+
+    live = json.loads(original)
+    added, reports, conflict = apply_to(live, profile=None)
+    dump_settings(fixture, live)
+    data = load_settings(fixture)
+    check("positive: apply registers all three matchers", not missing_hooks(data), str(missing_hooks(data)))
+    check("positive: defaultMode migrated auto→default", data["permissions"]["defaultMode"] == "default")
+    check("positive: secret Read denies present", all(r in data["permissions"]["deny"] for r in FRESH_DENY))
+    check("positive: narrow git allow on fresh auto", "Bash(git status)" in data["permissions"]["allow"])
+    check("positive: fresh apply sets enableAllProjectMcpServers false", data.get("enableAllProjectMcpServers") is False)
+    check("no conflict on fresh auto", conflict is False)
+    added2, _, _ = apply_to(data, profile=None)
+    check("negative: second apply idempotent", added2 == [], str(added2))
+
+    migrate = tmp / "migrate.json"
+    migrate.write_text(json.dumps({"hooks": {"PreToolUse": [
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": "python3 x/.claude/scripts/check-control-plane-bash.py"}]},
+        {"matcher": "Write|Edit|MultiEdit", "hooks": [{"type": "command", "command": "python3 x/.claude/scripts/check-control-plane-edit.py"}]},
+        {"matcher": "mcp__.*", "hooks": [{"type": "command", "command": "x/.claude/scripts/pre-mcp-failclosed.sh"}]},
+    ]}}), encoding="utf-8")
+    mdata = load_settings(migrate)
+    apply_to(mdata, profile=None)
+    dump_settings(migrate, mdata)
+    migrated = load_settings(migrate)
+    check("migrate Bash→Bash|Shell and Write matcher to include Delete|StrReplace", not missing_hooks(migrated), str(missing_hooks(migrated)))
+    check("onFailure block after migrate", all(has_registration(migrated["hooks"]["PreToolUse"], s) for s in REQUIRED))
+
+    existing = tmp / "existing.json"
+    existing.write_text(json.dumps({
+        "permissions": {
+            "defaultMode": "default",
+            "deny": ["Read(./**/.env)", "Bash(rm -rf *)"],
+            "allow": ["Bash(git status)"],
+        },
+        "hooks": {"PreToolUse": []},
+    }), encoding="utf-8")
+    edata = load_settings(existing)
+    _, ereports, _ = apply_to(edata, profile=None)
+    check("existing default preserved", edata["permissions"]["defaultMode"] == "default")
+    check("existing extra deny preserved", "Bash(rm -rf *)" in edata["permissions"]["deny"])
+    check("existing allow not expanded", edata["permissions"]["allow"] == ["Bash(git status)"])
+
+    unsafe = tmp / "unsafe.json"
+    unsafe.write_text(json.dumps({
+        "permissions": {"defaultMode": "bypassPermissions"},
+        "hooks": {"PreToolUse": []},
+    }), encoding="utf-8")
+    udata = load_settings(unsafe)
+    _, ureports, uconflict = apply_to(udata, profile=None)
+    check("unsafe bypassPermissions not overwritten", udata["permissions"]["defaultMode"] == "bypassPermissions")
+    check("unsafe reported as conflict", uconflict is True)
+    ufails = check_posture(udata)
+    check("check fails on bypassPermissions", any("bypassPermissions" in f for f in ufails), str(ufails))
+
+    blanket = {
+        "enableAllProjectMcpServers": True,
+        "permissions": {"defaultMode": "default", "deny": list(FRESH_DENY), "allow": list(FRESH_ALLOW)},
+        "hooks": {"PreToolUse": []},
+    }
+    bdata = json.loads(json.dumps(blanket))
+    _, _, bconflict = apply_to(bdata, profile=None)
+    check("committed enableAllProjectMcpServers=true not overwritten", bdata.get("enableAllProjectMcpServers") is True)
+    check("committed blanket MCP auto-start is conflict", bconflict is True)
+    bfails = check_posture(bdata)
+    check("check fails on committed enableAllProjectMcpServers", any("enableAllProjectMcpServers" in f for f in bfails), str(bfails))
+
+    home = tmp / "fake-home"
+    home.mkdir(exist_ok=True)
+    marker = home / ".claude"
+    os.environ["HOME"] = str(home)
+    apply_to(json.loads(original), profile=None)
+    check("never creates ~/.claude", not marker.exists())
+
+    profiled = json.loads(original)
+    apply_to(profiled, profile="low-risk")
+    check(
+        "low-risk profile adds bounded selftest allow",
+        "Bash(python3 .claude/scripts/* --selftest)" in profiled["permissions"]["allow"],
+    )
+    check("low-risk never sets bypassPermissions", profiled["permissions"]["defaultMode"] != "bypassPermissions")
+    check("low-risk never sets auto", profiled["permissions"]["defaultMode"] != "auto")
+    check("low-risk never sets enableAllProjectMcpServers true", profiled.get("enableAllProjectMcpServers") is not True)
+    try:
+        parse_args(["--check", "--apply"])
+        check("parse_args rejects --check --apply", False)
+    except SystemExit as exc:
+        check("parse_args rejects --check --apply", exc.code == 2, str(exc.code))
+
+    def invoke(args: list[str]) -> tuple[int, str]:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(args)
+        return rc, buf.getvalue()
+
+    def write_project(base: Path, committed: dict, local: dict | None = None) -> None:
+        claude = base / ".claude"
+        claude.mkdir(parents=True)
+        dump_settings(claude / "settings.json", committed)
+        if local is not None:
+            dump_settings(claude / "settings.local.json", local)
+
+    with tempfile.TemporaryDirectory(prefix="aisec-installer-") as raw:
+        root = Path(raw)
+        write_project(root, {
+            "permissions": {"defaultMode": "auto"},
+            "hooks": {"PreToolUse": []},
+        })
+        rc, out = invoke(["--apply", "--root", str(root)])
+        applied = load_settings(root / ".claude" / "settings.json")
+        check("fixture fresh --apply exit 0", rc == 0, out)
+        check("fixture fresh --apply writes defaultMode default", applied["permissions"]["defaultMode"] == "default")
+        check("fixture fresh --apply writes enableAllProjectMcpServers false", applied.get("enableAllProjectMcpServers") is False)
+        check("fixture fresh --apply registers hooks", not missing_hooks(applied), str(missing_hooks(applied)))
+        before = (root / ".claude" / "settings.json").read_text(encoding="utf-8")
+        rc2, out2 = invoke(["--apply", "--root", str(root)])
+        after = (root / ".claude" / "settings.json").read_text(encoding="utf-8")
+        check("fixture idempotent --apply does not rewrite", before == after and rc2 == 0, out2)
+        rc3, out3 = invoke(["--check", "--root", str(root)])
+        check("fixture --check passes after fresh apply", rc3 == 0, out3)
+
+        merge_root = root / "merge"
+        write_project(merge_root, {
+            "permissions": {
+                "defaultMode": "default",
+                "deny": ["Read(./**/.env)", "Bash(rm -rf *)"],
+                "allow": ["Bash(git status)"],
+            },
+            "enableAllProjectMcpServers": False,
+            "hooks": {"PreToolUse": []},
+        })
+        rc, out = invoke(["--apply", "--root", str(merge_root)])
+        merged = load_settings(merge_root / ".claude" / "settings.json")
+        check("fixture merge extra deny preserved", "Bash(rm -rf *)" in merged["permissions"]["deny"], out)
+        check("fixture merge allow not expanded", merged["permissions"]["allow"] == ["Bash(git status)"], out)
+        check("fixture merge MCP false preserved", merged.get("enableAllProjectMcpServers") is False)
+
+        conflict_root = root / "conflict-bypass"
+        write_project(conflict_root, {
+            "permissions": {"defaultMode": "bypassPermissions"},
+            "hooks": {"PreToolUse": []},
+        })
+        original_conflict = (conflict_root / ".claude" / "settings.json").read_text(encoding="utf-8")
+        rc, out = invoke(["--apply", "--root", str(conflict_root)])
+        check("fixture --apply bypassPermissions does not write", (conflict_root / ".claude" / "settings.json").read_text(encoding="utf-8") == original_conflict)
+        check("fixture --apply bypassPermissions exits 1", rc == 1, out)
+        rc, out = invoke(["--check", "--root", str(conflict_root)])
+        check("fixture --check bypassPermissions exits 1", rc == 1, out)
+
+        mcp_root = root / "conflict-mcp"
+        write_project(mcp_root, {
+            "permissions": {"defaultMode": "default", "deny": list(FRESH_DENY), "allow": list(FRESH_ALLOW)},
+            "enableAllProjectMcpServers": True,
+            "hooks": {"PreToolUse": []},
+        })
+        original_mcp = (mcp_root / ".claude" / "settings.json").read_text(encoding="utf-8")
+        rc, out = invoke(["--apply", "--root", str(mcp_root)])
+        check("fixture --apply does not overwrite committed MCP auto-start", (mcp_root / ".claude" / "settings.json").read_text(encoding="utf-8") == original_mcp)
+        check("fixture --apply committed MCP auto-start exits 1", rc == 1, out)
+        rc, out = invoke(["--check", "--root", str(mcp_root)])
+        check("fixture --check committed MCP auto-start exits 1", rc == 1, out)
+
+        local_root = root / "local-mcp"
+        write_project(
+            local_root,
+            applied,
+            {
+                "enableAllProjectMcpServers": True,
+                "enabledMcpjsonServers": ["github"],
+                "permissions": {"defaultMode": "default"},
+            },
+        )
+        local_path = local_root / ".claude" / "settings.local.json"
+        local_before = local_path.read_text(encoding="utf-8")
+        committed_before = (local_root / ".claude" / "settings.json").read_text(encoding="utf-8")
+        rc, out = invoke(["--check", "--root", str(local_root)])
+        check("fixture --check local MCP auto-start exits 1", rc == 1 and "enableAllProjectMcpServers" in out, out)
+        check("fixture --check does not write local MCP config", local_path.read_text(encoding="utf-8") == local_before)
+        rc, out = invoke(["--apply", "--root", str(local_root)])
+        check("fixture --apply does not write local MCP config", local_path.read_text(encoding="utf-8") == local_before)
+        check("fixture --apply local MCP auto-start exits 1", rc == 1, out)
+        check("fixture --apply preserves local enabledMcpjsonServers", json.loads(local_path.read_text(encoding="utf-8")).get("enabledMcpjsonServers") == ["github"])
+        check("fixture --apply does not rewrite committed when only local is unsafe", (local_root / ".claude" / "settings.json").read_text(encoding="utf-8") == committed_before)
+
+        local_bypass = root / "local-bypass"
+        write_project(
+            local_bypass,
+            applied,
+            {"permissions": {"defaultMode": "bypassPermissions"}},
+        )
+        local_bypass_before = (local_bypass / ".claude" / "settings.local.json").read_text(encoding="utf-8")
+        rc, out = invoke(["--check", "--root", str(local_bypass)])
+        check("fixture --check local bypassPermissions exits 1", rc == 1 and "bypassPermissions" in out, out)
+        check("fixture --check does not write local bypassPermissions", (local_bypass / ".claude" / "settings.local.json").read_text(encoding="utf-8") == local_bypass_before)
+
+    print("selftest PASS" if fail == 0 else "selftest FAIL")
+    return 1 if fail else 0
+
+
+def parse_args(argv: list[str]) -> tuple[str, Path, str | None]:
+    action = "--dry-run"
+    root = Path(".").resolve()
+    profile: str | None = None
+    seen_action = False
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in {"--selftest", "--check", "--dry-run", "--apply"}:
+            if seen_action:
+                print("exactly one of --dry-run|--check|--apply|--selftest is allowed")
+                raise SystemExit(2)
+            action = a
+            seen_action = True
+            i += 1
+        elif a == "--root" and i + 1 < len(argv):
+            root = Path(argv[i + 1]).resolve()
+            i += 2
+        elif a == "--profile" and i + 1 < len(argv):
+            profile = argv[i + 1]
+            i += 2
+        else:
+            print("usage: apply-aisec-hook-registration.py [--root DIR] [--profile low-risk] [--dry-run|--check|--apply|--selftest]")
+            raise SystemExit(2)
+    if profile not in {None, "low-risk"}:
+        print("unsupported --profile (supported: low-risk)")
+        raise SystemExit(2)
+    return action, root, profile
+
+
+def main(argv: list[str]) -> int:
+    if argv and argv[0] == "--selftest":
+        return selftest()
+    action, root, profile = parse_args(argv)
+    path = root / ".claude" / "settings.json"
+    if not path.is_file():
+        print(f"FAIL missing {path}")
+        return 1
+    settings = load_settings(path)
+    loc = local_conflicts(root)
+    warns = local_warnings(root)
+    if action == "--check":
+        fails = check_posture(settings)
+        if fails or loc:
+            print("FAIL AISEC installer check: " + "; ".join(fails + loc))
+            for w in warns:
+                print(w)
+            return 1
+        print(
+            "ok AISEC PreToolUse matchers registered; permission posture is default "
+            "(not auto/bypassPermissions); no blanket MCP auto-start in local or committed settings"
+        )
+        for w in warns:
+            print(w)
+        return 0
+    preview_settings = json.loads(path.read_text(encoding="utf-8"))
+    hook_adds, reports, conflict = apply_to(preview_settings, profile=profile)
+    if action == "--dry-run":
+        print(preview(hook_adds, reports, conflict, written=False))
+        for c in loc:
+            print(c)
+        for w in warns:
+            print(w)
+        return 1 if conflict or loc else 0
+    if conflict:
+        print(preview(hook_adds, reports, conflict, written=False))
+        print("BLOCKED: unsafe existing permission or MCP startup mode; not writing. Human remediation required.")
+        for c in loc:
+            print(c)
+        for w in warns:
+            print(w)
+        return 1
+    material = bool(hook_adds) or any(r["severity"] in {"add", "change"} for r in reports)
+    if material:
+        dump_settings(path, preview_settings)
+        print(preview(hook_adds, reports, conflict, written=True))
+        print(f"wrote {path}")
+    else:
+        print(preview(hook_adds, reports, conflict, written=False))
+        print("already registered; no write")
+    if loc:
+        print("BLOCKED: local security configuration is unsafe and was not overwritten. Human remediation required.")
+        for c in loc:
+            print(c)
+        for w in warns:
+            print(w)
+        return 1
+    for w in warns:
+        print(w)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

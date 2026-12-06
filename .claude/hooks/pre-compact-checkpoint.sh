@@ -197,8 +197,8 @@ selftest() {
   else
     echo "  FAIL settings.json does not register PreCompact -> pre-compact-checkpoint.sh"; fail=1
   fi
-  if jq -e '.permissions.defaultMode == "auto" and ((.permissions | keys) == ["defaultMode"])' "$settings" >/dev/null 2>&1; then
-    echo "  ok   regression: settings.json permissions unchanged (defaultMode auto only)"
+  if jq -e '.permissions.defaultMode == "default" and (.permissions.deny | type == "array") and (.permissions.bypassPermissions | not)' "$settings" >/dev/null 2>&1; then
+    echo "  ok   regression: settings.json permissions defaultMode default with deny list"
   else
     echo "  FAIL permissions drifted: $(jq -c '.permissions' "$settings")"; fail=1
   fi

@@ -20,6 +20,7 @@ Run a comprehensive security audit on the codebase.
    | Config / infrastructure | `/security-dependencies` + secrets check (step 3) + `.claude/skills/security-reviewer/reference/owasp-infrastructure-baseline.md` (SECURITY-01–SECURITY-15) |
    | Routine feature | This command + `/security-dependencies` |
    | Calls a model, retrieves, runs tools or renders model output | The rows for its other surfaces + the AI security checks in step 2 (`ai-security-reviewer` for a full AI review) |
+   | Harness / MCP / `.claude/` / `.mcp.json` | Control-plane and MCP PreToolUse (`aisec-harness-controls.md`); `apply-aisec-hook-registration.py --check`; do not treat SessionStart warnings as enforcement |
 
    **Remediation timelines** (findings and CVEs alike; they never relax the Lock Document rule in step 8):
 
@@ -141,9 +142,9 @@ Run a comprehensive security audit on the codebase.
 - Score: N/100 | Verdict: [Approved / Approved with Caveats / Partially Blocked / Blocked]
 ```
 
-8. **Write Lock Document** (only when the capped verdict is Approved or Approved with Caveats — 0 CRITICAL, 0 HIGH findings, and no step reported BLOCKED: an approval cannot cover a scan that did not run). Run this audit after the branch's last commit and do not commit the Lock Document: `/ship-check` looks it up by the short HEAD, so any later commit makes it report `LOCK: missing`:
+8. **Lock Document** (only when the capped verdict is Approved or Approved with Caveats — 0 CRITICAL, 0 HIGH findings, and no step reported BLOCKED: an approval cannot cover a scan that did not run). The agent **must not** Write `docs/approvals/` (control-plane deny). Print the Lock Document in the report; a **human** saves it after review. Automatic host approval is not independent human authorization. Run this audit after the branch's last commit and do not commit the Lock Document: `/ship-check` looks it up by the short HEAD, so any later commit makes it report `LOCK: missing`:
 
-   Write the file `docs/approvals/security-YYYY-MM-DD-<short-commit>.md` where:
+   A human saves `docs/approvals/security-YYYY-MM-DD-<short-commit>.md` where:
    - `YYYY-MM-DD` is today's date
    - `<short-commit>` is the output of `git rev-parse --short HEAD`
 

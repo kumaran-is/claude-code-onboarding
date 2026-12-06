@@ -30,3 +30,8 @@ shell: file content via Write	File content goes through Write/Edit, never a shel
 agents: pre-dispatch checklist	Before dispatching ANY agent
 agents: scaffold in main session	they **cannot** invoke slash commands
 agents: no scaffold-marker bypass	Never prefix an ad-hoc creator call with `CC_SCAFFOLD=`
+aisec: fail-closed evidence	Missing mandatory security evidence is FAIL
+aisec: supplementary unavailable	A missing supplementary detector is UNAVAILABLE
+aisec: dangerous combination	Private or restricted data + untrusted content + outbound communication
+aisec: mcp allowlist	MCP tools run only if the server is on the approved allowlist
+aisec: control-plane	Control-plane files require explicit human approval

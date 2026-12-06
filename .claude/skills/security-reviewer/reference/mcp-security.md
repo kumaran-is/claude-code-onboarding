@@ -116,6 +116,7 @@ Complements [claude-config-security.md](claude-config-security.md) §4 (MCP laun
 | Static bearer secret in `headers` where the server supports OAuth | MEDIUM | drop the header and use OAuth (Claude Code reports "OAuth fallback is disabled when headers.Authorization is set" on a rejected header) |
 | `npx -y pkg`, `pkg@latest`, `uvx --refresh` | MEDIUM | pin an exact version |
 | Write-capable server with `--tools=all` or a wildcard permission | MEDIUM | enable only the tools the workflow needs; restricted keys |
+| `enableAllProjectMcpServers: true` (committed or local) | HIGH | set false; keep only `enabledMcpjsonServers`. Processes can start before PreToolUse; names/hashes are not process identity |
 
 ## 5. Evidence a reviewer requires
 
@@ -136,7 +137,7 @@ Complements [claude-config-security.md](claude-config-security.md) §4 (MCP laun
 
 ## 7. MCP servers reviewed for this toolkit (risk register)
 
-The single source of truth for WHICH servers are approved is `.claude/mcp-allowlist.txt` with `.claude/mcp-config.sha256`; `session-mcp-governance.sh` warns at session start when `.mcp.json` drifts from them. This register records WHY each one was approved and its risk. Every `.mcp.json` server has exactly one row here (checked both ways by `.claude/scripts/check-mcp-register.sh`). A new server passes the scan-before-trust check (`.claude/rules/skill-triggers.md` §P0) before it gets a row, an allowlist entry and a refreshed hash.
+The single source of truth for WHICH servers are approved is `.claude/mcp-allowlist.txt` with `.claude/mcp-config.sha256`. `session-mcp-governance.sh` **warns** at session start when `.mcp.json` drifts from them (advisory, exit 0). PreToolUse `.claude/scripts/pre-mcp-failclosed.sh` (matcher `mcp__.*`, `onFailure: block`) **denies** unapproved, colliding, or drifted servers. A matching server name and config hash do not independently identify the executing process. This register records WHY each one was approved and its risk. Every `.mcp.json` server has exactly one row here (checked both ways by `.claude/scripts/check-mcp-register.sh`). A new server passes the scan-before-trust check (`.claude/rules/skill-triggers.md` §P0) before it gets a row, an allowlist entry and a refreshed hash.
 
 | MCP Server | Status | Risk Notes |
 |------------|--------|------------|

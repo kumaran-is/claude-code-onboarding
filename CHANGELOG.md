@@ -10,6 +10,8 @@ Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop
 
 ### Added
 
+- Integrated enterprise AI security standards (AISEC-01–50) into existing skills, agents, rules and workflows.
+- Added secure-by-default permissions, fail-closed MCP checks, control-plane safeguards, installer validation and security traceability.
 - **Skill-routing evals** — owner-tagged cases, pairwise owner-outrank, and description-collision checks in `check-skill-spec.py` (related-skills and family prefixes skipped). Eighteen activation cases, including pasted-inline TDD/review/debug and Maestro vs Playwright. COLLISION ERROR fails `lint-skills`; WARN does not.
 - **Harness self-checks** — workflow golden evals, in-memory skill ablation, papercut stubs, and opt-in skill-invocation telemetry (`CC_SKILL_TELEMETRY=1` only; prompts/args never stored).
 - **Skill anatomy (optional)** — Common Rationalizations, Red Flags, and Verify evidence. Applied to TDD, code-reviewer, and systematic-debugging only. Rejected skill proposals go in an ADR (`Status: Rejected`); kit extras stay in `metadata`.

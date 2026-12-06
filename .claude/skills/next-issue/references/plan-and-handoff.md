@@ -11,6 +11,10 @@ One stop per `--plan` run. Batch clarifying questions once before drafting. Do n
 
 Reuse-first and AC-to-live-code checks are mandatory in **content**, not in length. Effort `1`/`2`: a few lines citing grep. Effort `5`/`8`: full tables. A plan longer than the diff is a smell. Existing skill: `plan-mode-review`.
 
+## Security applicability
+
+Every `--plan` names trust boundaries, STRIDE/ATLAS-relevant threats, security acceptance criteria and required negative tests. Dispatch `threat-modeling-expert` when the story adds an attack surface. Harness vs application-runtime: do not add RAG, vector, gateway or model-registry dependencies to a conventional app. Map autonomy onto `ai-governance` A0–A4; harness A4 is denied.
+
 Every `--plan` output includes:
 
 - **Plan Verdict** — Engineering Fit (Right / Over / Under) · Effort `1/2/3/5/8` · Risk Low/Med/High

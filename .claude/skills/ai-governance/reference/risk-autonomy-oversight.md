@@ -15,6 +15,8 @@ Assessment inputs the schema requires (§2.4): data sensitivity, customer impact
 
 Do not compute the tier from a formula in code. The factors are recorded so a risk owner can justify the tier; the tier is a human decision [C].
 
+AISEC A0–A4 maps onto this table. Do not add a fourth autonomy model. Harness A4 is denied. Application-runtime A3+ stays conditional on the consuming project's approved architecture and independent authorization. Classify capabilities and operations, not only agents. Details: `security-reviewer/reference/aisec-harness-controls.md`.
+
 ## 2. Autonomy levels (§6.2)
 
 | Level | Definition | Typical evidence before declaring |

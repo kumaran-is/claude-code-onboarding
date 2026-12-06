@@ -12,6 +12,8 @@ Load `.claude/skills/next-issue/SKILL.md` and follow it. Angular/React Playwrigh
 
 Flutter/Dart implementation of an issue that changes `lib/` in a running app: after code edits, follow `.claude/skills/flutter-mobile/reference/dart-mcp-runtime.md` (DTD of this app, batched hot reload/restart, re-inspect). `/verify` remains the exit-code gate. Missing runtime session = NOT RUN. Do not enable Dart MCP `pub` / `launch_app` / Flutter Driver.
 
+Angular/React HTML/CSS/browser-API work: load `modern-web-guidance`, retrieve via `tools/modern-web-guidance/bin/mwg` (1.0.3), adapt with `angular-spa` / `react-spa`, then closed-loop inspect + Playwright (`modern-web-guidance/reference/closed-loop-verification.md`). `/verify` remains the exit-code gate. HMR/build/screenshot ≠ proof. Maestro stays native Flutter.
+
 ## 1. Gate
 
 ```bash

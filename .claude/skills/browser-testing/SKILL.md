@@ -6,7 +6,7 @@ agent: browser-testing
 context: fork
 metadata:
   triggers: browser testing, playwright, playwright test, playwright-cli, playwright cli, playwright test agents, playwright-test-planner, playwright-test-generator, playwright-test-healer, init-agents, E2E test, browser automation, Chrome DevTools, UI testing, end-to-end, login flow, axe, visual regression, toHaveScreenshot, flaky test, trace viewer
-  related-skills: angular-spa, react-spa, next-issue, accessibility-audit, ui-visual-validator, systematic-debugging
+  related-skills: angular-spa, react-spa, next-issue, accessibility-audit, ui-visual-validator, systematic-debugging, modern-web-guidance
   domain: quality
   role: specialist
   scope: testing
@@ -35,6 +35,8 @@ Canonical routing: `.claude/rules/testing-tool-selection.md`. No Playwright MCP 
 | Unit / component tests | Angular: `ng test` (Vitest); React: Vitest + React Testing Library | `.claude/rules/testing-tool-selection.md` |
 
 **CLI or Test?** A check that must run again (on every PR, after every refactor) is a `@playwright/test` spec. The CLI is for finding out: reproducing a bug, exploring a flow before writing its spec, producing evidence for a review, or attaching to a paused failing test. Record a CLI session as code (`recording-start` / `recording-stop`, or the `### Ran Playwright code` block every command prints) and turn it into a spec; never leave a CLI transcript as the only proof. Cypress is not the toolkit's web E2E tool; keep it only where a repo already runs it. Playwright Test Agents (Planner/Generator/Healer) only plan or edit those committed specs in a product app; `/verify` still runs the suite.
+
+Material HTML/CSS/browser-API implementation uses `modern-web-guidance` (retrieve, Baseline profile, framework adaptation) then this skill for inspect → diagnose → re-inspect → `playwright test` (`modern-web-guidance/reference/closed-loop-verification.md`). HMR, builds and screenshots are not proof. Chrome DevTools MCP stays **1.13.0** on the existing registration; do not add a server or expand tool permissions.
 
 ## Install (pinned, reproducible)
 

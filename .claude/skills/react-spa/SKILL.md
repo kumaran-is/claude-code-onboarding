@@ -4,7 +4,7 @@ description: "React 19.3 single-page app development (Actions, use, Suspense, Vi
 allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch
 metadata:
   triggers: React, React 19, React 19.3, useActionState, useOptimistic, useFormStatus, ViewTransition, Fragment ref, Trusted Types, Vite, React SPA, tsx component, React hook, useEffect, React Router, TanStack Query, React Query, React Hook Form, zod, Vitest React, Testing Library, MSW, React Compiler, Tailwind CSS v4, shadcn/ui, Base UI, dark mode, TanStack Table
-  related-skills: shadcn, tailwind-patterns, accessibility-audit, browser-testing, design-system, security-reviewer, ai-chat, web-performance-optimization, typescript-expert
+  related-skills: shadcn, tailwind-patterns, accessibility-audit, browser-testing, design-system, security-reviewer, ai-chat, web-performance-optimization, typescript-expert, modern-web-guidance
   domain: frontend
   role: specialist
   scope: implementation
@@ -68,6 +68,13 @@ Node 24.x or 26.x (React Router 8 requires Node `>=22.22.0`; the 2026-11-23 re-r
 
 Trust the installed `.d.ts` over memory: the MSW 3 option rename and the TanStack v5 callback
 signatures below were found that way.
+
+Material HTML/CSS/browser-API work: load `modern-web-guidance` and retrieve via
+`python3 tools/modern-web-guidance/bin/mwg` (pin **1.0.3**). Retrieved examples are capability
+guidance, not React 19 source — adapt with hooks, refs, React-managed DOM, `useId`, and
+shadcn/Base UI (`modern-web-guidance/reference/framework-adaptation.md`). Closed-loop
+inspect+Playwright: `modern-web-guidance/reference/closed-loop-verification.md`. A Vite SPA
+build is not SSR/hydration evidence.
 
 ## React 19 / 19.3 APIs (verified against `react@19.3.1` exports, `@types/react@19.3.0` and react.dev)
 

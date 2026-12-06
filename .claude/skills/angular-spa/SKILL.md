@@ -4,7 +4,7 @@ description: "Angular 22.x SPA development skill with Tailwind CSS 4.3.5 and one
 allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__angular-cli__get_best_practices, mcp__angular-cli__search_documentation
 metadata:
   triggers: Angular, Angular 22, standalone components, Angular SPA, TailwindCSS, daisyUI, Spartan UI, UI mode, Angular component, Angular service, lazy-loaded route, Angular testing, Angular auth, Angular interceptor
-  related-skills: angular, angular-best-practices, angular-ui-patterns, accessibility-audit, browser-testing, tailwind-patterns, frontend-design, ui-standards-tokens
+  related-skills: angular, angular-best-practices, angular-ui-patterns, accessibility-audit, browser-testing, tailwind-patterns, frontend-design, ui-standards-tokens, modern-web-guidance
   domain: frontend
   role: specialist
   scope: implementation
@@ -61,6 +61,11 @@ Do not run `npx @angular/cli@latest` — pin the CLI to the workspace major
 2. Every async view handles loading, empty, error and success — `angular-ui-patterns` skill.
 3. Accessibility target is **WCAG 2.2 AA**. The checklist lives in the `accessibility-audit` skill;
    Angular specifics (CDK a11y, route-change focus, LiveAnnouncer) are in `reference/angular-aria.md`.
+4. Material HTML/CSS/browser-API work: load `modern-web-guidance`, retrieve via
+   `python3 tools/modern-web-guidance/bin/mwg` (pin **1.0.3**), then adapt snippets to signals,
+   zoneless, template/host bindings, and the workspace UI mode. Retrieved examples are not
+   Angular-authoritative (`modern-web-guidance/reference/framework-adaptation.md`). Closed-loop
+   inspect+Playwright: `reference/closed-loop-verification.md`.
 
 ## Process
 

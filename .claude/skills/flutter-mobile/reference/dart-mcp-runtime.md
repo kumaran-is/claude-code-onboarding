@@ -26,7 +26,7 @@ Enforcement tiers: **server-disable** (`-x`) · **keep-off** (default-off, do no
 | `get_runtime_errors` | on | Read (optional `clearRuntimeErrors` mutates the buffer) | **argument-deny** for `clearRuntimeErrors: true`; retrieve is allowed | Retrieve then diagnose. Do not paste secrets/PII from frames into logs or prompts |
 | `widget_inspector` | on | Read tree/selection; `set_widget_selection_mode` mutates inspector UI | **argument-deny** for `set_widget_selection_mode`; get tree/selection allowed | Prefer `get_widget_tree` with `summaryOnly: true` |
 | `pub_dev_search` | on | Network (pub.dev) | instructional | Read-only package search |
-| `read_package_uris` | on | Read dependency source | instructional | Preferred way to read package files |
+| `read_package_uris` | on | Read dependency source | **argument-deny** for non-`package:` schemes (including `file:` and `package-root:`) and secret-like paths after bounded percent-decode; remaining package-access is **not** a complete ACL | Preferred way to read `package:` lib sources. Host deny: `check-dart-mcp-tool-args.sh`. Secret-name filtering does not authorize which packages a caller may read. Native Claude Code PreToolUse is NOT RUN on Cursor |
 | `roots` | on | Session-state (add/remove project roots); accepts any URI | **server-disable** | `-x roots`. Analysis uses client-supplied workspace roots only |
 | `pub` | on | **Dependency mutation** (`add`/`remove`/`upgrade` plus get/deps/outdated). One tool, not per-subcommand | **server-disable** | Use Bash `flutter pub add pkg:x.y.z` with exact pins |
 | `vm_service` | on | Privileged runtime (`callMethod` = arbitrary isolate RPC) | **server-disable** | Never production VM URIs |
@@ -40,6 +40,8 @@ Enforcement tiers: **server-disable** (`-x`) · **keep-off** (default-off, do no
 | `get_active_location` | off | Read editor cursor | keep-off | — |
 
 `readOnlyHint` is **not** enforcement. Verify the implementation (this table) and server `--disable`.
+
+`read_package_uris` host deny is URI-scheme restriction (`package:` only) plus secret-name filtering after bounded percent-decode. It is not OS isolation and not a complete ACL over package contents. Cursor does not independently enforce Claude Code PreToolUse.
 
 ---
 

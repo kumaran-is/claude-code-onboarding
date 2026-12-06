@@ -91,6 +91,7 @@ Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop
 
 ### Security
 
+- Dart MCP `read_package_uris` host deny (`check-dart-mcp-tool-args.sh`): `package:` only; bounded percent-decode before secret-path match; remaining encodings after the decode cap, decoded control characters, and invalid UTF-8 fail closed. Secret-name filtering is not a complete ACL.
 - Shared secret-pattern table for edit, prompt, and pre-commit scanners; nested `.env` deny; least-privilege permission examples.
 - MCP servers pin packages and keep tokens in `${ENV_VAR}` / `env`, not process argv; Stripe MCP without a blanket `--tools` grant.
 - Attack-class negative controls and AI asset gates fail closed (skipped/errored never counts as PASS).

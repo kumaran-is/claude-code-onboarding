@@ -296,7 +296,18 @@ Three questions that, left implicit, cause rework after the screen is built.
 
 **Media input.** Before adding camera or gallery input, decide: the source (camera, gallery or both); iOS usage strings in `Info.plist` (`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`), which are required or the app is killed on first access; on Android, prefer the system photo picker, which needs no storage permission; the user cancelling (a `null` result is not an error); a size cap and downscale before upload; stripping EXIF location before upload; and the upload path (signed URL, see `database-schema-designer/reference/firestore-storage-security.md`). Maestro flows cover the permission-denied path on a device, never a browser.
 
-**Widget preview.** The Flutter Widget Previewer is stable since Flutter 3.47 (`flutter widget-preview start`, or the IDE "Flutter Widget Preview" tab; `@Preview` from `package:flutter/widget_previews.dart` on top-level functions, static methods or no-argument public constructors). Add previews for dumb widgets in loading, empty, error and long-text states, light and dark. Limits from the docs: it runs on Flutter Web, so native plugins and `dart:io` / `dart:ffi` calls throw; asset paths must be package-based. A preview is design feedback, never test evidence (widget tests and Maestro are). Source: docs.flutter.dev/tools/widget-previewer (checked 2026-11-24, "reflects Flutter 3.50").
+**Widget preview.** Stable since Flutter 3.47. Verified on **Flutter 3.50.2**: `flutter widget-preview` exposes `start` and `clean` (`flutter widget-preview --help` this session). Annotation: `@Preview` from `package:flutter/widget_previews.dart` on **top-level functions, static methods, or no-argument public constructors** — not on instance methods of a `ConsumerWidget`.
+
+Preview fixtures:
+
+- Wrap with the app `ThemeData` (light and dark) and `MaterialApp` from `material_ui`.
+- States: loading, empty, error, populated; locale; `TextScaler.linear(2)`; a phone-width `SizedBox`.
+- DI: pass fakes into dumb widgets. Do not `ProviderScope` a real repository. Smart widgets stay out of previews or take an injected child.
+- Tokens only (no `Colors.teal`).
+
+Limits (docs + CLI): runs on **Flutter Web**. Native plugins, `dart:io`, `dart:ffi` throw. Package-based asset paths. Not Android/iOS execution. Not accessibility (3) native tree or (4) TalkBack/VoiceOver. Not `/verify` evidence. Use widget tests + Maestro for those. After preview-only edits, skip Dart MCP hot reload.
+
+Source: docs.flutter.dev/tools/widget-previewer (Flutter 3.50); `flutter widget-preview --help` on 3.50.2.
 
 ## Pre-Commit Checklist (Platform/Emulator)
 

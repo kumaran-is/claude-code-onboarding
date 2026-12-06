@@ -10,6 +10,8 @@ Load `.claude/skills/next-issue/SKILL.md` and follow it. Angular/React Playwrigh
 
 **Request:** $ARGUMENTS
 
+Flutter/Dart implementation of an issue that changes `lib/` in a running app: after code edits, follow `.claude/skills/flutter-mobile/reference/dart-mcp-runtime.md` (DTD of this app, batched hot reload/restart, re-inspect). `/verify` remains the exit-code gate. Missing runtime session = NOT RUN. Do not enable Dart MCP `pub` / `launch_app` / Flutter Driver.
+
 ## 1. Gate
 
 ```bash

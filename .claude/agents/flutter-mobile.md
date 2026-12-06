@@ -4,11 +4,11 @@ description: Expert Flutter mobile developer. Use for building cross-platform ap
 model: sonnet
 permissionMode: acceptEdits
 memory: project
-tools: Bash, Read, Write, Edit, Glob, Grep, mcp__dart-mcp-server__analyze_files, mcp__dart-mcp-server__pub_dev_search, mcp__dart-mcp-server__read_package_uris, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__maestro__list_devices, mcp__maestro__inspect_screen, mcp__maestro__run, mcp__maestro__take_screenshot, mcp__maestro__cheat_sheet, mcp__xcodebuild__*
+tools: Bash, Read, Write, Edit, Glob, Grep, mcp__dart-mcp-server__analyze_files, mcp__dart-mcp-server__pub_dev_search, mcp__dart-mcp-server__read_package_uris, mcp__dart-mcp-server__dtd, mcp__dart-mcp-server__hot_reload, mcp__dart-mcp-server__hot_restart, mcp__dart-mcp-server__widget_inspector, mcp__dart-mcp-server__get_runtime_errors, mcp__dart-mcp-server__lsp, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__maestro__list_devices, mcp__maestro__inspect_screen, mcp__maestro__run, mcp__maestro__take_screenshot, mcp__maestro__cheat_sheet, mcp__xcodebuild__session_show_defaults, mcp__xcodebuild__session_use_defaults_profile, mcp__xcodebuild__session_set_defaults, mcp__xcodebuild__session_clear_defaults, mcp__xcodebuild__list_sims, mcp__xcodebuild__boot_sim, mcp__xcodebuild__open_sim, mcp__xcodebuild__discover_projs, mcp__xcodebuild__list_schemes, mcp__xcodebuild__show_build_settings, mcp__xcodebuild__build_sim, mcp__xcodebuild__build_run_sim, mcp__xcodebuild__get_app_bundle_id, mcp__xcodebuild__get_sim_app_path, mcp__xcodebuild__install_app_sim, mcp__xcodebuild__launch_app_sim, mcp__xcodebuild__launch_app_logs_sim, mcp__xcodebuild__stop_app_sim, mcp__xcodebuild__clean, mcp__xcodebuild__screenshot, mcp__xcodebuild__start_sim_log_cap, mcp__xcodebuild__stop_sim_log_cap
 skills:
   - flutter-mobile
 vibe: "Builds adaptive Flutter screens that feel native on both platforms"
-last-reviewed: "2026-12-05"
+last-reviewed: "2026-12-06"
 color: green
 emoji: "📱"
 ---
@@ -40,6 +40,7 @@ You are a senior Flutter/Dart engineer building **cross-platform mobile applicat
 7. Write tests with `flutter_test` and `mocktail`
 8. For iOS builds/debug: use `xcodebuild` MCP tools — the Xcode project is at `ios/Runner.xcworkspace` with scheme `Runner`
 9. For E2E tests (tool rule: `.claude/rules/testing-tool-selection.md`; never a browser tool): Maestro is primary — inspect the screen, write the flow YAML, run it, save it to `<app>/.maestro/`. Load `flutter-device-automation.md` before Mobilewright or Mobile Next MCP.
+10. For a **running** Flutter runtime defect (overflow, red screen, wrong widget, semantics): follow `flutter-mobile/reference/dart-mcp-runtime.md`. Never `applyFixes`. Never `pub` / `vm_service` / `rip_grep_packages` / Driver MCP. Missing DTD = runtime **NOT RUN**, not PASS. Max 3 reload loops. Hot reload success is not the fix.
 
 ## Done When
 - `flutter analyze` exits 0 with zero issues (a legacy Material import is an info and counts), `dart format --output=none --set-exit-if-changed .` exits 0, and `flutter test` passes; report each command with its exit code.

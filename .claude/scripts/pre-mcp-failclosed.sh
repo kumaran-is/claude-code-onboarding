@@ -3,6 +3,8 @@
 # SessionStart (session-mcp-governance.sh) remains advisory and is NOT this boundary.
 # Register in settings.json PreToolUse matcher mcp__.* (Claude Code hook contract).
 # Name + hash do not identify the executing process; see aisec-harness-controls.md residuals.
+# After allowlist+hash+hygiene: check-dart-mcp-tool-args.sh denies analyze_files applyFixes=true,
+# non-loopback dtd connect, widget_inspector selection mode, and clearRuntimeErrors=true.
 # Test: bash .claude/scripts/pre-mcp-failclosed.sh --selftest
 set -uo pipefail
 ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
@@ -55,6 +57,12 @@ run_pretooluse() {
   if printf '%s' "$hyg" | grep -q .; then
     deny "MCP hygiene findings (credential or unpinned package). Names only: $(printf '%s' "$hyg" | tr '\n' ';')"
   fi
+  HELPER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-dart-mcp-tool-args.sh"
+  [ -f "$HELPER" ] || deny "Dart MCP argument checker missing ($HELPER) (fail-closed)."
+  helper_out=$(printf '%s' "$input" | "$BASH" "$HELPER")
+  helper_rc=$?
+  [ "$helper_rc" -eq 0 ] || exit 2
+  printf '%s' "$helper_out" | grep -qx DART_ARGS_OK || deny "Dart MCP argument checker produced no allow sentinel (fail-closed)."
   exit 0
 }
 
@@ -114,6 +122,37 @@ selftest() {
   printf 'abc\n' > "$tmp/badjson/.claude/mcp-config.sha256"
   probe "mcp__docs__search" "$tmp/badjson"
   if [ "$rc" -eq 2 ]; then echo "  ok   malformed .mcp.json fail-closed"; else echo "  FAIL bad mcp json (rc=$rc err=$err)"; fail=1; fi
+  mkdir -p "$tmp/dart/.claude/hooks" "$tmp/dart/.claude/scripts"
+  cp "$GOV" "$tmp/dart/.claude/hooks/session-mcp-governance.sh"
+  cp "$(cd "$(dirname "$self")" && pwd)/check-dart-mcp-tool-args.sh" "$tmp/dart/.claude/scripts/check-dart-mcp-tool-args.sh"
+  jq -n '{mcpServers:{"dart-mcp-server":{command:"dart",args:["run","dart_mcp_server@1.2.2","-x","pub","-x","vm_service","-x","rip_grep_packages","-x","flutter_driver","-x","create_project","-x","dart_fix","-x","launch_app","-x","run_tests","-x","dart_format","-x","stop_app","-x","list_devices","-x","get_app_logs","-x","list_running_apps","-x","get_active_location","-x","roots"]}}}' > "$tmp/dart/.mcp.json"
+  CLAUDE_PROJECT_DIR="$tmp/dart" "$BASH" "$tmp/dart/.claude/hooks/session-mcp-governance.sh" --approve >/dev/null
+  dart_probe() {
+    printf '%s' "$1" | CLAUDE_PROJECT_DIR="$tmp/dart" "$BASH" "$self" >"$tmp/out" 2>"$tmp/err"
+    rc=$?; err=$(cat "$tmp/err")
+  }
+  dart_probe '{"tool_name":"mcp__dart-mcp-server__analyze_files","tool_input":{"roots":[{"root":"file:///tmp/x"}]}}'
+  if [ "$rc" -eq 0 ]; then echo "  ok   dart analyze_files diagnosis allowed after approval"; else echo "  FAIL dart diagnose (rc=$rc err=$err)"; fail=1; fi
+  dart_probe '{"tool_name":"mcp__dart-mcp-server__analyze_files","tool_input":{"applyFixes":false}}'
+  if [ "$rc" -eq 0 ]; then echo "  ok   dart applyFixes false allowed"; else echo "  FAIL dart false (rc=$rc err=$err)"; fail=1; fi
+  dart_probe '{"tool_name":"mcp__dart-mcp-server__analyze_files","tool_input":{"applyFixes":true}}'
+  if [ "$rc" -eq 2 ] && printf '%s' "$err" | grep -q "applyFixes=true"; then echo "  ok   dart applyFixes true denied"; else echo "  FAIL dart true (rc=$rc err=$err)"; fail=1; fi
+  dart_probe '{"tool_name":"mcp__dart-mcp-server__analyze_files","tool_input":{"applyFixes":"yes"}}'
+  if [ "$rc" -eq 2 ]; then echo "  ok   dart applyFixes ambiguous denied"; else echo "  FAIL dart ambig (rc=$rc err=$err)"; fail=1; fi
+  dart_probe '{"tool_name":"mcp__dart-mcp-server__dtd","tool_input":{"command":"connect","uri":"ws://example.com:1"}}'
+  if [ "$rc" -eq 2 ]; then echo "  ok   dart dtd non-loopback denied"; else echo "  FAIL dart dtd (rc=$rc err=$err)"; fail=1; fi
+  dart_probe 'not json'
+  if [ "$rc" -eq 2 ]; then echo "  ok   dart malformed JSON denied"; else echo "  FAIL dart malformed (rc=$rc err=$err)"; fail=1; fi
+  dart_probe '{"tool_name":"mcp__dart-mcp-server__analyze_files","tool_input":[]}'
+  if [ "$rc" -eq 2 ]; then echo "  ok   dart array tool_input denied"; else echo "  FAIL dart array (rc=$rc err=$err)"; fail=1; fi
+  dart_probe '{"tool_name":"mcp__dart-mcp-server__dtd","tool_input":{"command":"connect","uri":"ws://evil:1\nws://127.0.0.1/"}}'
+  if [ "$rc" -eq 2 ]; then echo "  ok   dart newline uri denied"; else echo "  FAIL dart nl-uri (rc=$rc err=$err)"; fail=1; fi
+  dart_probe '{"tool_name":"mcp__dart-mcp-server__pub","tool_input":{}}'
+  if [ "$rc" -eq 2 ]; then echo "  ok   dart unexpected pub denied"; else echo "  FAIL dart pub (rc=$rc err=$err)"; fail=1; fi
+  jq -n '{mcpServers:{"dart-mcp-server":{command:"dart",args:["mcp-server"]}}}' > "$tmp/dart/.mcp.json"
+  CLAUDE_PROJECT_DIR="$tmp/dart" "$BASH" "$tmp/dart/.claude/hooks/session-mcp-governance.sh" --approve >/dev/null
+  dart_probe '{"tool_name":"mcp__dart-mcp-server__analyze_files","tool_input":{}}'
+  if [ "$rc" -eq 2 ] && printf '%s' "$err" | grep -q "hygiene"; then echo "  ok   dart floating mcp-server hygiene denied"; else echo "  FAIL dart float (rc=$rc err=$err)"; fail=1; fi
   rm -rf "$tmp"
   if [ "$fail" -eq 0 ]; then echo "selftest PASS"; else echo "selftest FAIL"; fi
   return "$fail"

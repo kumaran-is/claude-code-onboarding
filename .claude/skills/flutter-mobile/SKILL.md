@@ -9,7 +9,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-12-05"
+last-reviewed: "2026-12-06"
 ---
 
 ## Iron Law
@@ -87,6 +87,8 @@ Before creating or modifying any widget, screen, or visual component:
 
 **Feature phase order:** `mobile-design` checkpoint (MFRI) → plan → scaffold (new apps only: `/scaffold-flutter-app`) → TDD (failing widget/provider test first) → implement (steps below) → `/lint-design-system` → parallel reviewers (`riverpod-reviewer`, `flutter-security-expert`, `accessibility-auditor`) → Maestro flows in `<app>/.maestro/` ([reference/flutter-e2e-maestro.md](reference/flutter-e2e-maestro.md)) on iOS simulator and Android emulator.
 
+**Runtime defect (overflow, red screen, wrong widget):** after launch, use the Dart MCP closed loop in [reference/dart-mcp-runtime.md](reference/dart-mcp-runtime.md). Do not invent tool names. Never `applyFixes`. `/verify` still owns `flutter analyze` / `flutter test` exit codes. Missing DTD = **NOT RUN**.
+
 **Plan gate:** no implementation until `docs/plans/YYYY-MM-DD-<feature>.md` exists and records the Riverpod provider type per piece of state (and why), the MFRI score, the exact file paths to create or modify, and the Firebase collections or packages it depends on. A stale or vague plan ("add a screen") is updated first.
 
 1. **Read templates** - Use Read tool on `reference/flutter-templates.md` for all code templates (Freezed models, Riverpod providers, screens, GoRouter, tests, Firebase integration)
@@ -136,6 +138,9 @@ Read [reference/flutter-use-case-layer.md](reference/flutter-use-case-layer.md) 
 | Workspace setup (Melos 7+, `dart run melos`), local-backend run targets, Gradle memory, signed upload URLs, `Isolate.run` | [reference/flutter-build-and-workspace.md](reference/flutter-build-and-workspace.md) |
 | What may live in the app binary, debug/test gates, local DB encryption, fail-closed security settings | [reference/flutter-security-client-trust.md](reference/flutter-security-client-trust.md) |
 | iOS/Android native config and toolchain floors (Gradle/AGP/Kotlin, SDK levels, iOS 15, SwiftPM), UIScene, cleartext/local-network, platform traps | [reference/flutter-platform-gotchas.md](reference/flutter-platform-gotchas.md) |
+| Running-app overflow/red-screen, DTD, hot reload/restart, Dart MCP tools | [reference/dart-mcp-runtime.md](reference/dart-mcp-runtime.md) |
+| RenderFlex overflow, unbounded constraints, nested scroll, keyboard/safe-area, LayoutBuilder | [reference/flutter-layout-constraints.md](reference/flutter-layout-constraints.md) |
+| Adding a pub.dev package, lockfile, or evaluating a Dart package skill | [reference/package-evaluation.md](reference/package-evaluation.md) |
 
 ## Documentation Sources
 
@@ -143,7 +148,8 @@ Before generating code, consult these sources for current syntax and APIs:
 
 | Source | URL / Tool | Purpose |
 |--------|-----------|---------|
-| Flutter / Dart | `Dart MCP server` | Latest Flutter widgets, Dart syntax, platform APIs |
+| Flutter / Dart runtime + analysis | `dart-mcp-server` 1.2.2 (`analyze_files`, `dtd`, `widget_inspector`, `hot_reload`) | Authorized local debug app and analysis server. Not a docs search. Matrix: [reference/dart-mcp-runtime.md](reference/dart-mcp-runtime.md) |
+| Flutter / Dart / third-party docs | `Context7` MCP | Versioned API docs. Do not send secrets or full runtime dumps |
 | Riverpod | `Context7` MCP | Provider types, ref usage, AsyncValue patterns |
 | Firebase Firestore | `Firebase MCP server` | Firestore operations, rules validation, auth flows |
 
@@ -157,8 +163,8 @@ For iOS-specific workflows, use the `xcodebuild` MCP server instead of raw CLI c
 |------|----------|----------|
 | Build iOS for simulator | `build_sim` (MCP) | `flutter build ios --simulator` (Bash) |
 | Build + install + launch on simulator | `build_run_sim` (MCP) | `flutter run` (Bash) |
-| Build for physical device | `build_device` (MCP) | `flutter build ios` (Bash) |
-| Debug a crash or inspect state | `debug_attach_sim` → `debug_variables` (MCP) | Manual Xcode debugging |
+| Build for physical device | `flutter build ios` (Bash, human-run; `build_device` is not on the agent allowlist) | `build_device` (MCP) |
+| Debug a crash or inspect state | Not this agent (no LLDB tools). Human enables XcodeBuildMCP debug workflow in the main session | Agent `debug_attach_sim` / `mcp__xcodebuild__*` |
 | Capture runtime logs | `start_sim_log_cap` / `stop_sim_log_cap` (MCP) | Reading console manually |
 | Check signing/scheme config | `show_build_settings` / `list_schemes` (MCP) | `xcodebuild -showBuildSettings` (Bash) |
 | UI interaction (tap, swipe, type) on the Flutter app | Maestro (`maestro` MCP `run`, or `maestro test`) as primary; Mobilewright CLI/Test and Mobile Next MCP when the hierarchy says so | XcodeBuildMCP UI automation (`.claude/rules/testing-tool-selection.md`) |
@@ -172,10 +178,8 @@ For iOS-specific workflows, use the `xcodebuild` MCP server instead of raw CLI c
 3. build_run_sim → build, install, and launch on simulator
 4. start_sim_log_cap → begin capturing logs
 5. [reproduce the issue]
-6. debug_attach_sim → attach LLDB debugger
-7. debug_breakpoint_add → set breakpoint at suspect line
-8. debug_variables / debug_stack → inspect state
-9. stop_sim_log_cap → get captured logs
+6. stop_sim_log_cap → get captured logs
+7. LLDB (`debug_attach_sim`, `debug_variables`, `debug_stack`) is **not** on this agent's allowlist — human-gated XcodeBuildMCP debug workflow in the main session only
 ```
 
 ### Gotchas
@@ -248,7 +252,7 @@ flutter analyze                      # Static analysis
 
 **Firestore Timestamp errors**: Use `(data['createdAt'] as Timestamp).toDate().toUtc()` (`toDate()` returns local time) in `fromFirestore`
 
-**Hot reload breaks state**: Restart app fully when changing provider signatures
+**Hot reload breaks state**: `hot_restart` when changing `initState`, `main()`, globals, or Riverpod provider signatures. Native / pubspec / codegen needs a full `flutter run` restart. Gradle/Pods: clean rebuild. Reload success is not the fix — [reference/dart-mcp-runtime.md](reference/dart-mcp-runtime.md)
 
 **AsyncValue stuck loading**: Check repository returns data, use `AsyncValue.guard()` to catch errors
 
@@ -259,6 +263,10 @@ flutter analyze                      # Static analysis
 - No `Color(0x...)` or `Colors.*` — use `Theme.of(context).colorScheme.*`
 - No raw `EdgeInsets` with numeric values — use `AppSpacing.*` tokens
 - No inline `TextStyle(fontSize: ...)` — use `Theme.of(context).textTheme.*`
+- No `ChangeNotifier` / `StateNotifier` / `ChangeNotifierProvider` — Riverpod 3 `@riverpod` `Notifier` / `AsyncNotifier`
+- No `package:http` — Dio with the shared interceptors
+- No `mockito` — mocktail (no codegen; mockito conflicts with this build_runner pin)
+- No Flutter Driver E2E — Maestro owns native device flows
 
 ## Sealed Types vs Boolean Flag Soup
 

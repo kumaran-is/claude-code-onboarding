@@ -9,7 +9,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-22"
+last-reviewed: "2026-12-06"
 ---
 
 ## Iron Law
@@ -29,7 +29,8 @@ Fix mode for the `accessibility-audit` skill. The checklist, severity scale, tar
    - Do not add ARIA when native semantics already solve the problem.
    - Do not migrate UI libraries unless asked.
 4. Re-test the specific criterion: the axe rule in Playwright for web (tags include `wcag22aa`), the guideline matcher in `flutter test` for Flutter, or the manual check from checklist §4. Show the command and its output. If you cannot run it, mark it NOT RUN.
-5. For a fresh review of the change, dispatch the `accessibility-auditor` agent (read-only).
+5. Flutter remediations: smallest `Semantics` / target-size / contrast-token change via `flutter-mobile`. After a running-app fix, batched `hot_reload` then re-inspect semantics — not a conformance claim. Native tree (Maestro/Mobile Next) is separate from `meetsGuideline`.
+6. For a fresh review of the change, dispatch the `accessibility-auditor` agent (read-only).
 
 ## Output
 

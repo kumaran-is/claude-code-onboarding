@@ -13,7 +13,7 @@ dependencies:
   flutter_localizations:   # still required: the gen-l10n output imports it
     sdk: flutter
   material_ui: 1.11.1      # provides GlobalMaterialLocalizations for the app
-  intl: 0.20.3             # flutter_localizations requires ^0.20.3; pin the resolved version
+  intl: 0.20.3             # flutter_localizations requires ^0.20.3; pin the resolved version — never `intl: any`
 flutter:
   generate: true
 ```
@@ -25,6 +25,8 @@ analyzer:
   exclude:
     - lib/core/l10n/app_localizations*.dart   # gen-l10n output (the scaffold keeps ARB files in lib/core/l10n)
 ```
+
+Official samples that set `intl: any` or `synthetic-package: true` are **REJECT** on this SDK (pin `intl`; keep generated files in `lib/core/l10n` as above).
 
 `l10n.yaml` (next to `pubspec.yaml`; options verified against docs.flutter.dev/ui/internationalization):
 

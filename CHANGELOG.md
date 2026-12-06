@@ -10,6 +10,9 @@ Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop
 
 ### Added
 
+- Closed-loop Flutter engineering on Dart MCP **1.2.2** (pinned `dart run dart_mcp_server@1.2.2`): capability matrix, server-disable of high-risk tools, DTD-gated hot reload/restart, `analyze_files` diagnosis-only. Host argument-deny for `applyFixes`, non-loopback DTD, inspector selection and error-buffer clear is a human-applied PreToolUse helper. Official plugin and 25 dart-* skills not installed.
+- Task-aware layout, Widget Previewer, modern Dart pattern-matching, and human-gated `package:skills` 1.0.6 workflow (no `--all`; `get` overwrites local edits — backup, diff, and human-approve before replace).
+- Runtime accessibility: auditor stays read-only with inspector MCP; four-tree distinction (widget / semantics / native / AT).
 - Integrated Mobile Next MCP, Mobilewright CLI/Test and official agent skills alongside Maestro-primary native Flutter testing.
 - Added locked mobile testing dependencies, device-aware execution and AISEC-compliant automation safeguards.
 - Integrated enterprise AI security standards (AISEC-01–50) into existing skills, agents, rules and workflows.

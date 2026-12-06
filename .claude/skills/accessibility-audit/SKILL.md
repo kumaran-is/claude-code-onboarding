@@ -12,7 +12,7 @@ metadata:
   scope: review
   output-format: report
   source: "adapted from community (antigravity-awesome-skills)"
-last-reviewed: "2026-11-22"
+last-reviewed: "2026-12-06"
 ---
 
 # Accessibility Audit
@@ -43,8 +43,8 @@ The bar is WCAG 2.2 Level AA for web (Angular, React) and Flutter (Android, iOS)
 1. **Confirm scope:** the components, routes or screens and the target (web or Flutter mobile).
 2. **Run the automated layer** (tool choice follows `.claude/rules/testing-tool-selection.md`):
    - Web: Playwright + `@axe-core/playwright` with the tags `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`.
-   - Flutter: `flutter test` with the four guideline matchers. UI/E2E flows on a device use Maestro as the primary deterministic framework, never a browser.
-3. **Do the manual checks** in checklist §4. Anything not performed is NOT RUN.
+   - Flutter: `flutter test` with the four guideline matchers. Optional runtime: Dart MCP `widget_inspector` / `get_runtime_errors` on an authorized debug app (`dart-mcp-runtime.md`). UI/E2E on a device: Maestro `inspect_screen` (native tree). Never a browser or Widget Previewer as native/AT evidence. Distinguish widget tree, Flutter semantics, native a11y tree, TalkBack/VoiceOver.
+3. **Do the manual checks** in checklist §4. Anything not performed is NOT RUN. The auditor stays read-only; remediations go through `fixing-accessibility` / `flutter-mobile`.
 4. **Map findings to criteria** with severity (CRITICAL / HIGH / MEDIUM / ADVISORY) and file:line.
 5. **Give remediation** as exact code; prefer native semantics over ARIA.
 6. **Re-test** each fix and show the command and its output.

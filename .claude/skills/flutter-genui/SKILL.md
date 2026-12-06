@@ -186,7 +186,7 @@ GenUiProtocolAdapter genUiV09Adapter(Map<String, Object?> catalogV09) =>
 6. `reference/genui-functions.md` — the 14 v0.9 basic functions, checks, `openUrl`
 7. `reference/genui-security.md` — threat model, `ValidationConfig`, locked-down catalogs, limits
 8. `reference/genui-canonical-catalog-adapter.md` — canonical catalog, adapter boundary, contract guard, fallback, topologies, AG-UI adapter
-9. Verify any API not shown in these files in the package source (`dart-mcp-server` `read_package_uris` / `rip_grep_packages`) before using it
+9. Verify any API not shown in these files in the package source (`dart-mcp-server` `read_package_uris` plus `Grep`) before using it. Do not use `rip_grep_packages`.
 
 ## Process
 

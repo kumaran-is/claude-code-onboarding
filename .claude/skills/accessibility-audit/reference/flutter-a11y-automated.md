@@ -127,6 +127,10 @@ Rules:
   "expected tappable node to have semantic label".
 - **These matchers are a floor.** They cannot see focus order, heading placement, double announcements or a
   load-bearing `ExcludeSemantics`; review those separately.
+- **Four trees, four evidence classes.** (1) Widget tree (`tester` / inspector) ≠ (2) Flutter semantics
+  (`tester.getSemantics`, `meetsGuideline`) ≠ (3) native accessibility tree (Maestro `inspect_screen` /
+  Mobile Next `mobile_list_elements_on_screen`) ≠ (4) TalkBack / VoiceOver (human M2). Widget Previewer is
+  Flutter Web and is not (3) or (4). One passing tree does not prove the others.
 - Prefer `isSemantics(...)` for partial checks; `matchesSemantics(...)` compares every flag and breaks when the
   framework adds one.
 

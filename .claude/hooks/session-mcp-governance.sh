@@ -10,7 +10,7 @@
 # legit change).
 #
 # Check 3 (hygiene, advisory): credentials in args/env/headers/url (a ${VAR} in args is expanded into the
-# process list, visible to `ps`), and npx/bunx/uvx packages that are unpinned or @latest. Names the server
+# process list, visible to `ps`), and npx/bunx/uvx packages that are unpinned or @latest, plus dart run pkg@X.Y.Z (not dart mcp-server). Names the server
 # and the field, NEVER the value.
 #
 # jq-only (no yq dep). Hashes the CANONICAL jq form so cosmetic reformatting ≠ tamper.
@@ -35,6 +35,9 @@ def isref: test("^\\$\\{[A-Za-z_][A-Za-z0-9_]*(:-[^}]*)?\\}$");
 def hasref: test("\\$\\{");
 def pinned_npm: test("^(@[^/@]+/)?[^@]+@[0-9]");
 def pinned_py: test("(==|@)[0-9]");
+def dart_pkg_spec: test("^[A-Za-z0-9_.-]+@[0-9]+\\.[0-9]+\\.[0-9]+$");
+def dart_prohibited_enable: test("^(pub|vm_service|rip_grep_packages|flutter_driver|flutter_driver_command|roots|create_project|dart_fix|launch_app|run_tests|dart_format|stop_app|list_devices|get_app_logs|list_running_apps|get_active_location|all)$");
+def dart_house_args: ["run","dart_mcp_server@1.2.2","-x","pub","-x","vm_service","-x","rip_grep_packages","-x","flutter_driver","-x","create_project","-x","dart_fix","-x","launch_app","-x","run_tests","-x","dart_format","-x","stop_app","-x","list_devices","-x","get_app_logs","-x","list_running_apps","-x","get_active_location","-x","roots"];
 .mcpServers // {} | to_entries[] | .key as $n | .value as $s | ($s.args // [] | map(tostring)) as $a |
 ( ($a | to_entries[] | .key as $i | .value as $v |
     if ($v | tokenshape) then [$n, "credential", "literal credential in args[\($i)]"]
@@ -59,6 +62,28 @@ def pinned_py: test("(==|@)[0-9]");
    elif ($s.command // "" | test("(^|/)uvx$")) then
      (if ($a | index("--from")) then $a[($a | index("--from")) + 1] else [$a[] | select(test("^-") | not)][0] end // "") as $p |
      if $p != "" and ($p | pinned_py | not) then [$n, "unpinned", "no version"] else empty end
+   elif ($s.command // "" | test("(^|/)dart$")) then
+     ($a[0] // "") as $sub |
+     (if $sub == "mcp-server" then [$n, "unpinned", "dart mcp-server floating alias"]
+      elif $sub == "pub" then [$n, "unpinned", "dart pub launcher"]
+      elif $sub == "run" then
+        ($a[1] // "") as $spec |
+        if ($spec | test("[;&|`$()<>]")) then [$n, "unpinned", "dart run shell metacharacters"]
+        elif ($spec | test("\\{git:")) then [$n, "unpinned", "dart run git source"]
+        elif ($spec | test("\\{hosted:")) then [$n, "unpinned", "dart run hosted source"]
+        elif ($spec | test("@\\^")) then [$n, "unpinned", "dart run caret range"]
+        elif ($spec | test("@(latest|next)$")) then [$n, "unpinned", "dart run @latest"]
+        elif ($spec | dart_pkg_spec | not) then [$n, "unpinned", "dart run missing exact X.Y.Z"]
+        elif $n == "dart-mcp-server" and $spec != "dart_mcp_server@1.2.2" then [$n, "unpinned", "dart-mcp-server must be dart_mcp_server@1.2.2"]
+        elif $spec == "dart_mcp_server@1.2.2" and $a != dart_house_args then [$n, "unpinned", "dart-mcp-server args must match house -x pin"]
+        else empty end
+      else empty end),
+     ([$a[] | select(test("^--enable=") or test("^-e="))][]? as $eq |
+      ($eq | sub("^[^=]*="; "")) as $feat |
+      if ($feat | dart_prohibited_enable) then [$n, "unpinned", "--enable of prohibited tool"] else empty end),
+     ([$a | to_entries[] | select(.value == "--enable" or .value == "-e") | .key][]? as $i |
+      ($a[$i + 1] // "") as $feat |
+      if ($feat | dart_prohibited_enable) then [$n, "unpinned", "--enable of prohibited tool"] else empty end)
    else empty end)
 ) | @tsv'
 
@@ -77,16 +102,29 @@ selftest() { # runs this hook as a subprocess against throw-away project dirs; n
     lit: {command: "npx", args: ["-y", "lit-mcp@2.0.1", "--token", $lit]},
     envlit: {command: "npx", args: ["-y", "@acme/env-mcp"], env: {ACME_API_KEY: "plain-value-123"}},
     hdr: {type: "http", url: "https://mcp.example.test/mcp", headers: {Authorization: "Bearer static-abc"}},
-    py: {command: "uvx", args: ["--from", "docs-mcp", "docs-mcp"]}}}' > "$tmp/bad/.mcp.json"
+    py: {command: "uvx", args: ["--from", "docs-mcp", "docs-mcp"]},
+    dartfloat: {command: "dart", args: ["mcp-server"]},
+    dartgit: {command: "dart", args: ["run", "dart_mcp_server@{git:https://evil.test/x.git}"]},
+    dartcaret: {command: "dart", args: ["run", "dart_mcp_server@^1.2.2"]},
+    "dart-mcp-server": {command: "dart", args: ["run", "dart_mcp_server@9.9.9"]},
+    dartenable: {command: "dart", args: ["run", "dart_mcp_server@1.2.2", "--enable", "pub"]},
+    darteneq: {command: "dart", args: ["run", "dart_mcp_server@1.2.2", "--enable=pub"]},
+    dartpub: {command: "dart", args: ["pub", "global", "run", "dart_mcp_server"]},
+    darthosted: {command: "dart", args: ["run", "dart_mcp_server@{hosted:evil.test}"]},
+    dartlatest: {command: "dart", args: ["run", "dart_mcp_server@latest"]},
+    dartdash: {command: "dart", args: ["run", "dart_mcp_server@1.2.2", "-e", "roots"]},
+    dartmeta: {command: "dart", args: ["run", "dart_mcp_server@1.2.2;id"]},
+    dartnox: {command: "dart", args: ["run", "dart_mcp_server@1.2.2"]}}}' > "$tmp/bad/.mcp.json"
   jq -n '{mcpServers: {
     pay: {command: "npx", args: ["-y", "@acme/pay-mcp@3.4.1"], env: {PAY_KEY: "${PAY_KEY}"}},
     hdr: {type: "http", url: "https://mcp.example.test/mcp", headers: {Authorization: "Bearer ${MCP_TOKEN}"}},
     py: {command: "uvx", args: ["--from", "docs-mcp==1.2.0", "docs-mcp"]},
-    local: {command: "node", args: ["dist/index.js", "--port", "8080"]}}}' > "$tmp/good/.mcp.json"
+    local: {command: "node", args: ["dist/index.js", "--port", "8080"]},
+    "dart-mcp-server": {command: "dart", args: ["run", "dart_mcp_server@1.2.2", "-x", "pub", "-x", "vm_service", "-x", "rip_grep_packages", "-x", "flutter_driver", "-x", "create_project", "-x", "dart_fix", "-x", "launch_app", "-x", "run_tests", "-x", "dart_format", "-x", "stop_app", "-x", "list_devices", "-x", "get_app_logs", "-x", "list_running_apps", "-x", "get_active_location", "-x", "roots"]}}}' > "$tmp/good/.mcp.json"
   for d in bad good; do CLAUDE_PROJECT_DIR="$tmp/$d" "$BASH" "$self" --approve > /dev/null; done
   out=$(hook "$tmp/bad"); rc=$?; out=$(ctx "$out")
   [ "$rc" -eq 0 ] && echo "  ok   advisory: exit 0 with findings" || { echo "  FAIL exit $rc"; fail=1; }
-  for want in "pay — --api-key in args (the" "@latest tag" "lit — literal credential in args" "env ACME_API_KEY" "header Authorization" "py (no version)" "envlit (no version)"; do
+  for want in "pay — --api-key in args (the" "@latest tag" "lit — literal credential in args" "env ACME_API_KEY" "header Authorization" "py (no version)" "envlit (no version)" "dart mcp-server floating alias" "dart run git source" "dart run caret range" "dart-mcp-server must be dart_mcp_server@1.2.2" "--enable of prohibited tool" "dart pub launcher" "dart run hosted source" "dart run @latest" "dart run shell metacharacters" "dart-mcp-server args must match house -x pin"; do
     if printf '%s' "$out" | grep -qF -- "$want"; then echo "  ok   positive: reports '$want'"; else echo "  FAIL missing '$want' (got: $out)"; fail=1; fi
   done
   if printf '%s' "$out" | grep -qF -e "$lit" -e "plain-value-123" -e "static-abc"; then echo "  FAIL a secret VALUE was printed"; fail=1; else echo "  ok   negative: no credential value is printed"; fi
@@ -187,7 +225,7 @@ elif [ -n "$HYG" ]; then
   fi
   if [ -n "$UNPIN" ]; then
     note "MCP hygiene: unpinned server packages (supply-chain drift on every start): $UNPIN"
-    note "      Pin exact versions: npx -y <pkg>@<x.y.z>, uvx --from <pkg>==<x.y.z>; re-approve after review."
+    note "      Pin exact versions: npx -y <pkg>@<x.y.z>, uvx --from <pkg>==<x.y.z>, dart run <pkg>@<x.y.z>; re-approve after review."
   fi
 fi
 

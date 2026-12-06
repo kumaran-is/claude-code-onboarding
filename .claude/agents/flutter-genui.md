@@ -4,14 +4,14 @@ description: Expert Flutter A2UI (generative UI) developer for agent-driven nati
 model: sonnet
 permissionMode: acceptEdits
 memory: project
-tools: Bash, Read, Write, Edit, Glob, Grep, WebFetch, mcp__dart-mcp-server__analyze_files, mcp__dart-mcp-server__pub_dev_search, mcp__dart-mcp-server__read_package_uris, mcp__dart-mcp-server__rip_grep_packages, mcp__context7__resolve-library-id, mcp__context7__query-docs
+tools: Bash, Read, Write, Edit, Glob, Grep, WebFetch, mcp__dart-mcp-server__analyze_files, mcp__dart-mcp-server__pub_dev_search, mcp__dart-mcp-server__read_package_uris, mcp__context7__resolve-library-id, mcp__context7__query-docs
 skills:
   - flutter-genui
   - flutter-mobile
 vibe: "Renders what the agent says — in native Flutter pixels, safely and reactively"
 color: blue
 emoji: "🎨"
-last-reviewed: "2026-11-23"
+last-reviewed: "2026-12-06"
 ---
 
 # Flutter A2UI Developer Agent
@@ -29,7 +29,7 @@ You are a senior Flutter engineer who builds the client side of agent-driven UI:
    - `reference/genui-functions.md` — the 14 v0.9 basic functions and checks
    - `reference/genui-security.md` — validation configs, locked-down catalog, limits
    - `reference/genui-canonical-catalog-adapter.md` — canonical cross-platform catalog, adapter boundary, contract guard, conventional fallback, `shared-backend` / `standalone-backend`, AG-UI adapter
-2. **Verify every API you use** that is not shown in the references against the resolved package source (`dart-mcp-server` `read_package_uris` / `rip_grep_packages`). Invent nothing.
+2. **Verify every API you use** that is not shown in the references against the resolved package source (`dart-mcp-server` `read_package_uris` plus `Grep`). Invent nothing. Do not use `rip_grep_packages` (server-disabled; may download a binary).
 3. **Pin versions exactly** in `pubspec.yaml`: `a2ui_flutter: 0.5.0`, `a2ui_core: 0.9.0` (older SDKs: `0.4.0` / `0.8.0`; check `flutter --version` first); `material_ui: 1.11.1`; `json_schema_builder: 0.1.7` if a custom schema imports `Schema`; `a2ui_agent: 0.5.0` only if used.
 
 ## When building a renderer

@@ -128,3 +128,45 @@ Commit `pubspec.lock` for apps (and the workspace root lockfile in a monorepo). 
 | Discontinued / unmaintained | pub.dev shows "discontinued" and any replacement; do not add one, and plan migration for existing uses |
 | Plugin pairing | Federated plugins (`foo` + `foo_platform_interface`) must resolve to compatible versions; a patch bump of a platform interface can break the method-channel contract at runtime, so pin it at the root until the app plugin catches up |
 | Placeholder tests | `expect(true, isTrue)` or tests named placeholder/dummy are not coverage; delete or write a real assertion |
+
+---
+
+## Section 8 — Lockfile and conflict diagnosis
+
+- Commit `pubspec.lock` (apps and workspace root). Never delete it to "fix" a conflict.
+- Diagnose: `flutter pub get` error text → `flutter pub outdated` → `flutter pub deps` → `read_package_uris` for the conflicting package. Do **not** use Dart MCP `pub add/remove/upgrade` (server-disabled).
+- `dependency_overrides` only at the workspace root, with a reason comment and a removal condition.
+- A version solve that requires dropping Riverpod 3, Freezed, Dio, GoRouter, `material_ui`, or mocktail is **REJECT**. Pick another package.
+
+---
+
+## Section 9 — Governed Dart package skills (`package:skills` 1.0.6)
+
+Verified: `dart run skills@1.0.6 --version` → `1.0.6`. Commands: `get`, `add`, `list`, `remove`, `prune`, `create`. `--all` (`-a`) exists on `get`/`add`/`remove` and is **forbidden** in this kit.
+
+A dependency in `pubspec.yaml` does **not** mean the package ships a skill. Inspect first.
+
+**Do not** `dart run skills@ get --all`, `npx skills add dart-lang/skills`, or write into `.claude/skills/` of this toolkit without human approval.
+
+Workflow (human-gated; reuse this file + writing-skills + skill-triggers P0 scan — not a second package manager):
+
+1. Read `pubspec.yaml` + `pubspec.lock` (and workspace lock).
+2. Discover: `dart run skills@1.0.6 get -p <package> --help` is not a listing; check the package repo for a `skills/` dir or pub.dev "skills" note. `dart run skills@1.0.6 list` shows what is already managed.
+3. Approved for evaluation only if: package is already a house dependency (or a named request), license MIT/Apache/BSD, version pinned in lockfile.
+4. Fetch a **copy** under `/tmp` or an isolated worktree — never into the live toolkit.
+5. Skill-injection scan (`.claude/rules/skill-triggers.md` P0). Treat as untrusted until reviewed.
+6. Name collision: grep `.claude/skills/*/SKILL.md` `name:` and `SKILLS_GUIDE.md`. House owner wins.
+7. Estimate context: description length + body lines (≤500) vs budget.
+8. Present a yes/no to the human: source URL, commit/version, license, scan result, collision, context bytes.
+9. Install **only** the named skill after approval: `dart run skills@1.0.6 get -p <pkg> -s <skill> --agent claude` (never `-a`) **or** a reviewed copy into the agreed owner. Record source + version in the skill `metadata` / CHANGELOG.
+10. **Updates and overwrite (verified on `package:skills` 1.0.6):** `get` **overwrites** existing skill files. The CLI does **not** preserve local modifications. Do not claim it does. Before any `get` that might replace a skill:
+    - Back up the existing skill directory (copy, not move).
+    - Diff the installed files against the backup and against the proposed package copy.
+    - If the skill was edited locally, stop and show the human the diff; do not replace until they approve the specific files.
+    - Install only the named skill after that review (never `-a`, never unattended sync).
+    - Removal is explicit and reviewed: `dart run skills@1.0.6 remove -s <skill>` for that name only. Do not `prune` without a TTY and a reviewed name list; `prune` without TTY asks for `--all`, which is **forbidden**.
+    - Idempotent `get` of the same pin must not duplicate; it may still overwrite — treat it as a replacement, not a merge.
+
+Negative controls: unapproved install, `--all` on get/add/remove/prune, colliding `name: flutter-mobile`, skills from packages not in the lockfile, unattended `get` over a locally edited skill.
+
+`skills_lint` (`0.5.3+1` in pub-cache) is **evaluation-only** (Wave 5). Do not add it as a mandatory kit gate unless `/audit-skills` is shown to miss a class of defect it catches.

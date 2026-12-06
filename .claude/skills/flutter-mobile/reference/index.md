@@ -29,4 +29,6 @@
 | [flutter-localization.md](flutter-localization.md) | UI copy, ARB keys, plurals, locale formats | gen-l10n setup, ICU plural/select, parity vs coverage, locale selection |
 | [flutter-build-and-workspace.md](flutter-build-and-workspace.md) | Melos 7+ workspace, local-backend run targets, Gradle, signed URLs, isolates | Pub workspaces, `dart run melos` scripts and filters, host per run target, memory sizing, `Isolate.run` |
 | [flutter-security-client-trust.md](flutter-security-client-trust.md) | What may ship in the app binary, debug gates, local DB encryption | Client-secret rules and gate, fail-closed settings, token lifecycle |
-| [flutter-platform-gotchas.md](flutter-platform-gotchas.md) | Native iOS/Android configuration, toolchain upgrades | Flutter 3.50 floors (Gradle/AGP/Kotlin, SDK levels, iOS 15, SwiftPM), Device Preview 3 gate, UIScene, cleartext/local network |
+| [flutter-platform-gotchas.md](flutter-platform-gotchas.md) | Native iOS/Android configuration, toolchain upgrades | Flutter 3.50 floors (Gradle/AGP/Kotlin, SDK levels, iOS 15, SwiftPM), Device Preview 3 gate, UIScene, cleartext/local network, Widget Previewer |
+| [dart-mcp-runtime.md](dart-mcp-runtime.md) | Running Flutter app, overflow, Dart MCP tools, hot reload | Capability matrix (1.2.2), closed-loop, DTD policy, analysis vs CLI |
+| [flutter-layout-constraints.md](flutter-layout-constraints.md) | RenderFlex overflow, unbounded height, nested scroll, keyboard insets | Constraint table, inspector diagnosis, token-safe responsive |

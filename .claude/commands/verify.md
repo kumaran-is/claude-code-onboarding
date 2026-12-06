@@ -536,6 +536,8 @@ while IFS= read -r pkg <&3; do
   grep -q 'build_runner:' "$pkg/pubspec.yaml" && step "$pkg" CODEGEN "$LOGS/codegen-$safe.log" dart run build_runner build
   step "$pkg" FORMAT "$LOGS/fmt-$safe.log" dart format --output=none --set-exit-if-changed .
   step "$pkg" ANALYZE "$LOGS/analyze-$safe.log" flutter analyze --no-pub
+  # Dart MCP analyze_files is for the agent loop only. It does not replace this exit code.
+  # Unavailable DTD / hot_reload is NOT RUN for runtime, never a PASS of this gate.
   [ "$MODE" = quick ] && continue
   step "$pkg" TEST "$LOGS/test-$safe.log" flutter test; rc=$?
   python3 "$TOP/.claude/scripts/summarize-test-log.py" --log "$LOGS/test-$safe.log" --exit-code "$rc" --framework flutter

@@ -341,6 +341,52 @@ Move checklist: a newly public widget needs `super.key`; carry every comment lin
 
 ---
 
+## 10. Pattern matching (Dart 3, verified 3.14.2)
+
+Adapted from dart-lang/skills `dart-pattern-matching` / `dart-class-modifiers` (`20cd17c`, BSD-3-Clause) and rewritten for this kit. **Freezed remains the default** for API/domain models (`copyWith`, equality, JSON). Use a hand-written `sealed class` for UI/load state that is not serialized.
+
+```dart
+sealed class LoadState<T> {}
+final class Loading<T> extends LoadState<T> {}
+final class Failed<T> extends LoadState<T> {
+  Failed(this.error);
+  final Object error;
+}
+final class Ready<T> extends LoadState<T> {
+  Ready(this.data);
+  final T data;
+}
+
+String label(LoadState<String> s) => switch (s) {
+  Loading() => '…',
+  Failed(:final error) when error is FormatException => 'bad json',
+  Failed() => 'error',
+  Ready(:final data) => data,
+};
+
+int? pickId(Object json) => switch (json) {
+  {'id': final int id} => id,
+  {'id': final String raw} => int.tryParse(raw),
+  [final int id, ...] => id,
+  _ => null,
+};
+
+(int, int) swap((int, int) p) {
+  final (a, b) = p;
+  return (b, a);
+}
+```
+
+Rules:
+
+- Exhaustive `switch` on `sealed` / enums — no silent `_ =>` on domain types unless a test lists every member.
+- Guarded patterns (`when`) for validation; do not replace schema parsing of untrusted JSON (still parse at the boundary).
+- Map/list patterns are for **already-validated** structures. Network JSON still goes through Freezed / `json_serializable`.
+- Primary constructors (`class Money(final int cents);`) are stable on 3.13+ (`environment: sdk:` floor). Optional for small values; not a Freezed replacement.
+- Official examples that use `ChangeNotifier`, `package:http`, or `dart:convert` JSON maps for app models are **REJECT**.
+
+---
+
 ## Quick Reference
 
 | Pitfall | Bad Signal | Fix |
@@ -354,3 +400,4 @@ Move checklist: a newly public widget needs `super.key`; carry every comment lin
 | Collection ctor | `List<T>()` / `Map<K,V>()` | `<T>[]` / `<K,V>{}` |
 | Giant State class | One 1500-line `State` | `part` + `mixin on` split, behaviour unchanged |
 | False "clean" analyze | `head -5` or `grep -c error` | Count all severities; exit code is the verdict |
+| Incomplete switch | missing sealed variant | exhaustive `switch` / `when` guards |

@@ -7,7 +7,8 @@ Principles (optimized-verification-loop, not its Makefile):
   shared path-deps fan out to consumers; OpenAPI fans out to generated clients.
   Iteration stage: cheap + tests of reached stacks. Frozen/pre-pr: those plus
   expensive E2E/security of reached stacks. Playwright never substitutes for
-  Flutter Android/iOS Maestro.
+  native Flutter Android/iOS testing. Maestro is the primary deterministic
+  Flutter E2E gate; Mobilewright Test runs only when that capability is selected.
 
 Usage:
   check-verify-impact.py --stage iteration|frozen [--root DIR] [--base REF]
@@ -97,6 +98,7 @@ CODE_SUFFIX = {
 DOC_SUFFIX = {".md", ".txt", ".rst"}
 OPENAPI_NAMES = {"openapi.yaml", "openapi.yml", "openapi.json"}
 MAESTRO_DIR_NAMES = {".maestro", "maestro"}
+MOBILEWRIGHT_DIR_NAMES = {"mobilewright"}
 AUTH_RE = re.compile(
     r"(?i)(auth|oauth|jwt|password|secret|encrypt|payment|stripe|pci|billing)",
 )
@@ -206,6 +208,21 @@ def maestro_roots(root: Path, packages: list[Path]) -> list[Path]:
             for f in pkg.glob(pat):
                 if "maestro" in f.name.lower():
                     hits.append(f.parent)
+    return hits
+
+
+def mobilewright_roots(root: Path, packages: list[Path]) -> list[Path]:
+    hits: list[Path] = []
+    search = packages or [root]
+    for pkg in search:
+        for name in MOBILEWRIGHT_DIR_NAMES:
+            d = pkg / name
+            if d.is_dir() and (
+                (d / "package.json").is_file()
+                or any((d / "tests").glob("*.ts"))
+                or any(d.glob("*.spec.ts"))
+            ):
+                hits.append(d)
     return hits
 
 
@@ -367,11 +384,15 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
     maestro_required = False
     maestro_flows: list[str] = []
     maestro_blocked = False
+    mobilewright_required = False
+    mobilewright_roots_found: list[str] = []
+    mobilewright_blocked = False
     flutter_ui = any(is_flutter_ui(f) for f in files) or (
         selection == "FULL" and "flutter" in stacks and stage == "frozen"
     )
+    pkgs_for_device = sorted(flutter_all or flutter_touched) or [root]
     if "flutter" in stacks and flutter_ui:
-        roots = maestro_roots(root, sorted(flutter_all or flutter_touched) or [root])
+        roots = maestro_roots(root, pkgs_for_device)
         if roots:
             maestro_required = True
             for rdir in roots:
@@ -380,9 +401,19 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
             maestro_required = True
         else:
             skip.append({"stack": "maestro", "reason": "no Maestro flows configured; iteration skips E2E"})
+        mw_roots = mobilewright_roots(root, pkgs_for_device)
+        if mw_roots:
+            mobilewright_required = True
+            mobilewright_roots_found = [str(p.resolve().relative_to(root)) for p in mw_roots]
+        else:
+            skip.append({"stack": "mobilewright", "reason": "capability not selected (no <app>/mobilewright/); skipped"})
 
     if maestro_required:
         maestro_blocked = shutil.which("maestro") is None
+    if mobilewright_required:
+        mobilewright_blocked = shutil.which("mobilewright") is None and not any(
+            (root / p / "node_modules" / ".bin" / "mobilewright").exists() for p in mobilewright_roots_found
+        )
 
     cheap_gates: list[str] = []
     test_gates: list[str] = []
@@ -400,6 +431,8 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
             test_gates.append("flutter test")
         if maestro_required and (stage == "frozen" or maestro_flows):
             test_gates.append("maestro test")
+        if mobilewright_required and stage == "frozen":
+            test_gates.append("mobilewright test")
     if "python" in stacks:
         cheap_gates.extend(["ruff", "mypy"])
         test_gates.append("pytest (touched)" if stage == "iteration" else "pytest")
@@ -464,6 +497,14 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
             "required": maestro_required,
             "flows": maestro_flows,
             "blocked": maestro_blocked,
+            "never_playwright_for_flutter_mobile": True,
+            "primary_deterministic": True,
+        },
+        "mobilewright": {
+            "required": mobilewright_required,
+            "roots": mobilewright_roots_found,
+            "blocked": mobilewright_blocked,
+            "complementary": True,
             "never_playwright_for_flutter_mobile": True,
         },
         "stamp_mode": "pre-pr" if stage == "frozen" else "iteration",
@@ -563,6 +604,8 @@ def selftest() -> int:
         check("negative-isolated-flutter does not select angular", "angular" not in r["stacks"], str(r["stacks"]))
         check("negative-isolated-flutter does not select python", "python" not in r["stacks"], str(r["stacks"]))
         check("maestro never playwright", r["maestro"]["never_playwright_for_flutter_mobile"] is True)
+        check("maestro remains primary", r["maestro"]["primary_deterministic"] is True)
+        check("negative-default-fixture-has-no-mobilewright", r["mobilewright"]["required"] is False, str(r["mobilewright"]))
         check("negative-no-generic-flutter-test-when-packages", "flutter test" not in r["gates"], str(r["gates"]))
         check("negative-flutter-iteration-has-no-playwright-gate", "playwright test (web only)" not in r["gates"], str(r["gates"]))
         check("empty-files-EMPTY", run([], "iteration")["selection"] == "EMPTY")
@@ -671,8 +714,22 @@ def selftest() -> int:
 
         r = run(["web/admin/app.component.ts"], "iteration")
         check("negative-angular-does-not-list-maestro", "maestro test" not in r["gates"], str(r["gates"]))
+        check("negative-angular-does-not-list-mobilewright", "mobilewright test" not in r["gates"], str(r["gates"]))
         r = run(["services/api/main.py"], "iteration")
         check("negative-python-does-not-select-flutter", "flutter" not in r["stacks"], str(r["stacks"]))
+        check("negative-python-does-not-require-mobilewright", r["mobilewright"]["required"] is False, str(r["mobilewright"]))
+        mw_dir = tmp / "apps" / "tenant" / "mobilewright" / "tests"
+        mw_dir.mkdir(parents=True)
+        (tmp / "apps" / "tenant" / "mobilewright" / "package.json").write_text(
+            '{"name":"tenant-mw","private":true}\n', encoding="utf-8"
+        )
+        (mw_dir / "login.spec.ts").write_text("test('login', async () => {})\n", encoding="utf-8")
+        r_mw = run(["apps/tenant/lib/main.dart"], "frozen")
+        check("positive-mobilewright-opt-in-on-flutter-ui", r_mw["mobilewright"]["required"] is True, str(r_mw["mobilewright"]))
+        check("positive-frozen-adds-mobilewright-when-selected", "mobilewright test" in r_mw["gates"], str(r_mw["gates"]))
+        check("positive-maestro-still-required-with-mobilewright", r_mw["maestro"]["required"] is True, str(r_mw["maestro"]))
+        r_mw_py = run(["services/api/main.py"], "frozen")
+        check("negative-backend-ignores-mobilewright-tree", r_mw_py["mobilewright"]["required"] is False, str(r_mw_py["mobilewright"]))
         check("negative-python does not add aisec gates", not any("AISEC" in g for g in r["gates"]), str(r["gates"]))
         r = run([".claude/scripts/check-aisec-traceability.py"], "iteration")
         check("positive-aisec-script adds aisec gates", any("AISEC hook registration" in g for g in r["gates"]), str(r["gates"]))

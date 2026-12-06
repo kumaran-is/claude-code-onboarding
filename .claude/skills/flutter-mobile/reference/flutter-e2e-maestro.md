@@ -1,11 +1,11 @@
 # Flutter E2E — integration_test vs Maestro, Flow Conventions, Device Parity
 
-> **Tool rule:** Flutter Android/iOS UI/E2E automation uses Maestro CLI/MCP exclusively; browser tools are never used for it. Missing Maestro/emulator/simulator/device = BLOCKED/NOT RUN. Canonical: `.claude/rules/testing-tool-selection.md`.
+> **Tool rule:** Flutter native Android/iOS E2E uses Maestro as the primary deterministic framework. Mobile Next MCP and Mobilewright provide complementary native mobile automation. Browser automation is not a substitute. Missing required runner/device = BLOCKED/NOT RUN. Canonical: `.claude/rules/testing-tool-selection.md`. Complementary routing: [flutter-device-automation.md](flutter-device-automation.md).
 
 Read this before writing or running a Maestro flow, choosing between `integration_test` and Maestro, setting up
 an emulator/simulator for E2E, or testing deep links and push notifications on a simulator. Unit/widget/golden traps are in
 [flutter-testing-traps.md](flutter-testing-traps.md). Maestro behaviours below were checked against docs.maestro.dev and
-Maestro CLI 2.12.1 is current (checked 2026-11-24); the flows here were verified on 2.11.0 (`maestro test --help`). 2.12.0 has one breaking change: a scroll `speed` outside 0–100 now fails instead of falling back to the default. Re-check after upgrades with the Maestro MCP `cheat_sheet` tool.
+Maestro CLI **2.13.0** is the toolkit pin (GitHub `cli-2.13.0`, 2026-11-27): iOS 26/27 view-hierarchy and notification-alert fixes; `check-syntax` output and exit codes changed. Align local CLI and CI to 2.13.0. Re-check after upgrades with the Maestro MCP `cheat_sheet` tool.
 Run on Flutter 3.50.1 (2026-11-23): a debug build with `appId: ${APP_ID}`, `-e APP_ID=<id>` and
 `--format junit --output report.xml` passed on an iPhone 17 simulator (iOS 26.4) and an Android 36.1 emulator
 (Google Play image, arm64) and exited 1 on a deliberately wrong `assertVisible`; tested on both platforms.
@@ -72,7 +72,7 @@ Black-box E2E needs a debug-only seam (an auth bypass, a seeded backend, test de
 - `tags:` classify flows (`preconditioned`, `live`, `offline`); select with `--include-tags` / `--exclude-tags`.
 - Shared steps → `runFlow: { file: helpers/_x.yaml, env: {...} }`; conditional steps → `runFlow: { when: { platform: iOS, visible: '…' }, commands: [...] }`.
 - `text:` is a **full-match, case-insensitive regex** on the accessibility label, and Flutter merges a title with its subtitle into one node: use
-  `"(?s).*Title.*"`. For per-row dynamic names give widgets `Semantics(identifier: …)` and match `id:` by regex rather than painted text.
+  `"(?s).*Title.*"`. iOS often leaves Maestro `text` empty and concatenates `label` + value into `accessibilityText`; Android API 33 showed both painted `text` and the concatenated label. For per-row dynamic names give widgets `Semantics(identifier: …)` and match `id:` rather than painted text.
 - Wait with `extendedWaitUntil` / `waitForAnimationToEnd`; never fixed sleeps. After every `launchApp` (including a kill-and-relaunch), wait until the first actionable control is visible before `tapOn` — `tapOn` alone races Flutter semantics, especially after airplane-mode restore. `scrollUntilVisible` travels one direction: walk top→bottom, scroll
   `direction: UP` explicitly to return, never a bare `assertVisible` below the fold.
 - A flow that mutates a server-persisted preference (locale, theme) restores it in the smallest window, with a self-heal guard.

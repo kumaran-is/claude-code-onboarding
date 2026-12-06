@@ -14,6 +14,8 @@ from pathlib import Path
 EXACT = {
     "CLAUDE.md",
     ".mcp.json",
+    ".nvmrc",
+    ".node-version",
     "Makefile",
     ".claude/settings.json",
     ".claude/settings.local.json",
@@ -42,6 +44,7 @@ PREFIXES = (
     ".github/workflows/",
     ".cursor/",
     "docs/approvals/",
+    "tools/mobile-testing/",
 )
 
 ENFORCEMENT_EXACT = {
@@ -163,6 +166,10 @@ def selftest() -> int:
         ("claude.md", True),
         ("docs/approvals/.claude/state/review/w.md", True),
         (".claude/rules/.claude/state/review/override.md", True),
+        ("tools/mobile-testing/bin/node", True),
+        ("tools/mobile-testing/bin/mobile-mcp", True),
+        ("tools/mobile-testing/mcp/node_modules/@mobilenext/mobile-mcp/lib/server.js", True),
+        (".nvmrc", True),
     ]
     for path, want in cases:
         got = is_control_plane(path, root)

@@ -1,0 +1,11 @@
+{
+  "name": "claude-code-onboarding-mobile-mcp",
+  "private": true,
+  "description": "Pinned local Mobile Next MCP 1.0.21. Transitive mobilewright@^0.0.73 must stay independent of CLI 1.0.0.",
+  "engines": {
+    "node": ">=26.14.0"
+  },
+  "dependencies": {
+    "@mobilenext/mobile-mcp": "1.0.21"
+  }
+}

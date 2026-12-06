@@ -248,7 +248,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '26'  # the stack's Node 26 LTS; @google/design.md 0.4.0 declares node >=18 and was run on 26.13.1
+          node-version: '26.14.0'  # toolkit Node 26.14.0 LTS pin; @google/design.md 0.4.0 declares node >=18 (historical clean-install evidence: 26.13.1)
 
       - name: Install the toolkit into an empty project (copy only what a product installs)
         run: |

@@ -118,11 +118,15 @@
     "maestro": {
       "type": "stdio",
       "disabled": false,
-      "description": "Maestro MCP server for cross-platform mobile E2E testing on iOS and Android.",
+      "description": "Maestro MCP server for cross-platform mobile E2E testing on iOS and Android. Cloud tools are denied in settings.json. Local CLI/MCP analytics and update checks are opted out.",
       "command": "maestro",
       "args": [
         "mcp"
       ],
+      "env": {
+        "MAESTRO_CLI_NO_ANALYTICS": "1",
+        "MAESTRO_DISABLE_UPDATE_CHECK": "1"
+      },
       "timeout": 60000
     },
     "adk-docs": {
@@ -303,12 +307,13 @@
     },
     "mobile-mcp": {
       "type": "stdio",
-      "command": "npx",
-      "args": [
-        "-y",
-        "@mobilenext/mobile-mcp@1.0.19"
-      ],
-      "description": "Mobile device automation (Android emulator / iOS simulator) for exploratory checks. Flutter Android/iOS UI and E2E tests still use Maestro only (.claude/rules/testing-tool-selection.md).",
+      "command": "tools/mobile-testing/bin/mobile-mcp",
+      "args": [],
+      "env": {
+        "DO_NOT_TRACK": "1",
+        "MOBILEMCP_DISABLE_TELEMETRY": "1"
+      },
+      "description": "Mobile device automation (Android emulator / iOS simulator / authorized test devices) for exploratory checks. Pinned local @mobilenext/mobile-mcp@1.0.21 from tools/mobile-testing (not npx). Screenshot writes are cwd-restricted to tools/mobile-testing/artifacts plus OS temp. Maestro remains the primary deterministic Flutter E2E framework; Mobilewright CLI/Test are complementary. Cloud and destructive tools are denied in settings.json. Hash drift is fail-closed until a human runs session-mcp-governance.sh --approve.",
       "disabled": false,
       "timeout": 60000
     },

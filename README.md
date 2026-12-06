@@ -6,7 +6,7 @@
 
 ![Java](https://img.shields.io/badge/Java-25-ED8B00?style=flat&logo=openjdk&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.x-6DB33F?style=flat&logo=springboot&logoColor=white)
-![Node.js](https://img.shields.io/badge/Node.js-26.13.x-339933?style=flat&logo=nodedotjs&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-26.14.x-339933?style=flat&logo=nodedotjs&logoColor=white)
 ![NestJS](https://img.shields.io/badge/NestJS-12.6.x-E0234E?style=flat&logo=nestjs&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB?style=flat&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165.x-009688?style=flat&logo=fastapi&logoColor=white)
@@ -31,7 +31,7 @@ This is a pre-configured Claude Code toolkit: skills, agents, slash commands, ho
 
 | Layer | Technologies |
 |---|---|
-| **Backend** | Java 25 LTS, Spring Boot 4.2.x (Spring Framework 7.1; MVC default, WebFlux when justified), Node.js 26.13.x, NestJS 12.6.x, Fastify, Prisma 7, Python 3.14, FastAPI 0.165.x, TypeScript 6.0.x |
+| **Backend** | Java 25 LTS, Spring Boot 4.2.x (Spring Framework 7.1; MVC default, WebFlux when justified), Node.js 26.14.x, NestJS 12.6.x, Fastify, Prisma 7, Python 3.14, FastAPI 0.165.x, TypeScript 6.0.x |
 | **Agentic AI** | LangChain 1.5.2, LangGraph 1.2.24, Google ADK 2.15.1, FastAPI 0.165.0 |
 | **Frontend** | Angular 22.3.x, TypeScript 6.0.x, Tailwind CSS 4.3.5, React 19.3 + Vite 8 (optional), A2UI 1.0 |
 | **Mobile** | Flutter 3.50.x, Dart 3.14.2 |
@@ -78,7 +78,7 @@ Clone it, install Claude Code, run `/next`.
 
 - A **Claude Pro, Max, Ultra, Team, or Enterprise** subscription at [claude.ai](https://claude.ai), or an Anthropic API key from the [Console](https://console.anthropic.com)
 
-Optional for MCP servers and this kit's stacks: [Node.js 26.13.x LTS](https://nodejs.org/en/download) and [Python 3.14+](https://www.python.org/downloads/).
+Optional for MCP servers and this kit's stacks: [Node.js 26.14.x LTS](https://nodejs.org/en/download) and [Python 3.14+](https://www.python.org/downloads/).
 
 ### Clone this repo
 

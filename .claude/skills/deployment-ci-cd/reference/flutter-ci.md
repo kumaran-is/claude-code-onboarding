@@ -1,9 +1,9 @@
 # Flutter CI (GitHub Actions)
 
 PR gate for a Flutter 3.50.1 / Dart 3.14.0 app: pinned SDK, codegen, format, analyze, unit/widget/golden tests, a
-dependency-advisory gate and one build per platform. Device UI/E2E is **Maestro only**
+dependency-advisory gate and one build per platform. Device UI/E2E uses **Maestro as the primary deterministic framework**
 (`.claude/rules/testing-tool-selection.md`) and runs in its own job; without an emulator or simulator it is **BLOCKED**,
-never replaced by a browser or Flutter Web run. Per-check status words and gate-integrity rules:
+never replaced by a browser or Flutter Web run. Optional Mobilewright jobs run only when the app selected that capability (`../../flutter-mobile/reference/mobilewright-scaffold.md`). Per-check status words and gate-integrity rules:
 `.claude/rules/flutter-verification.md`. What each test tier proves:
 `../../flutter-mobile/reference/flutter-e2e-maestro.md` §1 and `../../flutter-mobile/reference/flutter-testing-traps.md` §10.
 
@@ -139,11 +139,12 @@ what turns them into a gate; it stops on an unreadable lockfile first because th
   `asc-release-flow` (App Store), which also hold the rollout and post-release monitoring gates
   (`../../gpd-release-flow/SKILL.md`, `../../asc-release-flow/SKILL.md`).
 - **Maestro device job:** separate job that boots an emulator or simulator, installs the built app and runs
-  `maestro test -e APP_ID=<id> --format junit --output report.xml .maestro/`, uploading the report and `~/.maestro/tests`
+  `MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_DISABLE_UPDATE_CHECK=1 maestro test -e APP_ID=<id> --format junit --output report.xml .maestro/`, uploading the report and `~/.maestro/tests`
   on failure. Android on `ubuntu-latest` (KVM) can use `ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0`
   with `api-level`, `arch: x86_64` and the flow command in `script:`; install the CLI pinned
-  (`MAESTRO_VERSION=2.12.1` for the `get.maestro.mobile.dev` installer). Start it **advisory** (warning + summary, not
+  (`MAESTRO_VERSION=2.13.0` for the `get.maestro.mobile.dev` installer). Start it **advisory** (warning + summary, not
   blocking) until the flows are stable, as `flutter-e2e-maestro.md` §1 recommends; a missing device reports BLOCKED, not PASS.
+- **Optional Mobilewright job:** only when `<app>/mobilewright/` exists. `npm ci --ignore-scripts` from that lockfile on Node 26.14.0, then `npm test` against a local emulator/simulator. Never `MOBILENEXT_API_KEY` or paid cloud devices. Ordinary hosted runners without a device report BLOCKED, not PASS. Do not duplicate a Maestro-owned scenario.
 - **GenUI apps:** `a2ui_flutter` 0.5.0 / `a2ui_core` 0.9.0 need Flutter ≥ 3.47.0 / Dart ≥ 3.13.0, which the 3.50.1 pin
   satisfies; the older-SDK path (`a2ui_flutter` 0.4.0 / `a2ui_core` 0.8.0) is only for apps still below 3.47.
 - **Monorepo with GenUI:** the A2UI contract job set (schema, parity, Flutter analyze/test) is in

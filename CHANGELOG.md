@@ -10,6 +10,8 @@ Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop
 
 ### Added
 
+- Integrated Mobile Next MCP, Mobilewright CLI/Test and official agent skills alongside Maestro-primary native Flutter testing.
+- Added locked mobile testing dependencies, device-aware execution and AISEC-compliant automation safeguards.
 - Integrated enterprise AI security standards (AISEC-01–50) into existing skills, agents, rules and workflows.
 - Added secure-by-default permissions, fail-closed MCP checks, control-plane safeguards, installer validation and security traceability.
 - **Skill-routing evals** — owner-tagged cases, pairwise owner-outrank, and description-collision checks in `check-skill-spec.py` (related-skills and family prefixes skipped). Eighteen activation cases, including pasted-inline TDD/review/debug and Maestro vs Playwright. COLLISION ERROR fails `lint-skills`; WARN does not.
@@ -43,12 +45,13 @@ Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop
 
 ### Changed
 
+- Standardized Node.js 26.14.0 LTS and Maestro 2.13.0 across applicable toolkit tooling and configuration.
 - TDD, code-reviewer, and systematic-debugging descriptions now match inline snippets and pasted diffs; sibling skill names stay out of the trigger text.
 - `/rag-design`, `/scaffold-rag-pipeline`, `/rag-review`, `/rag-debug`, `/rag-eval-init`, `rag-architect`, `rag-implementation-reviewer`, and `rag-review` now route by framework instead of “LangChain or custom Python”.
 - Table/PDF parsing guidance prefers LiteParse locally and requires explicit approval before hosted LlamaParse.
 - **Stack pins** (guidance and scaffolds now target):
   - Java 21 → **25 LTS**; Spring Boot 3.5.x → **4.2.x** (Spring Framework 7.1)
-  - Node.js 24.14.x → **26.13.x**; NestJS 11.17.x → **12.6.x**; TypeScript 5.9.x → **6.0.x**
+  - Node.js 24.14.x → **26.14.x**; NestJS 11.17.x → **12.6.x**; TypeScript 5.9.x → **6.0.x**
   - FastAPI 0.135.2 → **0.165.x**; LangChain 1.2.8 → **1.5.2**; LangGraph 1.0.7 → **1.2.24**; Google ADK 1.28.0 → **2.15.1** (`google-genai` 2.34.x for ADK; 3.x stays on a separate lock)
   - Angular 21.2.x → **22.3.x**; Tailwind CSS **4.3.5**
   - Flutter 3.41.x / Dart 3.10.9 → **Flutter 3.50.x / Dart 3.14.0** (`material_ui` instead of deprecated `package:flutter/material.dart`)
@@ -79,6 +82,7 @@ Changes on `feat/flutter-mobile-engineering-best-practices` relative to `develop
 - Flutter/web UI skills follow `DESIGN.md`; Playwright suites gate on executed tests, not empty passes.
 - DESIGN.md token drift is per-role (contrast prefixes and a matching `.dark` value cannot hide a drifted `:root`); `--files` still runs DESIGN.md rules when a token source is listed; matrix Executed cells are `selftest-backed` only when fixtures exist.
 - Flutter auth-boot maps a stream error to `unavailable` (retryable), not `signedOut`.
+- MCP contract-test fixture pins transitive `cross-spawn` 7.1.1 (`GHSA-ghv9-86vm-4v8m`; Windows-only command injection in `@modelcontextprotocol/client` 2.4.0).
 
 ### Security
 

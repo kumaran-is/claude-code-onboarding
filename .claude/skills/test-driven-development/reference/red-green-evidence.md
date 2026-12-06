@@ -51,7 +51,7 @@ Do not proceed to implementation on a non-behavioral failure.
 
 | Stack | Unit / component | UI / E2E |
 |-------|------------------|----------|
-| Flutter Android/iOS | `flutter test` | Maestro CLI/MCP only — never Playwright |
+| Flutter Android/iOS | `flutter test` | Maestro primary; Mobilewright complementary when selected — never browser Playwright |
 | Flutter web build | `flutter test` | Playwright (web build only) |
 | Angular | `ng test` (Vitest) | Playwright CLI / `@playwright/test` |
 | React | Vitest + Testing Library | Playwright CLI / `@playwright/test` |

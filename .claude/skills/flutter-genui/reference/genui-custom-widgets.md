@@ -181,7 +181,7 @@ testWidgets('the custom Rating is its own semantics node with label and value',
 
 Also test: tapping a star writes the bound path (check the next action's `context` or `surface.dataModel.get`); a literal `value` renders read-only (`onPressed` null); a missing required property is rejected by `processMessages`.
 
-Device E2E on Android/iOS uses Maestro only. This flow passed on an iOS simulator (only `appId` changed here):
+Device E2E on Android/iOS uses Maestro as the primary deterministic framework. This flow passed on an iOS simulator (only `appId` changed here):
 
 ```yaml
 appId: com.example.app

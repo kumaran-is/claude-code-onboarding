@@ -245,7 +245,7 @@ Native Claude Code PreToolUse lifecycle remains **NOT RUN** until observed on Cl
 
 ## Accepted architectural limitations (not PASS)
 
-Recorded 2026-12-05. Next review 2027-03-05. These stay HIGH. They are not fully enforced and are not runtime PASS. Remediation requiring OS, network or host controls is not a severity downgrade.
+Recorded 2026-12-05. Next review 2027-03-05. R1–R6 stay HIGH. R7 is MEDIUM. They are not fully enforced and are not runtime PASS. Remediation requiring OS, network or host controls is not a severity downgrade.
 
 | ID | Risk scope | Severity | Compensating in-kit controls | External controls required | Responsible role | Review date | Operating restrictions |
 |---|---|---|---|---|---|---|---|
@@ -255,10 +255,12 @@ Recorded 2026-12-05. Next review 2027-03-05. These stay HIGH. They are not fully
 | R4 | MCP server names and configuration hashes do not prove the executing process identity | HIGH | Allowlist + `.mcp.json` hash deny on PreToolUse `mcp__.*`; installer conflict on blanket MCP auto-start | Host identity binding / process attestation outside this toolkit | Product security owner | 2026-12-05 / 2027-03-05 | Do not claim MCP process identity from names or hashes. Keep `enableAllProjectMcpServers` false; enable named servers only. |
 | R5 | Complete live tool-descriptor fingerprinting (`tools/list` drift) | HIGH | Instructional MCP security checklist; session hygiene advisory | Independent descriptor pinning and live drift detection | Product security owner | 2026-12-05 / 2027-03-05 | Do not mark descriptor pinning as implemented or PASS. Re-review servers when the tool surface changes. |
 | R6 | Full runtime taint tracking | HIGH | Instructional dangerous-combination rule; partial hook coverage | Runtime taint / DLP engine and egress gateway | Product security owner | 2026-12-05 / 2027-03-05 | Do not introduce a taint engine in this toolkit. Do not mark taint tracking as enforced. |
+| R7 | `mobile_save_screenshot` may write PNG/JPEG under OS temp (`os.tmpdir()`, `/tmp`, `/private/tmp` on macOS). Vendor `validateOutputPath` in `@mobilenext/mobile-mcp@1.0.21` always allows those roots. Cwd is restricted to `tools/mobile-testing/artifacts` by `tools/mobile-testing/bin/mobile-mcp`. Repo source paths are rejected. `/tmp` remains writable. Not USB/OS isolation. | MEDIUM | Artifact-dir cwd; gitignore `tools/mobile-testing/artifacts/*`; deny cloud/recording/clipboard tools; screen content treated as untrusted (AC-08) | Do not fork the MCP server. Host temp-dir policy / DLP if screenshots of sensitive devices must not land in `/tmp` | Product security owner / `security-reviewer` | 2026-12-05 / 2027-03-05 | Prefer `tools/mobile-testing/artifacts/*.png`. Do not mark path restriction as OS isolation or PASS. |
 
 ## Residual risks (harness)
 
-- R1–R6 above are accepted for toolkit release as documented limitations. Status: PARTIAL or NOT IMPLEMENTED, never PASS.
+- R1–R6 above are accepted for toolkit release as documented HIGH limitations. R7 is accepted MEDIUM. Status: PARTIAL or NOT IMPLEMENTED, never PASS.
+- The approved MCP fingerprint is the canonicalized `.mcp.json` SHA-256 only. It does not digest `node_modules` bytes. Compensating: committed lockfiles and control-plane Write/Edit deny on `tools/mobile-testing/`. Status: PARTIAL, never PASS.
 - MCP **processes** may still start at session start when `enableAllProjectMcpServers` is true. PreToolUse denies later **tool calls** only. The installer never overwrites that local key; `--check` / `--apply` fail closed until it is remediated. This is not demonstrated startup prevention. Status: PARTIAL.
 - Path-based hooks are not complete control-plane protection. Agent Write/Edit/Shell of control-plane paths is denied. Residual: editors outside PreToolUse, host-level hook disable, and symlink races the realpath resolver misses.
 - SessionStart cannot block MCP; only PreToolUse `mcp__.*` can. AISEC PreToolUse registrations set `timeout` 10 and `onFailure: block`. Host `onFailure` semantics are **NOT VERIFIED** on native Claude Code in this upgrade. Cursor onFailure behaviour: NOT RUN.

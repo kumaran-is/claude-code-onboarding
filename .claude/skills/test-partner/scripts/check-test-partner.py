@@ -42,6 +42,11 @@ UI_E2E = {
     "web": ("playwright-cli", "playwright-test"),
 }
 
+COMPLEMENTARY_NATIVE = {
+    "flutter-android": ("mobilewright", "mobile-mcp"),
+    "flutter-ios": ("mobilewright", "mobile-mcp"),
+}
+
 DIAGNOSTICS = {
     "flutter-android": ("adb-logcat", "flutter-logs", "backend-logs"),
     "flutter-ios": ("simctl-logs", "flutter-logs", "backend-logs"),
@@ -135,6 +140,7 @@ def select_tools(target: str) -> dict[str, Any]:
         return {
             "target": target,
             "ui_e2e": (),
+            "complementary": (),
             "diagnostics": (),
             "forbidden": ("playwright-mcp", "browser-use-mcp"),
             "status": "BLOCKED",
@@ -143,6 +149,7 @@ def select_tools(target: str) -> dict[str, Any]:
     return {
         "target": target,
         "ui_e2e": UI_E2E[target],
+        "complementary": COMPLEMENTARY_NATIVE.get(target, ()),
         "diagnostics": DIAGNOSTICS[target],
         "forbidden": tuple(sorted(FORBIDDEN_FOR_TARGET.get(target, set()) | {"playwright-mcp", "browser-use-mcp"})),
         "status": "ok",
@@ -223,6 +230,9 @@ def selftest() -> int:
 
     flutter_tools = select_tools("flutter-android")
     check("flutter-uses-maestro", "maestro" in flutter_tools["ui_e2e"], True)
+    check("flutter-complementary-mobilewright", "mobilewright" in flutter_tools["complementary"], True)
+    check("flutter-complementary-mobile-mcp", "mobile-mcp" in flutter_tools["complementary"], True)
+    check("flutter-maestro-is-sole-primary", flutter_tools["ui_e2e"], ("maestro",))
     check(
         "negative-flutter-forbids-playwright",
         "playwright-cli" in flutter_tools["forbidden"] and "playwright-test" in flutter_tools["forbidden"],

@@ -11,7 +11,7 @@ python3 .claude/skills/test-partner/scripts/check-test-partner.py --select-tools
 
 ## Flutter Android / iOS
 
-UI observation: **Maestro CLI/MCP only** (`inspect_screen`, screenshot, flow). Never a browser, never Playwright, never Chrome DevTools.
+UI observation: **Maestro CLI/MCP** as the primary deterministic walk (`inspect_screen`, screenshot, flow). Complementary: Mobilewright CLI snapshots or Mobile Next MCP on an explicit device. Never a browser, never Playwright, never Chrome DevTools.
 
 Device logs: `adb -s <serial> logcat` (Android) or `xcrun simctl spawn <udid> log stream` (iOS), plus `flutter logs` when a debug run is attached. Prefer a Dart / widget-inspector MCP when it is already configured; fall back to logs and say which channel produced the evidence.
 

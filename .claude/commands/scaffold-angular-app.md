@@ -21,7 +21,7 @@ tests of that behaviour. Never hand-write `angular.json`, `main.ts`, `app.config
 
 | Package | Version |
 |---|---|
-| Node.js | `26.13.1` (Active LTS); Angular 22 accepts `^22.22.3 \|\| ^24.15.0 \|\| ^26.0.0` |
+| Node.js | `26.14.0` (Active LTS); Angular 22 accepts `^22.22.3 \|\| ^24.15.0 \|\| ^26.0.0` |
 | `@angular/cli` (creator) | `22.3.0` |
 | `@angular/*` | `~22.3.x` (tilde: reproducible minor) |
 | TypeScript | `~6.0.x` (from `ng new`; Angular 22 requires `>=6.0 <6.1`, so TypeScript 7 is not supported). TS 6 is strict by default |

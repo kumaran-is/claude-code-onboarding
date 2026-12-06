@@ -69,7 +69,7 @@ Toolchain: Flutter 3.50.x / Dart 3.14.x (scaffold run end to end on 3.50.2 / 3.1
     ```
     Run `dart format .` before any iOS build, or exclude `build/`: Swift Package Manager checkouts under `build/ios/SourcePackages` make `dart format --set-exit-if-changed .` exit 1 after a build.
     `flutter analyze` must report zero issues: a leftover `package:flutter/material.dart` import is a `deprecated_member_use` info and fails the gate. Expected native floors from the 3.50 templates: Android Gradle 9.5.0, AGP 9.3.1, Kotlin 2.4.20, Java 17, minSdk 24, compile/target SDK 36; iOS deployment target 15.0 with Swift Package Manager enabled (see `flutter-platform-gotchas.md`).
-    Device UI/E2E is Maestro only (`.claude/rules/testing-tool-selection.md`); without a booted emulator/simulator it is BLOCKED, never a browser substitute.
+    Device UI/E2E is Maestro-primary (`.claude/rules/testing-tool-selection.md`); without a booted emulator/simulator it is BLOCKED, never a browser substitute. Mobilewright is opt-in (`flutter-mobile/reference/mobilewright-scaffold.md`), not installed by this scaffold.
 14. Print summary of created files, the verification results, next steps, and how to run
 
 Use the flutter-mobile skill for patterns and templates.

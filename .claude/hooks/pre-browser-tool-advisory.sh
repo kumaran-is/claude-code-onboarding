@@ -2,7 +2,7 @@
 # PreToolUse -> browser automation tools (and Bash calls that start one): advisory test-tool routing.
 #
 # Rule (canonical): .claude/rules/testing-tool-selection.md
-#   Flutter Android/iOS UI/E2E -> Maestro CLI/MCP only; browser automation is for web targets.
+#   Flutter native Android/iOS E2E -> Maestro primary; browser automation is for web targets.
 #
 # Fires when the call is a browser tool (mcp__chrome-devtools__*, mcp__claude-in-chrome__*,
 # or a Bash command that starts playwright-cli / npx|npm exec|pnpm exec|yarn|bunx playwright (test|cli|...) / puppeteer / cypress / selenium) AND the
@@ -49,7 +49,7 @@ evaluate() { # $1 = tool name, $2 = bash command, $3 = root, $4 = session id, $5
   marker="$state/browser-advisory-${sid:-nosession}"
   [ -e "$marker" ] && return 0
   mkdir -p "$state" 2>/dev/null && : > "$marker" 2>/dev/null
-  msg="This workspace contains a Flutter mobile app (${app}). Test-tool rule (.claude/rules/testing-tool-selection.md): UI/E2E automation for its Android/iOS builds uses Maestro CLI/MCP only; browser automation is for web targets (Angular/React sites, a Flutter web build). If this call is meant to test the mobile app, switch to Maestro, or report BLOCKED/NOT RUN if Maestro or an emulator/simulator/device is unavailable; do not substitute a browser. If it targets a web app, carry on."
+  msg="This workspace contains a Flutter mobile app (${app}). Test-tool rule (.claude/rules/testing-tool-selection.md): native Android/iOS E2E uses Maestro as the primary deterministic framework; Mobile Next MCP and Mobilewright are complementary native tools. Browser automation is for web targets (Angular/React sites, a Flutter web build). If this call is meant to test the mobile app, switch to Maestro (or authorized Mobilewright), or report BLOCKED/NOT RUN if the required runner or an emulator/simulator/device is unavailable; do not substitute a browser. If it targets a web app, carry on."
   jq -n --arg m "$msg" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$m}}'
 }
 

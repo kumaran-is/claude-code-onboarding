@@ -77,6 +77,11 @@ venv/
 
 # Node / Angular
 node_modules/
+.mobilewright-cli/
+**/mobilewright/test-results/
+**/mobilewright/mobilewright-report/
+tools/mobile-testing/artifacts/*
+!tools/mobile-testing/artifacts/.gitkeep
 dist/
 .angular/
 .nx/

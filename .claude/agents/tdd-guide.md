@@ -230,7 +230,7 @@ Verified RED (exit 1) then GREEN (exit 0, 2 passed) with React 19.3, Vitest 5.1,
 | Target | UI / E2E | Unit / component |
 |---|---|---|
 | Angular or React web app | Playwright (`@playwright/test`; `browser-testing` skill) | `ng test` / `vitest run` |
-| Flutter Android/iOS app | **Maestro CLI/MCP only** — never a browser | `flutter test` |
+| Flutter Android/iOS app | Maestro primary; Mobilewright / Mobile Next MCP complementary — never a browser | `flutter test` |
 | Flutter web build | Playwright (evidence about the web build only) | `flutter test` |
 
 ## 8 Edge Case Categories

@@ -7,7 +7,7 @@ Rules it encodes (`.claude/rules/genui-a2ui.md`, `.claude/rules/hook-and-gate-au
 - **Path-filtered**: each platform job runs only when its files, the contract, or the workflow change. A platform job is skipped when its directory is absent, **unless the contract declares the platform** (`x-genui.platforms`): then a missing app fails the `declared-platforms` job.
 - **Every gate reads its tool's own exit code**: no `| tail` after a gate, no `|| true` on a gate.
 - **Zero inputs is a failure**: the validator must report `scanned N items: PASS` with N > 1; a test run that executed zero tests fails.
-- **Tool routing** (`.claude/rules/testing-tool-selection.md`): web UI and a11y use Playwright + `@axe-core/playwright`; Flutter here runs `flutter analyze` / `flutter test` only. Flutter Android/iOS device E2E is Maestro only and needs an emulator or simulator: run it in a separate job you own (not shown); without one it is BLOCKED, never replaced by a browser run.
+- **Tool routing** (`.claude/rules/testing-tool-selection.md`): web UI and a11y use Playwright + `@axe-core/playwright`; Flutter here runs `flutter analyze` / `flutter test` only. Flutter native Android/iOS E2E uses Maestro as the primary deterministic framework and needs an emulator or simulator: run it in a separate job you own (not shown); without one it is BLOCKED, never replaced by a browser run.
 
 Action pins (resolved 2026-11-23 with `gh api repos/<owner>/<repo>/commits/<tag>`; re-resolve before copying): `actions/checkout` v7.0.1, `actions/setup-node` v7.1.0, `dorny/paths-filter` v4.0.3, `astral-sh/setup-uv` v10.4.0, `subosito/flutter-action` v2.23.0.
 

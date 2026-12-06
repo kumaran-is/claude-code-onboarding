@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Launch Mobile Next MCP with cwd restricted to the toolkit artifact directory.
+# 1.0.21 validateOutputPath allows os.tmpdir() plus process.cwd() (and /tmp on
+# macOS). Changing cwd here is the vendor-supported way to keep
+# mobile_save_screenshot out of the rest of the repo. It is not OS isolation:
+# /tmp remains writable by the same tool.
+set -euo pipefail
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)"
+ART="$ROOT/tools/mobile-testing/artifacts"
+mkdir -p "$ART"
+cd "$ART"
+exec "$ROOT/tools/mobile-testing/bin/node" \
+  "$ROOT/tools/mobile-testing/mcp/node_modules/@mobilenext/mobile-mcp/lib/index.js" \
+  "$@"

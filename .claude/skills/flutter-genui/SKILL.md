@@ -257,7 +257,7 @@ flutter test test/features/<feature>/
 maestro test .maestro/<flow>.yaml   # device E2E only (Android emulator / iOS simulator)
 ```
 
-Flutter Android/iOS UI and E2E automation uses Maestro only (`.claude/rules/testing-tool-selection.md`); never a browser.
+Flutter native Android/iOS E2E uses Maestro as the primary deterministic framework (`.claude/rules/testing-tool-selection.md`); never a browser.
 
 ## Migrating from genui
 

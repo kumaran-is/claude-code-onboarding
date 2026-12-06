@@ -33,7 +33,7 @@
 | Accessibility (WCAG 2.2 AA, web + Flutter) | `.claude/skills/accessibility-audit/` | `accessibility-auditor` | `/fixing-accessibility` |
 | Flutter | `.claude/skills/flutter-mobile/` | `flutter-mobile` | `/scaffold-flutter-app` |
 | Flutter GenUI (A2UI) | `.claude/skills/flutter-genui/` | `flutter-genui` | `/scaffold-genui` |
-| Flutter mobile UI/E2E tests | `.claude/skills/flutter-mobile/reference/flutter-e2e-maestro.md` | `flutter-mobile` | Maestro CLI / MCP only |
+| Flutter mobile UI/E2E tests | `.claude/skills/flutter-mobile/reference/flutter-e2e-maestro.md`, `flutter-device-automation.md`; official `mobilewright-cli` / `mobilewright-write-tests` when that work is in play | `flutter-mobile` | Maestro primary; Mobilewright / Mobile Next MCP complementary; never browser Playwright |
 | Mobile Design (all platforms) | `.claude/skills/mobile-design/` | — | — |
 | React Native / Native Modules / Mobile CI-CD | `.claude/skills/mobile-developer/` | `mobile-developer` | — |
 | Database | `.claude/skills/database-schema-designer/` | `database-designer` | `/design-database` |

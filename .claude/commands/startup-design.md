@@ -34,7 +34,7 @@ Natural-language equivalents: "help me design my startup app" / "design my start
 
 ## 3. Reviewers (existing)
 
-After G4: `ui-standards-expert` if tokens changed. After G7: `design-system-reviewer` + stack reviewer + `accessibility-auditor`. After UI that users will see: `/lint-design-system` and `/verify`. Flutter device E2E is Maestro only.
+After G4: `ui-standards-expert` if tokens changed. After G7: `design-system-reviewer` + stack reviewer + `accessibility-auditor`. After UI that users will see: `/lint-design-system` and `/verify`. Flutter device E2E uses Maestro as the primary deterministic framework.
 
 ## 4. Report
 

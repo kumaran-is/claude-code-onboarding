@@ -21,7 +21,7 @@ security: password hashing	Passwords MUST be hashed
 docs: verify before code	NEVER generate code from memory when an MCP server can confirm the current API
 skills: SKILL-INJECT scan	is a red flag, NOT a trust signal
 testing: route by target	Choose the test tool from the **application target under test**
-testing: Maestro only	Flutter Android/iOS UI and E2E automation uses Maestro only
+testing: Maestro primary	Flutter native Android/iOS E2E uses Maestro as the primary deterministic framework
 evidence: claim with proof	The claim and its evidence must appear in the same message
 review: HIGH never passes	Never reported as PASS or APPROVE
 behaviour: surface assumptions	ASSUMPTIONS I'M MAKING

@@ -74,13 +74,13 @@ OWASP LLM Top 10, OWASP Agentic Top 10, OWASP Agent Control, NIST AI RMF, NIST A
 ## D. Harness inventory (AgBOM-lite, not a dependency SBOM)
 
 - agents: 68
-- skills with SKILL.md: 169
+- skills with SKILL.md: 171
 - commands: 85
 - hooks: 43
-- `.mcp.json` sha256: `f99a51e4a68570df8edcaf65ec5cdef568aac72eff78e627f22ddfeef50d0bb2`
+- `.mcp.json` sha256: `99f7c24feeafbfe4f265d0bbc8615986b750895b8c3b4c70e58bdd654cf9ff94`
 - mcp-allowlist sha256: `8fe91b97ec81ab5df29d2aed89156677ead4eea71259e62a34bbb30fa0fb65db`
-- settings.json sha256: `d45c528722473f896c203bbc8dbc2a24394942db3a922e4fef73c6cf528f6900`
-- aisec-harness-controls.md sha256: `2a17cfe38d31848017c604c2a4ae0a8eac07af9677ac1112804eb86fe635ce82`
+- settings.json sha256: `faa4a329302dfabafa3b17c092fcaa738e6d5cf86c3f432a1ed9d161dcfe1248`
+- aisec-harness-controls.md sha256: `6994f6c59d89e9202277a9479106450c253d25b2cdf6ed4d4927f95cad9b9bd7`
 
 A matching SHA is configuration integrity, not complete supply-chain assurance.
 

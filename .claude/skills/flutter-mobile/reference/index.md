@@ -24,6 +24,8 @@
 | [flutter-api-contract-parity.md](flutter-api-contract-parity.md) | API client, DTO, base URL, timeouts, failure mapping | Contract parity checks, network-vs-domain error separation, bounded termination |
 | [flutter-testing-traps.md](flutter-testing-traps.md) | A green test you do not trust, flaky suites, red gates, choosing validations | Widget-test traps, vacuous-pass defenses, `fakeAsync`, golden determinism, outcome classification, validation matrix |
 | [flutter-e2e-maestro.md](flutter-e2e-maestro.md) | Maestro flows, `integration_test` vs Maestro, device prep | Flow conventions, iOS/Android divergences, evidence, deep-link/push testing |
+| [flutter-device-automation.md](flutter-device-automation.md) | Choosing Maestro vs Mobile Next MCP vs Mobilewright, device IDs, Semantics selectors | Hierarchy, deny list, `Semantics(identifier:)` mapping, version pins |
+| [mobilewright-scaffold.md](mobilewright-scaffold.md) | Opt-in `<app>/mobilewright/` next to `.maestro/` | Pins, `deviceId`/`deviceType`, `npm ci --ignore-scripts`, telemetry env |
 | [flutter-localization.md](flutter-localization.md) | UI copy, ARB keys, plurals, locale formats | gen-l10n setup, ICU plural/select, parity vs coverage, locale selection |
 | [flutter-build-and-workspace.md](flutter-build-and-workspace.md) | Melos 7+ workspace, local-backend run targets, Gradle, signed URLs, isolates | Pub workspaces, `dart run melos` scripts and filters, host per run target, memory sizing, `Isolate.run` |
 | [flutter-security-client-trust.md](flutter-security-client-trust.md) | What may ship in the app binary, debug gates, local DB encryption | Client-secret rules and gate, fail-closed settings, token lifecycle |

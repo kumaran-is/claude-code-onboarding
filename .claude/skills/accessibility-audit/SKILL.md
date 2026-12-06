@@ -43,7 +43,7 @@ The bar is WCAG 2.2 Level AA for web (Angular, React) and Flutter (Android, iOS)
 1. **Confirm scope:** the components, routes or screens and the target (web or Flutter mobile).
 2. **Run the automated layer** (tool choice follows `.claude/rules/testing-tool-selection.md`):
    - Web: Playwright + `@axe-core/playwright` with the tags `wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa`.
-   - Flutter: `flutter test` with the four guideline matchers. UI/E2E flows on a device use Maestro only, never a browser.
+   - Flutter: `flutter test` with the four guideline matchers. UI/E2E flows on a device use Maestro as the primary deterministic framework, never a browser.
 3. **Do the manual checks** in checklist §4. Anything not performed is NOT RUN.
 4. **Map findings to criteria** with severity (CRITICAL / HIGH / MEDIUM / ADVISORY) and file:line.
 5. **Give remediation** as exact code; prefer native semantics over ARIA.

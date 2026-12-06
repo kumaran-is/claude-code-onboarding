@@ -9,7 +9,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+last-reviewed: "2026-12-05"
 ---
 
 ## Iron Law
@@ -161,7 +161,7 @@ For iOS-specific workflows, use the `xcodebuild` MCP server instead of raw CLI c
 | Debug a crash or inspect state | `debug_attach_sim` → `debug_variables` (MCP) | Manual Xcode debugging |
 | Capture runtime logs | `start_sim_log_cap` / `stop_sim_log_cap` (MCP) | Reading console manually |
 | Check signing/scheme config | `show_build_settings` / `list_schemes` (MCP) | `xcodebuild -showBuildSettings` (Bash) |
-| UI interaction (tap, swipe, type) on the Flutter app | Maestro (`maestro` MCP `run`, or `maestro test`) | XcodeBuildMCP UI automation (Maestro only: `.claude/rules/testing-tool-selection.md`) |
+| UI interaction (tap, swipe, type) on the Flutter app | Maestro (`maestro` MCP `run`, or `maestro test`) as primary; Mobilewright CLI/Test and Mobile Next MCP when the hierarchy says so | XcodeBuildMCP UI automation (`.claude/rules/testing-tool-selection.md`) |
 | Build Android | `flutter build apk` (Bash) | N/A — XcodeBuildMCP is iOS/macOS only |
 
 ### iOS Debug Workflow
@@ -199,7 +199,7 @@ For cross-platform E2E testing, use the `maestro` MCP server. It runs test flows
 | Cross-platform E2E | `maestro` MCP | Same YAML flow runs on iOS simulator AND Android emulator |
 | CI/CD regression suite | `maestro test <app>/.maestro/` (Bash) | Pre-merge gate in GitHub Actions |
 
-Conventions, `integration_test` vs Maestro, and iOS/Android divergences: [reference/flutter-e2e-maestro.md](reference/flutter-e2e-maestro.md). **Tool rule:** Flutter Android/iOS UI/E2E is Maestro CLI/MCP only; browser automation is never used for it, and a missing Maestro/device is BLOCKED/NOT RUN ([`testing-tool-selection.md`](../../rules/testing-tool-selection.md)).
+Conventions, `integration_test` vs Maestro, and iOS/Android divergences: [reference/flutter-e2e-maestro.md](reference/flutter-e2e-maestro.md). Device hierarchy (Maestro primary, Mobilewright/Mobile Next complementary): [reference/flutter-device-automation.md](reference/flutter-device-automation.md). **Tool rule:** Flutter native Android/iOS E2E uses Maestro as the primary deterministic framework. Browser automation is not a substitute. Missing required runner/device is BLOCKED/NOT RUN ([`testing-tool-selection.md`](../../rules/testing-tool-selection.md)).
 
 ### E2E Workflow
 
@@ -221,7 +221,7 @@ Conventions, `integration_test` vs Maestro, and iOS/Android divergences: [refere
 ### Gotchas
 
 - **App must be running**: Maestro interacts with a live app — build and launch first
-- **Accessibility labels**: Maestro finds elements by text and accessibility labels — ensure `Semantics` widgets have labels
+- **Native identifiers**: Maestro `id:` and Mobilewright `getByTestId` need `Semantics(identifier:)`. Labels are for screen readers (iOS and Android may concatenate `label` + value, so text-only asserts are brittle). `ValueKey` is not a native id; an ancestor `ValueKey` was observed to poison Mobilewright descendant `testid`s on the tested versions — keep `ValueKey` for widget identity, and still add `Semantics(identifier:)`. Mapping table: `reference/flutter-device-automation.md`.
 - **Timing**: Use `waitForAnimationToEnd` or `extendedWaitUntil` for slow transitions, not hardcoded sleeps
 - **Cross-platform element names**: iOS and Android may render text differently — use `id` attributes for reliable cross-platform selectors
 

@@ -1,0 +1,11 @@
+{
+  "name": "claude-code-onboarding-mobilewright-cli",
+  "private": true,
+  "description": "Standalone Mobilewright Agent CLI 1.0.0 for this toolkit. Not the Mobile Next MCP tree.",
+  "engines": {
+    "node": ">=26.14.0"
+  },
+  "dependencies": {
+    "@mobilewright/cli": "1.0.0"
+  }
+}

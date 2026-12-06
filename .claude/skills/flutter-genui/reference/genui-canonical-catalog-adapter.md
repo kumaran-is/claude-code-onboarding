@@ -382,7 +382,7 @@ The app holds only the signed-in user's short-lived session token, sent as a bea
 | `meetsGuideline(androidTapTargetGuideline / iOSTapTargetGuideline / labeledTapTargetGuideline / textContrastGuideline)` | Pass on all four valid fixtures; a planted 10 px button fails |
 | Live (tag `live`, both topologies) | Streams equal fixtures; goldens accepted (200 / 202); user B → 403; no token → 401; cancel mid-stream; AG-UI adapter |
 
-Device E2E uses Maestro only (`.claude/rules/testing-tool-selection.md`); never a browser. A flow for the check app:
+Device E2E uses Maestro as the primary deterministic framework (`.claude/rules/testing-tool-selection.md`); never a browser. A flow for the check app:
 
 ```yaml
 appId: com.example.genuipoc

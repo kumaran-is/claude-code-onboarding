@@ -520,6 +520,8 @@ if [ -z "$PACKAGES" ]; then # fallback: every pubspec.yaml that depends on the F
 fi
 MAESTRO_REQUIRED=$(jq_py 'print(1 if (d.get("maestro") or {}).get("required") else 0)')
 MAESTRO_FLOWS=$(jq_py 'print("\n".join((d.get("maestro") or {}).get("flows") or []))')
+MW_REQUIRED=$(jq_py 'print(1 if (d.get("mobilewright") or {}).get("required") else 0)')
+MW_ROOTS=$(jq_py 'print("\n".join((d.get("mobilewright") or {}).get("roots") or []))')
 step() { # pkg label log cmd... -> the command's OWN exit code
   local pkg="$1" label="$2" log="$3" rc; shift 3
   (cd "$pkg" && "$@") > "$log" 2>&1; rc=$?
@@ -555,6 +557,21 @@ else
 $MAESTRO_FLOWS
 EOF_FLOWS
 fi
+# Mobilewright Test: only when the app selected the capability. Never a Maestro substitute and never browser Playwright.
+if [ "$MODE" = quick ]; then echo "MOBILEWRIGHT: NOT RUN (quick mode; not a pass)"
+elif [ "$MW_REQUIRED" != 1 ]; then echo "MOBILEWRIGHT: NOT RUN (impact JSON: capability not selected; not a pass)"
+elif [ -z "$MW_ROOTS" ]; then echo "MOBILEWRIGHT: BLOCKED (required by the impact JSON but no <app>/mobilewright/ tree)"; FL_BLOCKED=1
+else
+  while IFS= read -r mwroot <&3; do
+    [ -n "$mwroot" ] || continue
+    if [ ! -d "$mwroot/node_modules" ]; then echo "MOBILEWRIGHT: BLOCKED ($mwroot: run npm ci --ignore-scripts)"; FL_BLOCKED=1; continue; fi
+    (cd "$mwroot" && DO_NOT_TRACK=1 MOBILEWRIGHT_DISABLE_TELEMETRY=1 npm test) > "$LOGS/mobilewright.log" 2>&1; rc=$?
+    echo "MOBILEWRIGHT EXIT ($mwroot):$rc"
+    [ "$rc" -eq 0 ] || { tail -15 "$LOGS/mobilewright.log"; FL_FAIL=1; }
+  done 3<<EOF_MW
+$MW_ROOTS
+EOF_MW
+fi
 if [ "$FL_FAIL" -ne 0 ]; then v=FAIL; elif [ "$FL_BLOCKED" -ne 0 ]; then v=BLOCKED; elif [ -z "$PACKAGES" ]; then v="NOT APPLICABLE"; elif [ "$FL_RAN" -eq 0 ]; then v="NOT RUN"; else v=PASS; fi
 echo "FLUTTER VERDICT: $v (logs: $LOGS)"
 [ "$v" = PASS ] || [ "$v" = "NOT APPLICABLE" ]
@@ -579,7 +596,7 @@ Proven 2026-11-23 on Flutter 3.50.1: a clean sample app → format, analyze, cod
 | CI, hooks, scripts | run the script itself (self-test or dry run); app tests are NOT APPLICABLE |
 | Docs / comments only | app checks are NOT APPLICABLE; confirm no code file changed |
 
-**UI/E2E on a Flutter Android/iOS target** uses Maestro only (`.claude/rules/testing-tool-selection.md`); if Maestro or a device is missing the check is `BLOCKED`, never a browser substitute.
+**UI/E2E on a Flutter Android/iOS target** uses Maestro as the primary deterministic framework (`.claude/rules/testing-tool-selection.md`). Mobilewright Test runs only when that capability is selected and impact JSON requires it. If the required runner or a device is missing the check is `BLOCKED`, never a browser substitute.
 
 ### AISEC harness (control-plane, MCP PreToolUse, traceability; every mode when those files changed or selection is FULL)
 

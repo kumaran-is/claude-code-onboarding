@@ -133,7 +133,7 @@ Do not assume Flutter consumes AG-UI or CopilotKit streams. If a backend speaks 
 2. because snapshots replace, diffs or re-creates the surface (delete it and replay `a2ui_operations`); and
 3. feeds the messages to `MessageProcessor`.
 
-Test that adapter with `flutter test` against recorded AG-UI fixtures. Device UI tests use Maestro only. Until that adapter exists and is tested, point Flutter at the plain A2UI SSE endpoint.
+Test that adapter with `flutter test` against recorded AG-UI fixtures. Device UI tests use Maestro as the primary deterministic framework. Until that adapter exists and is tested, point Flutter at the plain A2UI SSE endpoint.
 
 ## Transport authentication
 

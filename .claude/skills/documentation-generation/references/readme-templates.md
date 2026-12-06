@@ -229,7 +229,7 @@ Copy `lib/config/env.example.dart` to `lib/config/env.dart` and fill in:
 ```bash
 flutter test                 # unit + widget tests
 flutter test integration_test/ -d <device-id>  # in-process integration tests (needs a device/simulator)
-maestro test .maestro/          # Android/iOS UI/E2E flows (Maestro only)
+maestro test .maestro/          # Android/iOS UI/E2E flows (Maestro primary)
 ```
 ```
 

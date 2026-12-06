@@ -6,7 +6,7 @@ Device features (camera, gallery, location, maps, files, PDF, audio, speech, con
 `build.gradle`, `Package.swift` and podspec in the pub cache, not from memory. Re-verify before raising a pin.
 
 Read with: `platform-android.md`, `platform-ios.md` (HIG/Material behaviour), `mobile-backend.md` (uploads),
-`.claude/skills/flutter-mobile/` (architecture). Device UI tests: Maestro only.
+`.claude/skills/flutter-mobile/` (architecture). Device UI tests: Maestro primary; Mobilewright / Mobile Next MCP complementary (`.claude/rules/testing-tool-selection.md`).
 
 ## 1. App-level floors (Flutter 3.50.1 templates)
 

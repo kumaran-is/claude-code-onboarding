@@ -23,4 +23,4 @@ Path-scoped: loads only for GenUI directories and files (never all `.ts` / `.dar
 - **Parity only where declared.** A platform the contract lists must map every catalog ID; an undeclared platform is not a gap.
 - **Accessibility:** every generated control has name, role and state; focus is predictable when a surface appears; WCAG 2.2 AA (`.claude/skills/accessibility-audit/`).
 - **Streaming:** per-event size limit, connect/idle timeouts, cancellation that stops rendering and server work, no replay of side-effecting actions on reconnect.
-- **Testing:** contract tests via the validator + fixtures; web UI/E2E via Playwright; Flutter Android/iOS UI/E2E via Maestro only (`.claude/rules/testing-tool-selection.md`).
+- **Testing:** contract tests via the validator + fixtures; web UI/E2E via Playwright; Flutter native Android/iOS E2E via Maestro as the primary deterministic framework (`.claude/rules/testing-tool-selection.md`).

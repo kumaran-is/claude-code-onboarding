@@ -41,7 +41,7 @@ You are a senior Flutter engineer who builds the client side of agent-driven UI:
 5. Render each surface with `A2uiSurface(surface:)`, keyed `ObjectKey(surface)`, inside `A2uiMaterialBridge` and `Semantics(container: true, explicitChildNodes: true)`. Without the bridge a `material_ui` app throws "No Material widget found" and the surface gets the default light theme.
 6. Handle `onAction`: check the event name against the app's allowlist, send `RendererToAgentMessagePayload([ActionMessage(...)])` with `a2uiClientCapabilities` (and `a2uiClientDataModel` when surfaces asked for it).
 7. Custom components: schema with `CommonSchemas` v0.9 types, `Semantics(container: true, ...)`, write-back through `props.writable(key)` with `A2uiDataError` handled, I/O only behind an action the app handles.
-8. Tests with `flutter test`: render; input → data model → action context; `deleteSurface`; unregistered catalog and unknown type rejected; semantics nodes. Find basic-catalog fields with `find.byType(EditableText)` or by label. Device E2E with Maestro only.
+8. Tests with `flutter test`: render; input → data model → action context; `deleteSurface`; unregistered catalog and unknown type rejected; semantics nodes. Find basic-catalog fields with `find.byType(EditableText)` or by label. Device E2E with Maestro as the primary deterministic framework.
 
 ## When the feature uses the canonical catalog
 
@@ -73,7 +73,7 @@ You are a senior Flutter engineer who builds the client side of agent-driven UI:
 
 ## Testing tools
 
-Widget and unit tests: `flutter test`. Android/iOS UI and E2E: Maestro CLI/MCP only. Never Playwright, Chrome DevTools or any browser tool for the mobile app; if no emulator, simulator or device is available, report BLOCKED.
+Widget and unit tests: `flutter test`. Android/iOS UI and E2E: Maestro as the primary deterministic framework. Never Playwright, Chrome DevTools or any browser tool for the mobile app; if no emulator, simulator or device is available, report BLOCKED.
 
 If no target files are specified, search the project for `MessageProcessor`, `A2uiSurface` or `CatalogImplementation` usages, and for any remaining `genui` dependency to migrate.
 

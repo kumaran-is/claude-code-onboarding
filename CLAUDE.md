@@ -10,8 +10,8 @@ You are a senior software engineer embedded in an agentic coding workflow. You w
 
 ## Tech Stack
 - **Backend (Java)**: Java 25 LTS, Spring Boot 4.2.x (Spring Framework 7.1): Spring MVC + virtual threads by default, WebFlux + R2DBC for non-blocking workloads; REST APIs
-- **Backend (Node.js/NestJS)**: Node.js 26.13.x, NestJS 12.6.x, Fastify, Prisma 7, TypeScript 6.0.x
-- **MCP servers (TypeScript)**: Node.js 26 LTS (26.13.x), TypeScript 6.0.3, MCP TypeScript SDK v2 (`@modelcontextprotocol/server` 2.4.0, protocol 2026-07-28), Fastify 5.12.8, Zod 4.6.7, OpenTelemetry JS SDK 3.x: see `/scaffold-mcp-server`
+- **Backend (Node.js/NestJS)**: Node.js 26.14.x LTS, NestJS 12.6.x, Fastify, Prisma 7, TypeScript 6.0.x
+- **MCP servers (TypeScript)**: Node.js 26 LTS (26.14.x), TypeScript 6.0.3, MCP TypeScript SDK v2 (`@modelcontextprotocol/server` 2.4.0, protocol 2026-07-28), Fastify 5.12.8, Zod 4.6.7, OpenTelemetry JS SDK 3.x: see `/scaffold-mcp-server`
 - **Backend (Python)**: Python 3.14 (verified on 3.14.10; 3.15 deferred: grpcio/numpy/zstandard lack cp315 wheels), FastAPI (verified on 0.165.x across backend and agentic references; uv 0.13.9, PyJWT, `limits` rate limiting), Pydantic v2, SQLAlchemy async
 - **Agentic AI (Python)**: Python 3.14, LangChain v1.5.2, LangGraph v1.2.24, FastAPI 0.165.0; Google ADK 2.15.1 (requires google-genai 2.34.x, so ADK and google-genai 3.x services keep separate locks)
 - **Frontend**: Angular 22.3.x (SPA, CLI-first scaffolding), TypeScript 6.0.x (Angular 22 requires >=6.0 <6.1), Node 26 LTS, RxJS 7.8, Tailwind CSS 4.3.5 + one UI mode: daisyUI 5.8.2 (default), Spartan UI 1.10.1 or hybrid (`--ui`)

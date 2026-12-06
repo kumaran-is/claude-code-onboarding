@@ -2,8 +2,10 @@
 # lint-testing-tools.sh — detect incorrect test-tool recommendations.
 #
 # Canonical rule: .claude/rules/testing-tool-selection.md
-#   Flutter Android/iOS UI/E2E -> Maestro CLI/MCP only. Browser automation (Playwright, Chrome DevTools,
-#   claude-in-chrome, Puppeteer, Cypress, Selenium) is for web targets.
+#   Flutter native Android/iOS E2E uses Maestro as the primary deterministic framework.
+#   Mobile Next MCP and Mobilewright provide complementary native mobile automation.
+#   Browser automation (Playwright, Chrome DevTools, claude-in-chrome, Puppeteer, Cypress, Selenium)
+#   is for web targets and is never a substitute for native Flutter testing.
 #
 # Checks
 #   R1  Flutter/mobile-context files must not mention a browser-automation tool unless the same line carries a
@@ -26,6 +28,8 @@
 #       BROWSER_ASSETS / MUST_LINK_CANON file exists (a deleted or renamed file is a violation, not a skipped scan).
 #   R8  This toolkit must not vendor official Playwright Test Agents (`playwright-test-{planner,generator,healer}.md`)
 #       or a `playwright-test` MCP server in `.mcp.json`. Product Angular/React apps run `init-agents`; the kit routes.
+#   R9  Toolkit docs must not restore the obsolete exclusive "Maestro only" Flutter E2E policy. Maestro remains
+#       primary; Mobilewright and Mobile Next MCP are complementary. Browser Playwright is still forbidden.
 #
 # Usage: lint-testing-tools.sh [--root <repo>] [--selftest]      Exit 0 = clean, 1 = violations.
 set -uo pipefail
@@ -39,7 +43,7 @@ import tempfile
 BT = re.compile(r"playwright|chrome[- ]?devtools|browser-use|puppeteer|cypress|selenium|claude-in-chrome|mcp__chrome|mcp__browser", re.I)
 # R4 also treats "a browser" and a resized/emulated viewport as browser testing (rule 3 of the canonical rule)
 BT_WIDE = re.compile(BT.pattern + r"|\b(a|the|in a|chrome|desktop) browser\b|\bviewport\b|\bresiz\w* (the )?(browser|window|viewport)", re.I)
-GUARD = re.compile(r"\b(never|not|n't|do not|instead|rather than|forbidden|prohibit\w*|blocked|not run|substitut\w*|web|angular|react|website|canonical|testing-tool-selection|detox)\b|❌|✗|⛔", re.I)
+GUARD = re.compile(r"\b(never|not|n't|do not|instead|rather than|forbidden|prohibit\w*|blocked|not run|substitut\w*|web|angular|react|website|canonical|testing-tool-selection|detox|mobilewright|mobile next)\b|❌|✗|⛔", re.I)
 MOBILE = re.compile(r"android|\bios\b|iphone|ipad|emulator|physical device|mobile app|flutter mobile|flutter (ios|android)|mobile e2e|mobile ui|on[- ]device", re.I)
 CANON = ".claude/rules/testing-tool-selection.md"
 
@@ -47,6 +51,7 @@ MOBILE_CONTEXT = [
     ".claude/skills/flutter-mobile/**/*.md", ".claude/skills/flutter-genui/**/*.md", ".claude/skills/flutter-animations/**/*.md",
     ".claude/skills/mobile-design/**/*.md", ".claude/skills/mobile-developer/**/*.md", ".claude/skills/screenshot-to-flutter/**/*.md",
     ".claude/skills/flutter-security-expert/**/*.md", ".claude/skills/riverpod-patterns/**/*.md",
+    ".claude/skills/mobilewright-cli/**/*.md", ".claude/skills/mobilewright-write-tests/**/*.md",
     ".claude/agents/flutter-*.md", ".claude/agents/mobile-developer.md", ".claude/agents/riverpod-reviewer.md",
     ".claude/commands/scaffold-flutter-*.md", ".claude/rules/flutter-*.md",
 ]
@@ -62,7 +67,16 @@ KIT_FORBIDDEN_PW_AGENTS = [
     ".claude/agents/playwright-test-healer.md",
 ]
 MUST_LINK_CANON = ["CLAUDE.md", ".claude/skills/flutter-mobile/SKILL.md",
-                   ".claude/skills/flutter-mobile/reference/flutter-e2e-maestro.md", ".claude/rules/skill-triggers.md"]
+                   ".claude/skills/flutter-mobile/reference/flutter-e2e-maestro.md",
+                   ".claude/skills/flutter-mobile/reference/flutter-device-automation.md",
+                   ".claude/rules/skill-triggers.md"]
+R9_EXCLUSIVE = re.compile(
+    r"uses Maestro only|Maestro CLI/MCP only|still use Maestro only|stay Maestro-only|"
+    r"Device UI/E2E is \*\*Maestro only\*\*|Device UI tests: Maestro only|"
+    r"Flutter Android/iOS UI and E2E automation uses Maestro only",
+    re.I,
+)
+R9_SKIP = {".claude/scripts/lint-testing-tools.sh"}
 FLUTTER_CONTEXT = [p for p in MOBILE_CONTEXT if "mobile-developer" not in p]
 OTHER_E2E = re.compile(r"\b(detox|appium|patrol|espresso|xcuitest|flutter_driver)\b", re.I)
 GUARD_R6 = re.compile(GUARD.pattern.replace("|detox", ""), re.I)
@@ -167,8 +181,18 @@ def lint(root):
             servers = (json.load(open(mcp_path, errors="ignore")) or {}).get("mcpServers") or {}
             if "playwright-test" in servers:
                 bad.append("R8 .mcp.json: playwright-test MCP belongs in product Angular/React apps, not this toolkit")
+            if "mobilewright" in servers or "mobilewright-mcp" in servers:
+                bad.append("R8 .mcp.json: do not register @mobilewright/mcp; it duplicates mobile-mcp")
         except (OSError, ValueError):
             pass
+    # R9: obsolete exclusive Maestro-only policy
+    for f in all_files(root):
+        r = rel(root, f)
+        if not os.path.isfile(f) or not r.endswith((".md", ".yaml", ".yml", ".sh", ".json", ".py", ".tsv")) or r in R9_SKIP or r.startswith(R4_SKIP_DIRS) or any(v in "/" + r for v in VENV_PARTS):
+            continue
+        for n, line in enumerate(open(f, errors="ignore"), 1):
+            if R9_EXCLUSIVE.search(line):
+                bad.append(f"R9 {r}:{n}: obsolete exclusive Maestro-only policy: {line.strip()[:110]}")
     return bad
 
 
@@ -248,15 +272,30 @@ def selftest():
             "docs/g6.md|Use mcp__chrome-devtools__navigate_page then mcp__chrome-devtools__take_snapshot; Browser-Use MCP no longer exists here.\n",
             "docs/g7.md|npx --no-install playwright cli -s=qa open http://127.0.0.1:4200/ ; npm i -D -E @playwright/cli@0.1.25\n",
             "docs/g8.md|Canonical routing: no Playwright MCP and no Browser Use MCP; never a Browser-Use server.\n",
-            ".claude/skills/flutter-mobile/reference/w.md|Never use Patrol, Appium or Detox for Flutter device flows; Maestro only.\n",
+            ".claude/skills/flutter-mobile/reference/w.md|Never use Patrol, Appium or Detox for Flutter device flows; Maestro is the primary native E2E tool.\n",
             ".claude/skills/mobile-developer/SKILL.md|Detox drives the React Native E2E suite.\n",
+            ".claude/skills/flutter-mobile/reference/mw-ok.md|Mobilewright Test uses Playwright Test infrastructure for native apps; this is not browser Playwright.\n",
         ]
         for g in guarded:
             p, text = g.split("|", 1)
             w(p, text)
-        leftover = [h for h in lint(t) if h.startswith(("R1", "R4", "R5", "R6"))]
-        print("  ok   guarded sentences and current syntax (never / web / BLOCKED / --filename / requests / chrome-devtools) are allowed" if not leftover else f"  FAIL false positives: {leftover}")
+        leftover = [h for h in lint(t) if h.startswith(("R1", "R4", "R5", "R6", "R9"))]
+        print("  ok   guarded sentences and current syntax (never / web / BLOCKED / --filename / requests / chrome-devtools / mobilewright) are allowed" if not leftover else f"  FAIL false positives: {leftover}")
         fail += bool(leftover)
+        w("docs/r9-exclusive.md", "Flutter Android/iOS UI and E2E automation uses Maestro only.\n")
+        hits = [h for h in lint(t) if h.startswith("R9") and "r9-exclusive.md" in h]
+        print(f"  {'ok  ' if hits else 'FAIL'} detects R9 exclusive Maestro-only policy")
+        fail += (not hits)
+        os.remove(os.path.join(t, "docs/r9-exclusive.md"))
+        w("docs/r9-ok.md", "Flutter native Android/iOS E2E uses Maestro as the primary deterministic framework. Mobile Next MCP and Mobilewright provide complementary native mobile automation. Browser automation is not a substitute for native Flutter testing.\n")
+        hits = [h for h in lint(t) if "r9-ok.md" in h]
+        print(f"  {'ok  ' if not hits else 'FAIL'} allows Maestro-primary complementary policy" + (f": {hits}" if hits else ""))
+        fail += bool(hits)
+        w(".mcp.json", '{"mcpServers":{"mobilewright":{"command":"npx"}}}\n')
+        hits = [h for h in lint(t) if h.startswith("R8") and "mobilewright" in h]
+        print(f"  {'ok  ' if hits else 'FAIL'} detects R8 duplicate @mobilewright/mcp registration")
+        fail += (not hits)
+        os.remove(os.path.join(t, ".mcp.json"))
     print("selftest PASS" if not fail else "selftest FAIL")
     return 1 if fail else 0
 

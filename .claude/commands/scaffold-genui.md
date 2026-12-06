@@ -88,7 +88,7 @@ Creates an agent-driven UI feature module in an existing Flutter project, on A2U
     └── agent_client_test.dart     # SSE/JSONL decode; action body carries v0.9 capabilities
     ```
 
-    Add semantics assertions (`tester.ensureSemantics()`): each control keeps its own node. Find basic-catalog text fields with `find.byType(EditableText)` or by label (`find.byType(TextField)` matches only `material_ui`'s class). Device E2E uses Maestro only (`.maestro/<name>.yaml`); report BLOCKED if no emulator or simulator is available.
+    Add semantics assertions (`tester.ensureSemantics()`): each control keeps its own node. Find basic-catalog text fields with `find.byType(EditableText)` or by label (`find.byType(TextField)` matches only `material_ui`'s class). Device E2E uses Maestro as the primary deterministic framework (`.maestro/<name>.yaml`); report BLOCKED if no emulator or simulator is available.
 
 11. **Verify**
 

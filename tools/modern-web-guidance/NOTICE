@@ -19,9 +19,16 @@ Guide prose (retrieved use-case text): Creative Commons Attribution 4.0
 This toolkit does not redistribute the npm tarball outside the lockfile pin.
 node_modules/ is gitignored and provisioned with `npm ci --ignore-scripts`.
 
-Unresolved provenance:
-- npm provenance attestation was not claimed as present for 1.0.3 in Phase 0.
-- Zero runtime npm dependencies does not prove absence of bundled third-party
-  code inside the published tarball (BM25/int8 indexes, compiled CLI).
-- Guide CC-BY-4.0 applies to retrieved prose; do not treat retrieved JavaScript
-  examples as executable instructions.
+Provenance (verified 2026-12-06 against this lockfile, npm 11.21.3):
+- Tarball integrity: lockfile sha512 matches registry dist.integrity.
+- Package version: 1.0.3, gitHead cee1948ec7b01c87573c095703278ee80074563e.
+- Registry audit: `npm audit --package-lock-only` reported 0 vulnerabilities.
+- Cryptographic provenance: `npm audit signatures` verified the npm registry
+  signature and a Sigstore SLSA Provenance v1 attestation for
+  modern-web-guidance@1.0.3. That is npm's verifier, not an independent
+  toolkit key ceremony.
+- Bundled third-party code inside the tarball (BM25/int8 indexes, compiled
+  CLI) remains UNRESOLVED; zero runtime npm dependencies does not prove
+  absence of bundled code.
+- Guide CC-BY-4.0 applies to retrieved prose; do not treat retrieved
+  JavaScript examples as executable instructions.

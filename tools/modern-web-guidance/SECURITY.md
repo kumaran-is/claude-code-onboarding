@@ -30,9 +30,11 @@ in a Claude Code session.
 - MCP registration (this tool is not an MCP server; `.mcp.json` must stay unchanged)
 - Network isolation of the Node process (search/list/retrieve are offline-capable
   source behavior after `npm ci`; that is not deterministic network isolation)
-- Agent edits of `tools/modern-web-guidance/bin/mwg` (not a control-plane prefix
-  until a human installs that PREFIX; `package.json` / lockfiles are already
-  basename-protected)
+- Agent edits of this directory when Cursor does not run Claude Code PreToolUse
+  (path hooks are not OS isolation). `tools/modern-web-guidance/` is a
+  control-plane PREFIX: `check-control-plane-edit.py` denies Write/Edit.
+  Humans edit these files in the IDE or apply a reviewed patch from a human
+  terminal. Do not use agent Shell as a bypass.
 
 ## Provisioning
 
@@ -52,6 +54,10 @@ Confirm `package-lock.json` records:
 `sha512-X9X/4ML15R05w8kYqc29x8h2ctlKqczLQOeTULnPIM5gTpvuYi0shE4jq1NAsMgJmQaZNX/2HAgXpjcjafIOrg==`
 
 and `python3 tools/modern-web-guidance/bin/mwg --selftest` exits 0.
+
+`npm audit signatures` (2026-12-06, this lockfile) verified the npm registry
+signature and a Sigstore SLSA Provenance v1 attestation for 1.0.3. Bundled
+third-party code inside the tarball remains UNRESOLVED. See NOTICE.
 
 ## Residual risk
 

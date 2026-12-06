@@ -1,0 +1,12 @@
+{
+  "name": "claude-code-onboarding-modern-web-guidance",
+  "private": true,
+  "description": "Governed local pin of modern-web-guidance@1.0.3. Invoke only through bin/mwg. Do not run npx modern-web-guidance@latest.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": "26.14.0"
+  },
+  "dependencies": {
+    "modern-web-guidance": "1.0.3"
+  }
+}

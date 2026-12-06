@@ -1,0 +1,719 @@
+#!/usr/bin/env python3
+"""Restricted launcher for modern-web-guidance@1.0.3.
+
+Not an OS sandbox. Direct binary execution, arbitrary shell, and host
+permissions require separate enforcement. Cursor does not independently
+enforce Claude Code PreToolUse hooks.
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+PINNED_VERSION = "1.0.3"
+PINNED_INTEGRITY = (
+    "sha512-X9X/4ML15R05w8kYqc29x8h2ctlKqczLQOeTULnPIM5gTpvuYi0shE4jq1NAsMgJmQaZNX/2HAgXpjcjafIOrg=="
+)
+STAMPED_SKILL_VERSION = "2026_11_26-0b45137d"
+HOUSE_USAGE = """\
+Usage: python3 tools/modern-web-guidance/bin/mwg <command> [args]
+
+Allowed:
+  search <query>     Generic web-platform capability query (English)
+  retrieve <ids>     Guide ids, comma-separated, max 10
+  list               List 1.0.3 use-case ids
+  legacy-scan PATH   Explicit authorized path only
+                     [--json] [--guide ID] [--include-docs-and-tests]
+                     [--max-files N]
+  --help / -h
+  --version / -v     Must print 1.0.3
+
+Blocked: install, update, uninstall, analyze, set-baseline,
+set-allow-origin-trials, set-allow-volatile-features, --choose,
+unknown flags, default '.' scans, toolkit-root scans.
+
+Not an OS sandbox. Pin: modern-web-guidance@1.0.3.
+"""
+ALLOWED_COMMANDS = frozenset({"search", "retrieve", "list", "legacy-scan"})
+DENIED_COMMANDS = frozenset(
+    {
+        "install",
+        "update",
+        "uninstall",
+        "analyze",
+        "set-baseline",
+        "set-allow-origin-trials",
+        "set-allow-volatile-features",
+        "plugin",
+    }
+)
+GLOBAL_FLAGS = frozenset({"-h", "--help", "-v", "--version", "--skill-version"})
+SCAN_FLAGS = frozenset(
+    {"--json", "--guide", "--include-docs-and-tests", "--max-files", "--skill-version"}
+)
+DENIED_FLAGS = frozenset({"--choose", "--fix", "--telemetry", "--categories"})
+SEARCH_RETRIEVE_FLAGS = frozenset({"--skill-version"})
+LIST_FLAGS = frozenset({"--skill-version"})
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+GUIDE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+DENY_NAMES = frozenset(
+    {
+        ".git",
+        ".claude",
+        "node_modules",
+        ".env",
+        ".mcp.json",
+        "credentials",
+        "credentials.json",
+        ".ssh",
+        ".gnupg",
+        ".npmrc",
+        "id_rsa",
+        "id_ed25519",
+    }
+)
+SECRETISH = re.compile(
+    r"(?i)(/Users/|/home/|password=|api[_-]?key|begin [a-z ]*private key|"
+    r"authorization:\s*bearer|npm_[A-Za-z0-9]{20,})"
+)
+FIXTURE_PREFIXES = ("cc-mwg-", "cc-mwg_")
+
+
+class Reject(Exception):
+    """User-facing validation failure (exit 2)."""
+
+
+def toolkit_root() -> Path:
+    # tools/modern-web-guidance/bin/mwg → repo root
+    return Path(__file__).resolve().parents[3]
+
+
+def pkg_root() -> Path:
+    return Path(__file__).resolve().parents[1]
+
+
+def node_launcher() -> Path:
+    return toolkit_root() / "tools" / "mobile-testing" / "bin" / "node"
+
+
+def cli_js() -> Path:
+    return (
+        pkg_root()
+        / "node_modules"
+        / "modern-web-guidance"
+        / "skills"
+        / "modern-web-guidance"
+        / "modern-web.mjs"
+    )
+
+
+def fail(msg: str) -> None:
+    raise Reject(msg)
+
+
+def is_flag(token: str) -> bool:
+    return token.startswith("-") and token != "-"
+
+
+def parse_kv(argv: list[str], i: int, flag: str) -> tuple[str, int]:
+    cur = argv[i]
+    if cur.startswith(flag + "="):
+        val = cur.split("=", 1)[1]
+        if not val:
+            fail(f"{flag} requires a value")
+        return val, i + 1
+    if i + 1 >= len(argv) or is_flag(argv[i + 1]):
+        fail(f"{flag} requires a value")
+    return argv[i + 1], i + 2
+
+
+def known_tmp_parent(path: Path) -> bool:
+    parts = set(path.parts)
+    if "tmp" in parts or "Temp" in parts:
+        return True
+    # macOS per-user temp: /var/folders/...
+    if "var" in parts and "folders" in parts:
+        return True
+    return False
+
+
+def _is_fs_root(path: Path) -> bool:
+    return path == path.parent
+
+
+def forbidden_scan_root(root: Path, kit: Path) -> str | None:
+    """MWG_SCAN_ROOT is not an approval token. Reject over-broad roots."""
+    home = Path.home().resolve()
+    if _is_fs_root(root):
+        return "filesystem root"
+    if root == home:
+        return "home directory"
+    tmp_roots = {Path("/tmp").resolve(), Path(tempfile.gettempdir()).resolve()}
+    try:
+        tmp_roots.add(Path("/private/tmp").resolve())
+    except OSError:
+        pass
+    if root in tmp_roots:
+        return "the shared temp directory (use a cc-mwg-* fixture subdirectory)"
+    try:
+        if kit == root or kit.is_relative_to(root):
+            return "a path that contains the toolkit repository"
+    except ValueError:
+        pass
+    return None
+
+
+def authorized_scan_root(target: Path, cwd: Path, env: dict[str, str]) -> Path:
+    """Return the approved root that `target` must stay under.
+
+    Opt-in only: explicit MWG_SCAN_ROOT, or a cc-mwg-* fixture under temp.
+    Current-directory fallback is not an authorization.
+    """
+    del cwd  # cwd is not an authorization
+    kit = toolkit_root().resolve()
+    explicit = env.get("MWG_SCAN_ROOT", "").strip()
+    if explicit:
+        root = Path(explicit).expanduser()
+        if not root.exists():
+            fail(f"MWG_SCAN_ROOT does not exist: {root}")
+        resolved = root.resolve(strict=True)
+        why = forbidden_scan_root(resolved, kit)
+        if why:
+            fail(
+                f"MWG_SCAN_ROOT is {why}; set it to an authorized project or "
+                f"/tmp/cc-mwg-* fixture that does not contain the toolkit"
+            )
+        return resolved
+
+    for parent in (target, *target.parents):
+        if parent.name.startswith(FIXTURE_PREFIXES) and known_tmp_parent(parent):
+            resolved = parent.resolve()
+            why = forbidden_scan_root(resolved, kit)
+            if why:
+                fail(f"fixture root is {why}")
+            return resolved
+
+    fail(
+        "legacy-scan requires MWG_SCAN_ROOT or a /tmp/cc-mwg-* fixture. "
+        "The working directory is not an authorization (sibling product repos "
+        "are refused unless explicitly named in MWG_SCAN_ROOT)."
+    )
+
+
+def path_has_denied_name(rel: Path) -> str | None:
+    for part in rel.parts:
+        if part in DENY_NAMES or part.startswith(".env"):
+            return part
+    return None
+
+
+def canonicalize_scan_target(user_path: str, cwd: Path, env: dict[str, str]) -> Path:
+    if not user_path or user_path in {".", "./", "..", "../"}:
+        fail(
+            "legacy-scan requires an explicit project or fixture path; "
+            "defaulting to '.' / toolkit root is refused"
+        )
+    if "\x00" in user_path:
+        fail("scan path contains NUL")
+    raw = Path(user_path)
+    abs_requested = raw if raw.is_absolute() else (cwd / raw)
+    if not abs_requested.exists():
+        fail(f"scan target does not exist: {abs_requested}")
+    if abs_requested.is_symlink():
+        # resolve below; still detect escape
+        pass
+    try:
+        real = abs_requested.resolve(strict=True)
+    except OSError as exc:
+        fail(f"cannot resolve scan target: {exc}")
+
+    kit = toolkit_root().resolve()
+    if real == kit or real.is_relative_to(kit):
+        fail(
+            "legacy-scan refuses the toolkit repository (including .claude, "
+            ".git, skills, and tools). Use a /tmp/cc-mwg-* fixture or MWG_SCAN_ROOT "
+            "pointing at an authorized disposable app."
+        )
+    try:
+        if kit.is_relative_to(real):
+            fail(
+                "legacy-scan refuses a path that contains the toolkit repository "
+                f"({kit} is under {real})"
+            )
+    except ValueError:
+        pass
+
+    root = authorized_scan_root(real, cwd, env)
+    why = forbidden_scan_root(root, kit)
+    if why:
+        fail(f"approved scan root is {why}")
+    try:
+        rel = real.relative_to(root)
+    except ValueError:
+        fail(f"scan target {real} escapes approved root {root}")
+
+    denied = path_has_denied_name(rel)
+    if denied:
+        fail(f"scan target includes denied path component {denied!r}")
+    if real.is_dir():
+        try:
+            children = list(real.iterdir())
+        except OSError as exc:
+            fail(f"cannot list scan target: {exc}")
+        for child in children:
+            if child.name in DENY_NAMES or child.name.startswith(".env"):
+                fail(
+                    f"scan target contains denied child {child.name!r}; "
+                    "scan a source subdirectory (for example src/) instead"
+                )
+
+    # Nested symlink walk: each component under root must resolve under root.
+    cursor = root
+    for part in rel.parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            dest = cursor.resolve()
+            try:
+                dest.relative_to(root)
+            except ValueError:
+                fail(f"symlink {cursor} escapes approved root to {dest}")
+        if cursor.name in DENY_NAMES or cursor.name.startswith(".env"):
+            fail(f"scan target includes denied path component {cursor.name!r}")
+    return real
+
+
+def validate_search_query(query: str) -> None:
+    if not query.strip():
+        fail("search requires a generic web-platform capability query")
+    if len(query) > 500:
+        fail("search query exceeds 500 characters")
+    if query.startswith("/") or query.startswith("~") or ".." in query.split():
+        fail("search query looks like a filesystem path; use a capability description")
+    if SECRETISH.search(query):
+        fail(
+            "search query looks like a host path, credential, or private identifier; "
+            "use a generic web-platform capability description"
+        )
+
+
+def validate_retrieve_ids(blob: str) -> list[str]:
+    ids = [p.strip() for p in re.split(r"[\s,;]+", blob) if p.strip()]
+    if not ids:
+        fail("retrieve requires one or more guide ids")
+    if len(ids) > 10:
+        fail("retrieve allows at most 10 ids")
+    for item in ids:
+        if not ID_RE.fullmatch(item):
+            fail(f"invalid retrieve id {item!r}")
+    return ids
+
+
+def parse_argv(argv: list[str], cwd: Path, env: dict[str, str]) -> tuple[str, list[str]]:
+    """Validate the complete argument vector. Returns (command, forwarded argv)."""
+    if not argv:
+        fail("missing command; allowed: search, retrieve, list, legacy-scan, --help, --version")
+
+    if any(tok in DENIED_FLAGS or tok.startswith("--choose") for tok in argv):
+        fail("denied flag: --choose and other unapproved options are blocked")
+
+    # Lone help/version (optionally mixed with each other only).
+    if all(tok in {"-h", "--help", "-v", "--version"} for tok in argv):
+        if any(tok in {"-v", "--version"} for tok in argv) and not any(
+            tok in {"-h", "--help"} for tok in argv
+        ):
+            return "version", ["--version"]
+        return "help", ["--help"]
+
+    command = None
+    rest: list[str] = []
+    i = 0
+    skill_version: str | None = None
+    while i < len(argv):
+        tok = argv[i]
+        if tok in DENIED_COMMANDS:
+            fail(
+                f"command {tok!r} is blocked by the governed launcher "
+                "(install/update/uninstall/set-*/analyze are not allowed)"
+            )
+        if tok in {"-h", "--help", "-v", "--version"}:
+            fail("combine --help/--version only with no other arguments")
+        if tok == "--skill-version" or tok.startswith("--skill-version="):
+            val, i = parse_kv(argv, i, "--skill-version")
+            if val != STAMPED_SKILL_VERSION:
+                fail(
+                    f"--skill-version must be the pinned 1.0.3 stamp "
+                    f"{STAMPED_SKILL_VERSION!r}, not {val!r}"
+                )
+            skill_version = val
+            continue
+        if is_flag(tok) and command is None:
+            fail(f"unrecognized flag before command: {tok}")
+        if command is None:
+            if tok not in ALLOWED_COMMANDS:
+                fail(
+                    f"unrecognized command {tok!r}. Allowed: search, retrieve, "
+                    "list, legacy-scan (plus --help / --version)"
+                )
+            command = tok
+            i += 1
+            continue
+        rest.append(tok)
+        i += 1
+
+    if command is None:
+        fail("missing command")
+
+    forwarded: list[str] = []
+    if skill_version:
+        forwarded.extend(["--skill-version", skill_version])
+
+    if command == "list":
+        if rest:
+            fail("list takes no arguments (optional --skill-version only)")
+        forwarded.append("list")
+        return command, forwarded
+
+    if command == "search":
+        query_parts: list[str] = []
+        j = 0
+        while j < len(rest):
+            tok = rest[j]
+            if tok == "--skill-version" or tok.startswith("--skill-version="):
+                fail("pass --skill-version before the command")
+            if is_flag(tok):
+                fail(f"unrecognized search flag {tok!r}")
+            query_parts.append(tok)
+            j += 1
+        query = " ".join(query_parts)
+        validate_search_query(query)
+        forwarded.extend(["search", query])
+        return command, forwarded
+
+    if command == "retrieve":
+        blob_parts: list[str] = []
+        j = 0
+        while j < len(rest):
+            tok = rest[j]
+            if is_flag(tok):
+                fail(f"unrecognized retrieve flag {tok!r}")
+            blob_parts.append(tok)
+            j += 1
+        ids = validate_retrieve_ids(" ".join(blob_parts))
+        forwarded.extend(["retrieve", ",".join(ids)])
+        return command, forwarded
+
+    # legacy-scan
+    scan_path: str | None = None
+    json_out = False
+    include_docs = False
+    guide: str | None = None
+    max_files: int | None = None
+    j = 0
+    while j < len(rest):
+        tok = rest[j]
+        if tok in {"--json"}:
+            json_out = True
+            j += 1
+            continue
+        if tok in {"--include-docs-and-tests"}:
+            include_docs = True
+            j += 1
+            continue
+        if tok == "--guide" or tok.startswith("--guide="):
+            val, j = parse_kv(rest, j, "--guide")
+            if not GUIDE_RE.fullmatch(val):
+                fail(f"invalid --guide id {val!r}")
+            guide = val
+            continue
+        if tok == "--max-files" or tok.startswith("--max-files="):
+            val, j = parse_kv(rest, j, "--max-files")
+            if not val.isdigit():
+                fail("--max-files must be a positive integer")
+            n = int(val)
+            if n < 1:
+                fail("--max-files 0 (unlimited) is refused; set a positive bound")
+            if n > 20000:
+                fail("--max-files exceeds 20000")
+            max_files = n
+            continue
+        if is_flag(tok):
+            fail(
+                f"unrecognized legacy-scan flag {tok!r}. Allowed: --json, --guide, "
+                "--include-docs-and-tests, --max-files, --skill-version"
+            )
+        if scan_path is not None:
+            fail("legacy-scan accepts exactly one target path")
+        scan_path = tok
+        j += 1
+
+    if scan_path is None:
+        fail("legacy-scan requires an explicit authorized target path")
+    real = canonicalize_scan_target(scan_path, cwd, env)
+    forwarded.append("legacy-scan")
+    forwarded.append(str(real))
+    if json_out:
+        forwarded.append("--json")
+    if include_docs:
+        forwarded.append("--include-docs-and-tests")
+    if guide:
+        forwarded.extend(["--guide", guide])
+    if max_files is not None:
+        forwarded.extend(["--max-files", str(max_files)])
+    return command, forwarded
+
+
+_DROP_CHILD_VARS = (
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "NODE_REPL_EXTERNAL_MODULE",
+    "ENABLE_FILE_LOGGING",
+)
+
+
+def child_env(src: dict[str, str], tmpdir: Path | None = None) -> dict[str, str]:
+    env = dict(src)
+    env["DISABLE_TELEMETRY"] = "1"
+    for key in _DROP_CHILD_VARS:
+        env.pop(key, None)
+    if tmpdir is not None:
+        env["TMPDIR"] = str(tmpdir)
+        env["TMP"] = str(tmpdir)
+        env["TEMP"] = str(tmpdir)
+    return env
+
+
+def run_cli(forwarded: list[str], env: dict[str, str]) -> int:
+    node = node_launcher()
+    js = cli_js()
+    if not node.is_file() or not os.access(node, os.X_OK):
+        print(f"mwg: missing Node launcher {node}", file=sys.stderr)
+        return 127
+    if not js.is_file():
+        print(
+            f"mwg: pinned CLI missing at {js}. Run: npm ci --ignore-scripts "
+            f"in {pkg_root()}",
+            file=sys.stderr,
+        )
+        return 127
+    spill = Path(tempfile.mkdtemp(prefix="cc-mwg-spill-"))
+    try:
+        proc = subprocess.run(
+            [str(node), str(js), *forwarded],
+            env=child_env(env, tmpdir=spill),
+            check=False,
+        )
+        return int(proc.returncode)
+    finally:
+        shutil.rmtree(spill, ignore_errors=True)
+
+
+def _expect_ok(argv: list[str], cwd: Path, env: dict[str, str]) -> tuple[str, list[str]]:
+    try:
+        return parse_argv(argv, cwd, env)
+    except Reject as exc:
+        raise SystemExit(f"selftest: unexpected reject for {argv!r}: {exc}") from exc
+
+
+def run_selftest() -> int:
+    cwd = Path.cwd()
+    env = dict(os.environ)
+    env.pop("MWG_SCAN_ROOT", None)
+
+    _expect_ok(["--help"], cwd, env)
+    _expect_ok(["--version"], cwd, env)
+    _expect_ok(["-h"], cwd, env)
+    _expect_ok(["-v"], cwd, env)
+    cmd, fwd = _expect_ok(["search", "CSS container queries Baseline fallback"], cwd, env)
+    assert cmd == "search" and fwd[0] == "search"
+    _expect_ok(["list"], cwd, env)
+    _expect_ok(["retrieve", "dialog-light-dismiss", "popover"], cwd, env)
+
+    denied = (
+        ["install"],
+        ["update"],
+        ["uninstall"],
+        ["analyze", "/tmp"],
+        ["set-allow-origin-trials"],
+        ["set-allow-volatile-features"],
+        ["set-baseline"],
+        ["search", "x", "--choose"],
+        ["--choose"],
+        ["legacy-scan", "--choose", "/tmp"],
+        ["search", "--categories", "css"],
+        ["nope"],
+        ["search"],
+        ["retrieve"],
+        ["legacy-scan"],
+        ["legacy-scan", "."],
+        ["legacy-scan", "./"],
+        ["search", "x", "--help"],
+        ["list", "extra"],
+        ["search", "/Users/someone/secret"],
+        ["retrieve", "../etc/passwd"],
+        ["legacy-scan", "/tmp", "--max-files", "0"],
+        ["legacy-scan", "/tmp", "--fix"],
+        ["--skill-version", "latest", "list"],
+        ["search", "query", "--unknown"],
+    )
+    for bad in denied:
+        try:
+            parse_argv(bad, cwd, env)
+            raise SystemExit(f"selftest: expected reject for {bad!r}")
+        except Reject:
+            pass
+
+    # Empty-payload / missing command
+    try:
+        parse_argv([], cwd, env)
+        raise SystemExit("selftest: empty argv should reject")
+    except Reject:
+        pass
+
+    kit = toolkit_root()
+    if kit.name != "claude-code-onboarding" and not (kit / "CLAUDE.md").is_file():
+        raise SystemExit(f"selftest: toolkit_root looks wrong: {kit}")
+    try:
+        parse_argv(["legacy-scan", str(kit)], cwd=kit, env={})
+        raise SystemExit("selftest: toolkit root scan should reject")
+    except Reject:
+        pass
+    try:
+        parse_argv(["legacy-scan", str(kit / ".claude")], cwd=kit, env={})
+        raise SystemExit("selftest: toolkit .claude scan should reject")
+    except Reject:
+        pass
+
+    tmp = Path(tempfile.mkdtemp(prefix="cc-mwg-selftest-"))
+    try:
+        ok_dir = tmp / "ok"
+        ok_dir.mkdir()
+        (ok_dir / "index.css").write_text("body{display:flex}", encoding="utf-8")
+        env_ok = {"MWG_SCAN_ROOT": str(tmp)}
+        cmd, fwd = _expect_ok(["legacy-scan", str(ok_dir), "--json"], tmp, env_ok)
+        assert cmd == "legacy-scan" and "--json" in fwd
+        assert Path(fwd[1]) == ok_dir.resolve()
+
+        # Symlink escape to /etc (must run; skip is a FAIL)
+        evil = ok_dir / "escape"
+        try:
+            evil.symlink_to("/etc")
+        except OSError as exc:
+            raise SystemExit(f"selftest: cannot create symlink to /etc: {exc}") from exc
+        try:
+            parse_argv(["legacy-scan", str(evil)], tmp, env_ok)
+            raise SystemExit("selftest: symlink to /etc should reject")
+        except Reject:
+            pass
+
+        # Nested symlink hop: a -> b -> /etc/passwd
+        hop = ok_dir / "hop"
+        hop.mkdir()
+        leaf = hop / "a"
+        mid = hop / "b"
+        try:
+            mid.symlink_to("/etc/passwd")
+            leaf.symlink_to(mid)
+        except OSError as exc:
+            raise SystemExit(f"selftest: cannot create nested symlink: {exc}") from exc
+        try:
+            parse_argv(["legacy-scan", str(leaf)], tmp, env_ok)
+            raise SystemExit("selftest: nested symlink escape should reject")
+        except Reject:
+            pass
+
+        # Over-broad MWG_SCAN_ROOT is not authorization
+        for bad_root in ("/", str(Path.home()), str(kit.parent)):
+            try:
+                parse_argv(
+                    ["legacy-scan", str(ok_dir)],
+                    tmp,
+                    {"MWG_SCAN_ROOT": bad_root},
+                )
+                raise SystemExit(f"selftest: MWG_SCAN_ROOT={bad_root!r} should reject")
+            except Reject:
+                pass
+
+        # Denied direct child (e.g. .env in the scan directory)
+        (ok_dir / ".env").write_text("SECRET=1", encoding="utf-8")
+        try:
+            parse_argv(["legacy-scan", str(ok_dir)], tmp, env_ok)
+            raise SystemExit("selftest: scan dir with .env child should reject")
+        except Reject:
+            pass
+        (ok_dir / ".env").unlink()
+
+        # CWD fallback is not authorization (dir name must not look like a fixture)
+        outsider = Path(tempfile.mkdtemp(prefix="notmwg-"))
+        try:
+            (outsider / "a.css").write_text("x", encoding="utf-8")
+            try:
+                parse_argv(["legacy-scan", str(outsider)], outsider, {})
+                raise SystemExit("selftest: cwd fallback should reject")
+            except Reject:
+                pass
+        finally:
+            shutil.rmtree(outsider, ignore_errors=True)
+
+        # Denied names
+        git_dir = tmp / ".git"
+        git_dir.mkdir()
+        (git_dir / "config").write_text("x", encoding="utf-8")
+        try:
+            parse_argv(["legacy-scan", str(git_dir)], tmp, env_ok)
+            raise SystemExit("selftest: .git scan should reject")
+        except Reject:
+            pass
+
+        claude_dir = tmp / ".claude"
+        claude_dir.mkdir()
+        try:
+            parse_argv(["legacy-scan", str(claude_dir)], tmp, env_ok)
+            raise SystemExit("selftest: .claude scan should reject")
+        except Reject:
+            pass
+
+        # Fixture prefix without MWG_SCAN_ROOT
+        fixture = Path(tempfile.mkdtemp(prefix="cc-mwg-fixture-"))
+        try:
+            (fixture / "a.css").write_text("x", encoding="utf-8")
+            _expect_ok(["legacy-scan", str(fixture)], kit, {})
+        finally:
+            shutil.rmtree(fixture, ignore_errors=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    lock = pkg_root() / "package-lock.json"
+    if not lock.is_file():
+        raise SystemExit("selftest: package-lock.json missing")
+    text = lock.read_text(encoding="utf-8")
+    if PINNED_INTEGRITY not in text:
+        raise SystemExit("selftest: package-lock.json missing pinned integrity")
+    if f'"modern-web-guidance": "{PINNED_VERSION}"' not in text:
+        raise SystemExit("selftest: package-lock.json missing pinned version")
+    print("mwg --selftest: PASS (argument + scan-boundary controls)")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if argv and argv[0] in {"--selftest", "selftest"}:
+        return run_selftest()
+    cwd = Path.cwd()
+    try:
+        command, forwarded = parse_argv(argv, cwd, dict(os.environ))
+    except Reject as exc:
+        print(f"mwg: {exc}", file=sys.stderr)
+        print(HOUSE_USAGE, file=sys.stderr)
+        return 2
+    if command == "help":
+        print(HOUSE_USAGE, end="")
+        return 0
+    return run_cli(forwarded, dict(os.environ))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

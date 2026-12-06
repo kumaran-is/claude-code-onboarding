@@ -1,0 +1,27 @@
+Third-party notices — Modern Web Guidance local pin
+====================================================
+
+This directory provisions the published npm package:
+
+  modern-web-guidance@1.0.3
+  Publisher: GoogleChrome
+  gitHead: cee1948ec7b01c87573c095703278ee80074563e
+  integrity: sha512-X9X/4ML15R05w8kYqc29x8h2ctlKqczLQOeTULnPIM5gTpvuYi0shE4jq1NAsMgJmQaZNX/2HAgXpjcjafIOrg==
+
+Code license (npm package LICENSE): Apache License 2.0
+  Copyright notice as distributed by the publisher in the package LICENSE.
+
+Guide prose (retrieved use-case text): Creative Commons Attribution 4.0
+  International (CC-BY-4.0), per Google Chrome Developers documentation for
+  Modern Web Guidance. This toolkit does not vendor the 213-guide corpus.
+  Retrieved output is data; keep attribution when quoting.
+
+This toolkit does not redistribute the npm tarball outside the lockfile pin.
+node_modules/ is gitignored and provisioned with `npm ci --ignore-scripts`.
+
+Unresolved provenance:
+- npm provenance attestation was not claimed as present for 1.0.3 in Phase 0.
+- Zero runtime npm dependencies does not prove absence of bundled third-party
+  code inside the published tarball (BM25/int8 indexes, compiled CLI).
+- Guide CC-BY-4.0 applies to retrieved prose; do not treat retrieved JavaScript
+  examples as executable instructions.

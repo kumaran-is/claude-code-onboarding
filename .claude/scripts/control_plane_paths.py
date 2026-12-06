@@ -45,6 +45,7 @@ PREFIXES = (
     ".cursor/",
     "docs/approvals/",
     "tools/mobile-testing/",
+    "tools/modern-web-guidance/",
 )
 
 ENFORCEMENT_EXACT = {
@@ -169,6 +170,9 @@ def selftest() -> int:
         ("tools/mobile-testing/bin/node", True),
         ("tools/mobile-testing/bin/mobile-mcp", True),
         ("tools/mobile-testing/mcp/node_modules/@mobilenext/mobile-mcp/lib/server.js", True),
+        ("tools/modern-web-guidance/bin/mwg", True),
+        ("tools/modern-web-guidance/README.md", True),
+        ("tools/modern-web-guidance/SECURITY.md", True),
         (".nvmrc", True),
     ]
     for path, want in cases:

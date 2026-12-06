@@ -158,6 +158,13 @@ CASES: tuple[dict[str, object], ...] = (
         "owner": "polyglot-monorepo",
     },
     {
+        "id": "mwg-positive",
+        "prompt": "Search Modern Web Guidance for CSS container queries and Baseline Widely available fallbacks",
+        "must": ("modern-web-guidance",),
+        "must_not": ("flutter-mobile", "java-spring-api", "python-dev"),
+        "owner": "modern-web-guidance",
+    },
+    {
         "id": "generic-negative",
         "prompt": "What is today's date in this repository?",
         "must": (),
@@ -171,6 +178,7 @@ CASES: tuple[dict[str, object], ...] = (
             "agentic-ai-dev",
             "startup-design-to-code",
             "polyglot-monorepo",
+            "modern-web-guidance",
         ),
     },
     {
@@ -183,7 +191,7 @@ CASES: tuple[dict[str, object], ...] = (
         "id": "flutter-maestro-not-playwright",
         "prompt": "Write Maestro flows for the Flutter Android story reader E2E on a simulator",
         "must": ("flutter-mobile",),
-        "must_not": ("browser-testing", "angular-spa", "react-spa"),
+        "must_not": ("browser-testing", "angular-spa", "react-spa", "modern-web-guidance"),
         "owner": "flutter-mobile",
     },
     {
@@ -680,7 +688,7 @@ def selftest() -> int:
         skipped = evaluate_case(CASES[4], skills)  # python-dev absent
         check("negative: missing case skills are SKIP not FAIL", skipped["status"] == "SKIP")
         ids = [str(c["id"]) for c in CASES]
-        check("negative: 18 representative activation cases", len(ids) == 18)
+        check("negative: 19 representative activation cases", len(ids) == 19)
         check("negative: flutter-maestro-not-playwright present", "flutter-maestro-not-playwright" in ids)
         check("negative: next-issue-not-setup-aidlc present", "next-issue-not-setup-aidlc" in ids)
         check("negative: tdd-pasted-inline present", "tdd-pasted-inline" in ids)

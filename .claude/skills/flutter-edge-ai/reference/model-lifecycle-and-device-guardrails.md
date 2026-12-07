@@ -62,9 +62,9 @@ Application cancellation if the runtime path cannot hard-cap output (native work
 | Class | Use |
 |-------|-----|
 | Host compile / `pub get` | Pins resolve |
-| iOS Simulator **arm64** | CPU smoke only (`ios_sim_arm64` archive) |
-| iOS Simulator x86_64 | No CodeAsset; build may succeed; **dlopen at first use** |
-| Android emu **arm64** | CPU + airplane-after-install |
+| iOS Simulator **arm64** | CPU smoke only (`ios_sim_arm64` archive). Host `/tmp` model paths are not the simulator FS. |
+| iOS Simulator x86_64 | Published hook: no CodeAsset; build may succeed; **dlopen at first use**. Fixture-local hook fail-closes unless `EXCLUDED_ARCHS` drops x86_64. |
+| Android emu **arm64** | Compile/CPU smoke if RAM holds the model; 2 GiB AVDs **BLOCK** E2B. Airplane-after-install is a separate row. |
 | Android emu x86_64 | No CodeAsset; build may succeed; **dlopen at first use** |
 | Desktop | Desktop row, not mobile evidence |
 | Android/iOS **physical** | CPU/GPU with fallback off and `preferredBackend` set |
@@ -74,7 +74,7 @@ Playwright / Flutter web ≠ native. Missing hardware: **BLOCKED** / **NOT RUN**
 
 ## Runtime lifecycle
 
-Cancel, dispose native engine/session, `ref.mounted` after await. Do **not** wipe model cache on timeout (same as credentials: only on explicit rejection). Backgrounding: unverified until Phase 2 — treat as risk. One owner for keyboard/safe-area (`flutter-engineering`).
+Cancel, dispose native engine/session, `ref.mounted` after await. Do **not** wipe model cache on timeout (same as credentials: only on explicit rejection). Backgrounding: fixture `AppLifecycleListener` cancels on inactive and disposes on detach — not physical-device proof. One owner for keyboard/safe-area (`flutter-engineering`).
 
 ## Native build notes (version-specific — re-check)
 
@@ -85,6 +85,49 @@ Do not freeze workaround snippets as eternal standards. Re-read the **pinned** p
 - iOS: code-sign FFI dylibs.
 - 16 KB Android page size is a hook comment (`max-page-size=16384`), not a house measurement.
 
+## Optimization (measured, never mandated)
+
+LiteRT Quantizer (post-training; recipes such as weight-only / dynamic / static INT8). Dynamic is the usual CPU/GPU starting point; static often for NPU and needs calibration data. Selective / mixed-precision / blockwise exist for accuracy recovery.
+
+Require **before/after** size, latency, peak RSS, and a task golden. Do not mandate INT8, float16, or float32. Preserve Gemma GPU numerical rules above: a short-prompt digit copy is **not** long-context GPU proof. Conversion + quantize ≠ every-accelerator support.
+
+**Model Explorer** (`developers.google.com/edge/model-explorer`): local or Colab graph visualization. Dev tool, not a runtime, not an upload path.
+
+## Hardware / NPU (opt-in)
+
+| Path | When | Default |
+|------|------|---------|
+| CPU | Always a qualification row | On |
+| GPU (`CompiledModel` / Metal / requested GPU) | `activeBackend` proves it | Off until measured |
+| Qualcomm HTP via `flutter_litert` | Named SoC + vendor runtime **app-provided** | Off |
+| Google Tensor SDK Beta | Pixel Tensor **G5/G6**, AOT on Linux x86_64, signup | Off; not in `flutter_litert` NPU table |
+| MediaTek / Exynos | LiteRT docs; not in `flutter_litert` 4.3.0 | Off |
+
+Do not add NPU Maven/QAIRT, Tensor SDK, or `gpu_artisan` by default. Unsupported device → typed `Unavailable`, skip download.
+
+## Benchmark evidence classes (do not collapse)
+
+| Class | Proves | Does not prove |
+|-------|--------|----------------|
+| Vendor bench | Vendor claim | Our SKU |
+| AI Edge Portal | Remote Android fleet if **authorized** | Closed to new Private Preview users; not auto-upload |
+| Desktop / simulator / emulator | That class only | Physical GPU/NPU/battery/thermal |
+| Physical profile/release | Named device + backend | Other SKUs |
+| Production telemetry | Field | Lab golden |
+
+Cold/warm init, TTFT (LLM), latency, tok/s, peak RSS, model bytes, runtime cache, cancel latency are separate rows. Desktop tok/s is not a phone SLA.
+
+## Offline evidence classes (do not collapse)
+
+| Class | Proves | Does not prove |
+|-------|--------|----------------|
+| Application policy | Dart DENY of cloud / missing-model-offline | Isolation |
+| Observed local file load | Inference used a local artifact | Zero host sockets |
+| Process sandbox | That invocation | Host-wide egress |
+| Emulator/simulator airplane | OS network-off behaviour | Physical radio |
+
+Do not disable the developer-machine firewall to manufacture zero egress.
+
 ## Thermal / battery
 
-Bound workloads; user-visible degradation; no invented tok/s SLA. Vendor benches (e.g. S26 Ultra) are **vendor claims**.
+Bound workloads; user-visible degradation; no invented tok/s SLA. Vendor benches (e.g. S26 Ultra) are **vendor claims**. Physical battery/thermal: **BLOCKED** without the device.

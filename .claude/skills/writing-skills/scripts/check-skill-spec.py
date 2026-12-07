@@ -231,11 +231,39 @@ CASES: tuple[dict[str, object], ...] = (
         "owner": "flutter-edge-ai",
     },
     {
+        "id": "flutter-edge-ai-d1-litert",
+        "prompt": "Add LiteRT image classification in Flutter",
+        "must": ("flutter-edge-ai",),
+        "must_not": ("angular-spa", "react-spa"),
+        "owner": "flutter-edge-ai",
+    },
+    {
+        "id": "flutter-edge-ai-mediapipe",
+        "prompt": "Add MediaPipe object detection to the Flutter app",
+        "must": ("flutter-edge-ai",),
+        "must_not": ("angular-spa", "react-spa"),
+        "owner": "flutter-edge-ai",
+    },
+    {
+        "id": "flutter-edge-ai-quantize",
+        "prompt": "Quantize a LiteRT model for mobile and benchmark on-device",
+        "must": ("flutter-edge-ai",),
+        "must_not": ("angular-spa", "react-spa"),
+        "owner": "flutter-edge-ai",
+    },
+    {
         "id": "flutter-offline-not-edge-ai",
         "prompt": "Add a Riverpod provider for Flutter SQLite FTS search",
         "must": ("flutter-mobile",),
         "must_not": ("flutter-edge-ai",),
         "owner": "flutter-mobile",
+    },
+    {
+        "id": "flutter-backend-ai-not-edge",
+        "prompt": "Add a FastAPI Gemini chat endpoint with LangGraph tools",
+        "must": (),
+        "must_not": ("flutter-edge-ai",),
+        "owner": "agentic-ai-dev",
     },
 )
 
@@ -709,7 +737,7 @@ def selftest() -> int:
         skipped = evaluate_case(CASES[4], skills)  # python-dev absent
         check("negative: missing case skills are SKIP not FAIL", skipped["status"] == "SKIP")
         ids = [str(c["id"]) for c in CASES]
-        check("negative: 21 representative activation cases", len(ids) == 21)
+        check("negative: 25 representative activation cases", len(ids) == 25)
         check("negative: flutter-maestro-not-playwright present", "flutter-maestro-not-playwright" in ids)
         check("negative: next-issue-not-setup-aidlc present", "next-issue-not-setup-aidlc" in ids)
         check("negative: tdd-pasted-inline present", "tdd-pasted-inline" in ids)
@@ -717,6 +745,8 @@ def selftest() -> int:
         check("negative: debug-inline-stack present", "debug-inline-stack" in ids)
         check("negative: flutter-edge-ai-positive present", "flutter-edge-ai-positive" in ids)
         check("negative: flutter-offline-not-edge-ai present", "flutter-offline-not-edge-ai" in ids)
+        check("negative: flutter-edge-ai-d1-litert present", "flutter-edge-ai-d1-litert" in ids)
+        check("negative: flutter-backend-ai-not-edge present", "flutter-backend-ai-not-edge" in ids)
         maestro = next(c for c in CASES if c["id"] == "flutter-maestro-not-playwright")
         check(
             "negative: maestro case must flutter-mobile not browser-testing",

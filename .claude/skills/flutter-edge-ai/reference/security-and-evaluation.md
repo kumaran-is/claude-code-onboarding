@@ -31,7 +31,12 @@ Required in **the repo that runs the hook**:
 - `tar -xzf` has no path jail (MEDIUM). Archive hash does not prove the extract stayed in temp.
 - `pubspec.lock` does not pin GitHub native archives.
 
-Fixture-local **verifier** (hash authenticated archive, then extracted libs) and **absolute-path loading** (isolated `PUB_CACHE` patch that `dlopen`s two verified macos dylibs) are different controls. Neither is toolkit-wide enforcement. Neither replaces the published skip-hash hook. A product that runs that hook still has the skip-hash **HIGH**.
+Fixture-local controls (not toolkit-wide, not a product grant):
+
+- Phase 2: archive-derived file digests + absolute-path `dlopen` of two verified macos dylibs.
+- Phase 3: isolated `PUB_CACHE` **replaces** the published hook for that fixture only (no skip-hash, no download, no home cache, no package prebuilt). Tree-verify → copy → verify-files → `CodeAsset` + `DynamicLoadingBundled`. After Xcode/AGP rewrite, **whole-file SHA of the bundled binary is not the archive digest**. Hash **file-backed Mach-O sections** (Apple frameworks) or **allocated ELF PROGBITS** (Android `.so`) of the actual loadable against the verified CodeAsset input. Residuals: fat header, ad-hoc signature, `LC_ID_DYLIB`, LINKEDIT, BSS zerofill, AGP strip of unallocated ELF, TOCTOU until mmap.
+
+Neither replaces the published skip-hash hook. A product that runs that hook still has the skip-hash **HIGH**.
 
 ## Residual HIGH until that repo satisfies predicate 2
 
@@ -73,6 +78,20 @@ classify (app constants, not LLM)
 ```
 
 ADK/Genkit/MCP are **not** required for D3.
+
+## Specialized ML and conversion (map to existing AISEC — no new principles)
+
+D1 `.tflite` / ML Kit / MediaPipe is still a trust boundary (AISEC-06, 12, 18, 37, 47).
+
+- Validate **input and output tensor** shape, dtype, quantization params, and range before run. Reject mismatch fail-closed.
+- Treat model **metadata and labels** as untrusted data, not code.
+- Adversarial images/audio are untrusted content (AISEC-03/04 analog); they do not authorize tools or egress.
+- Resource caps: input size, interpreter threads, concurrency (AISEC-18).
+- Conversion/quantize supply chain: pin converter version, record recipe, hash **output** artifact; a converted file is a new revision. Workstation tools stay off the device.
+- Google ownership of LiteRT does **not** clear community Flutter wrappers (`flutter_edge_ai_*`, `google_mlkit_*`).
+- **AI Edge Portal / any remote bench:** no automatic upload. Classification + provenance + human authorization first (AISEC-08, 11, 16). Portal is closed to new Private Preview users.
+- Model Explorer local-only is preferred over uploading graphs.
+- Parser/native residuals on model files are a vulnerability class, not solved by archive SHA-256.
 
 ## Evaluation (no universal thresholds)
 

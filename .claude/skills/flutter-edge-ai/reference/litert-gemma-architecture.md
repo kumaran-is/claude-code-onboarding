@@ -1,8 +1,20 @@
-# LiteRT-LM / Gemma architecture (candidates)
+# LiteRT / LiteRT-LM / Gemma architecture (candidates)
 
-**Execution status:** NOT APPROVED. Instructional description is allowed. Running the hook, installing packages, or claiming house/production qualification is **per-repo** (predicate 2 and 3 in `SKILL.md`). A green fixture does not transfer.
+**Execution status:** D3 runtime **NOT APPROVED**. Instructional description is allowed. Installing packages or claiming house/production qualification is **per-repo** (predicates 2 and 3 in `SKILL.md`). A green fixture does not transfer. Conversion success is not accelerator qualification.
 
-Google-owned: `google-ai-edge/LiteRT-LM` **v0.20.1** Apache-2.0. Flutter path is **community** (`DenisovAV/flutter_edge_ai`, MIT). Google Flutter docs (updated 2026-06-01) still name discontinued `flutter_gemma`.
+Google AI Edge (docs 2026-12-06): **LiteRT** = ML runtime (CPU/GPU/NPU). **LiteRT-LM** = LLM orchestration on LiteRT (KV, streaming, tools). **MediaPipe** = prebuilt task APIs. MediaPipe **LLM Inference** is maintenance-only — new LLM work uses LiteRT-LM.
+
+Google-owned: `google-ai-edge/LiteRT-LM` **v0.20.1** Apache-2.0. Flutter LLM path is **community** (`DenisovAV/flutter_edge_ai`, MIT). Google Flutter LiteRT-LM page (updated **2026-06-01**) still names discontinued `flutter_gemma`.
+
+## D1 vs D3 Flutter packages
+
+| Package | Owner | Use |
+|---------|-------|-----|
+| `flutter_litert` **4.3.0** | Google (`google.dev`) | D1 `.tflite` / LiteRT Next `CompiledModel`. Bundled natives. Android Interpreter GPU removed in 4.0.0 — GPU is `CompiledModel`. NPU in this plugin: **Qualcomm HTP only**; MediaTek / Google Tensor / Exynos **not wired**. |
+| `google_mlkit_*` | Community `flutter-ml.dev` wrapping Google ML Kit | D1 when the ML Kit task matches. Not a Google-published Flutter plugin. |
+| D3 trio in Pins below | Community | LLM / `.litertlm` only |
+
+Conversion (workstation, **not** a Flutter dependency): LiteRT converter (TF/JAX/Keras/PyTorch → `.tflite`); LiteRT Torch Generative API is **early/unstable** (CPU, Linux, ≥64 GiB RAM). Validate operators, tensor shape/dtype, preprocess/postprocess, and a numeric golden **after** convert. Unsupported ops fail closed. Do not assume the converted graph runs on GPU/NPU.
 
 ## Pins (when ADR = D3)
 
@@ -83,3 +95,16 @@ Web `@litert-lm/core` CDN: out of mobile fixture scope.
 ## House integration
 
 Riverpod 3, feature `data/domain/presentation`, Freezed sealed states (`Unavailable`, `Download`, `Ready`, `Generating`, `ContextFull`, `Error`). Domain port must not leak engine types. One engine registered. Do not add an agent framework because the model supports tools.
+
+## Flutter facade (fixture-verified APIs — not a product grant)
+
+A disposable `/tmp` Flutter app with the pins above used `LiteRtLmEngine(backendFallback: false)` and recorded `activeBackend`. That is **not** toolkit install permission and **not** a consuming-app grant.
+
+- Request `preferredBackend`; qualify GPU only when `activeBackend` is GPU. CPU after a GPU request is a CPU row.
+- KV window is `maxNumTokens` / `maxTokens`. Reply length is `maxOutputTokens`. Do not use one for the other.
+- `automaticToolCalling: false` where the facade exposes it; the app allowlist authorizes tools. Unknown, invalid, unauthorized, and cloud tools are Dart DENY.
+- Native Assets `@rpath` load is a different path from Phase 2 absolute-path `dlopen`. Published 0.20.1 still skip-hashes cache/prebuilt. Fixture-local isolated `PUB_CACHE` hook + Mach-O/ELF **section** identity of bundled loadables is not app CI.
+- Whole-file SHA of Xcode frameworks / AGP-stripped `.so` is **not** the archive digest. Hash file-backed Mach-O sections or allocated ELF PROGBITS of the actual loadable.
+- Widget/Maestro UI tests use a scripted fake engine. Runtime rows use real inference. Maestro is primary native E2E. Do not use browser Playwright as native proof.
+- Android 2 GiB AVD cannot hold E2B (2.4 GiB). iOS simulator FS is not the host `/tmp` model path. Simulator/emulator is not physical GPU/NPU. Physical Android/iOS remain **BLOCKED** until those devices exist.
+- Desktop tok/s and short-prompt digit copy are host measurements. They do not set a phone SLA and do not close long-context GPU numerical defects.

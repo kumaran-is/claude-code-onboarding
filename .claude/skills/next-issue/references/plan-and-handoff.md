@@ -53,7 +53,7 @@ Load the skill from `.claude/SKILLS_GUIDE.md` from the item's labels and the fil
 | RAG (any framework) | `rag-architect` then exactly one of `google-adk` / `llamaindex` / `agentic-ai-dev` |
 | Angular | `angular-spa` (+ `modern-web-guidance` for HTML/CSS/browser APIs) |
 | React | `react-spa` (+ `modern-web-guidance` for HTML/CSS/browser APIs) |
-| Flutter | `flutter-mobile` (also `flutter-edge-ai` when the story names LiteRT-LM, Gemma local, OS-managed FM, or hybrid local/cloud intelligence; D0 default; do not install D3) |
+| Flutter | `flutter-mobile` (also `flutter-edge-ai` when the story names LiteRT, MediaPipe, LiteRT-LM, Gemma local, OS-managed FM, or hybrid local/cloud intelligence; D0 default; D1 before D3; do not install D3) |
 | MCP server | `mcp-builder` |
 | Schema / migration | `database-schema-designer` |
 

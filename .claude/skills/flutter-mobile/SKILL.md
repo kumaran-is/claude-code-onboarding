@@ -141,7 +141,7 @@ Read [reference/flutter-use-case-layer.md](reference/flutter-use-case-layer.md) 
 | Running-app overflow/red-screen, DTD, hot reload/restart, Dart MCP tools | [reference/dart-mcp-runtime.md](reference/dart-mcp-runtime.md) |
 | RenderFlex overflow, unbounded constraints, nested scroll, keyboard/safe-area, LayoutBuilder | [reference/flutter-layout-constraints.md](reference/flutter-layout-constraints.md) |
 | Adding a pub.dev package, lockfile, or evaluating a Dart package skill | [reference/package-evaluation.md](reference/package-evaluation.md) |
-| On-device inference, local LLM, LiteRT-LM, Gemma local, OS-managed foundation models, or hybrid local/cloud intelligence | `.claude/skills/flutter-edge-ai/` (D0–D5; D0 default; do not install D3 from this row) |
+| On-device inference, LiteRT, MediaPipe Tasks, local LLM, LiteRT-LM, Gemma local, OS-managed foundation models, or hybrid local/cloud intelligence | `.claude/skills/flutter-edge-ai/` (D0–D5; D0 default; D1 before D3; do not install D3 from this row) |
 
 ## Documentation Sources
 

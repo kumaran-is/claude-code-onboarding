@@ -17,6 +17,46 @@ Complete on the ADR (no universal numeric SLA): business value, task complexity,
 
 Process: `ai-playbook` fast triage → ADR (why D0 is insufficient) → this skill only for D1–D5 mobile work.
 
+## Google AI Edge → placement (retrieved 2026-12-06)
+
+Google AI Edge is the **ecosystem**. This skill is the Flutter integration framework. A docs URL is not package ownership. Instructional mapping is not executable qualification.
+
+| Capability | Class | D# | Flutter path | Disposition |
+|------------|-------|----|--------------|-------------|
+| LiteRT runtime | Google-owned runtime; Google-published plugin | D1 | `flutter_litert` **4.3.0** (`google.dev`, `google-ai-edge/flutter_litert`) | **ADAPT** — candidate for specialized ML; not a scaffold default; not an LLM |
+| MediaPipe Tasks | Google-owned task APIs | D1 | Native Android/iOS SDK or platform channel. No Google Flutter Tasks package found | **ADAPT** — prefer a matching `google_mlkit_*` task when it exists; else native/channel |
+| ML Kit plugins | Community wrapping Google ML Kit | D1 | `google_mlkit_*` `flutter-ml.dev` | **ADAPT** after `package-evaluation`; not `google.dev` |
+| LiteRT-LM | Google-owned LLM runtime | D3 | Community `flutter_edge_ai_*`; Google Flutter page still names discontinued `flutter_gemma` | **RETAIN** candidate trio; skip-hash HIGH blocks published-hook execution |
+| EmbeddingGemma | Google model; LiteRT-LM embeddings | D1 | Same D3 Flutter path **or** LiteRT embedding API — pick one engine | **DEFER** install until ADR; do not add a second LLM stack |
+| AICore / Gemini Nano / Apple FM | OS-managed | D2 | Per-OS product APIs | **REUSE** |
+| Google Tensor SDK | Hardware-specific **Beta** | D1/D3 NPU | Pixel Tensor G5/G6 AOT; Linux x86_64 workstation. `flutter_litert` NPU is Qualcomm HTP only today | **DEFER** default; **REJECT** as a scaffold dep |
+| LiteRT Torch / Quantizer / Model Explorer | Developer tooling | n/a | Conversion workstation, not a Flutter dep | **ADAPT** guidance; **REJECT** as app dependencies |
+| AI Edge Portal | Remote Android fleet benchmark | n/a | Private Preview **closed to new users** (docs). Uploads need classification + human auth | **DEFER**; never auto-upload |
+| AI Edge Gallery | Experimental reference app | n/a | Research only; untrusted scripts | **RETAIN** as example; **REJECT** copy into toolkit |
+| `llamadart`, extra `flutter_edge_ai_*`, YOLO plugins | Third-party | — | — | **REJECT** as default; ADR if a named requirement exists now |
+
+Do not force Google AI Edge when D0, another qualified stack, or D2 satisfies the need.
+
+## D1 task → simplest qualified path
+
+Do not add a multi-engine abstraction. One implementation per requirement.
+
+| Requirement | Prefer | Not first |
+|-------------|--------|-----------|
+| Image classify / detect / segment with a `.tflite` | `flutter_litert` `CompiledModel` + tensor contract tests | Local LLM |
+| OCR, barcode, face, pose when ML Kit covers it | Matching `google_mlkit_*` | Custom LiteRT unless quality/offline/size fails |
+| MediaPipe-only graph | Native Tasks SDK via one platform channel | A second Dart ML framework |
+| Local embeddings / semantic search | Embedding model on D1; SQLite/FTS remains D0 | Gemma chat |
+| Audio classify / specialized ASR | Task API or LiteRT | D3 |
+| Time-series anomaly / PdM | Small classifier on D1; **safety actuation stays D0** | LLM “advice” as a control |
+| Offline technician notes | D3 only if D0/D1/D2 fail the quality bar | Automatic D3 |
+
+## Application examples (architecture only — do not modify those repos)
+
+- **Property Harbor:** equipment photos → D1 classify/detect; OCR → D1; technician-note summary → D3 only if justified; approved offline retrieval → D1 embeddings + existing search. Controls stay D0.
+- **Volery:** sensor anomaly / PdM → D1; optional technician assistance → D3. Equipment actuation stays deterministic and independently authorized.
+- **DharmaScroll:** navigation and offline reading → D0. Optional future local semantic search → D1. Phase 1 does not need a local LLM.
+
 ## Anti-patterns
 
 - Local LLM for search, filter, sort, or business rules

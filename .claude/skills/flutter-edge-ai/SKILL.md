@@ -1,9 +1,9 @@
 ---
 name: flutter-edge-ai
-description: "Use when deciding D0–D5 placement for LiteRT-LM, Gemma local models, AICore or Gemini Nano, Apple Foundation Models, hybrid local/cloud intelligence, or local LLM model lifecycle. Triggers: LiteRT-LM, Gemma, AICore, Foundation Models, hybrid intelligence, local inference, on-device LLM."
+description: "Use when deciding D0–D5 placement for Google AI Edge, LiteRT, LiteRT-LM, MediaPipe Tasks, Gemma or EmbeddingGemma local models, AICore or Gemini Nano, Apple Foundation Models, hybrid local/cloud intelligence, on-device specialized ML (image classification, object detection, OCR, local embeddings), model quantization (quantize), hardware acceleration, on-device model benchmark, or local LLM model lifecycle. Triggers: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma, EmbeddingGemma, AICore, Foundation Models, hybrid intelligence, local inference, on-device LLM, on-device ML, quantization, quantize, benchmark, Model Explorer."
 allowed-tools: Read, Grep, Glob
 metadata:
-  triggers: LiteRT-LM, Gemma, AICore, Gemini Nano, Foundation Models, hybrid intelligence, local inference, on-device LLM, model lifecycle
+  triggers: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma, EmbeddingGemma, AICore, Gemini Nano, Foundation Models, hybrid intelligence, local inference, on-device LLM, on-device ML, quantization, quantize, benchmark, Model Explorer, model lifecycle
   related-skills: flutter-mobile, ai-playbook, ai-decision-record, flutter-security-expert, accessibility-audit, ai-chat, eval-guide
   domain: frontend
   role: specialist
@@ -17,7 +17,7 @@ last-reviewed: "2026-12-06"
 **NO LOCAL LLM UNTIL D0–D2 ARE INSUFFICIENT, AND NEVER LET THE MODEL AUTHORIZE EGRESS.** Default is deterministic code (D0). The D3 package trio is a **candidate**. Three predicates, never collapsed:
 
 1. **Describe** the trio and the skip-hash fact. Description is not install permission.
-2. **Execute in this repo only** after **this repo** hashes the **linked** native files on every debug and release build (prebuilt, platform cache, or extract; include `StreamProxy`), using the **platform** cache root and treating package `native/litert_lm/prebuilt/` as an archive-hash skip. Emptying `~/.cache/litertlm_dart` on macOS is not a clean cache. A green disposable fixture does **not** authorize install here or in any other repo. Status of that control: **NOT IMPLEMENTED** until app CI exists.
+2. **Execute in this repo only** after **this repo** hashes the **linked** native files on every debug and release build (prebuilt, platform cache, or extract; include `StreamProxy`), using the **platform** cache root and treating package `native/litert_lm/prebuilt/` as an archive-hash skip. Emptying `~/.cache/litertlm_dart` on macOS is not a clean cache. A green disposable fixture does **not** authorize install here or in any other repo. Status of that control: **NOT IMPLEMENTED** in this toolkit and in product CI. A `/tmp` fixture-local hook (isolated `PUB_CACHE`, no skip-hash) plus post-build Mach-O/ELF **section** identity of the bundled loadables is **not** app CI and does **not** replace the published hook.
 3. **Qualify** only after compile (F22) and the named device/backend matrix (F4, F2) have actually been run. “House-compatible” and “production-qualified” stay unclaimed until then.
 
 Do not `flutter pub add` these packages, run Native Assets hooks, or download `.litertlm` weights from this skill.
@@ -28,7 +28,7 @@ Optional, task-activated. Placement letters **D0–D5** are architectural altern
 
 ## When to load
 
-Load after `/ai-decision-record` when the task names: on-device inference, local LLM, LiteRT-LM, Gemma local, Flutter Edge AI, OS-managed foundation models, hybrid local/cloud AI, model lifecycle, or local-inference security/performance.
+Load after `/ai-decision-record` when the task names: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma or EmbeddingGemma local, Flutter Edge AI, OS-managed foundation models, hybrid local/cloud AI, on-device specialized ML, model quantization, hardware acceleration, model lifecycle, or local-inference security/performance.
 
 A valid outcome is **D0 — do not add AI**.
 
@@ -43,9 +43,9 @@ Do **not** load all four references on every activation.
 | Task | Read |
 |------|------|
 | Every activation | Iron Law, then [reference/ai-deployment-decision.md](reference/ai-deployment-decision.md). Stop if D0. |
-| D3 runtime / Gemma / pins / provenance | [reference/litert-gemma-architecture.md](reference/litert-gemma-architecture.md) |
-| Download, storage, backend, context, devices | [reference/model-lifecycle-and-device-guardrails.md](reference/model-lifecycle-and-device-guardrails.md) |
-| Tools, injection, hybrid, evals | [reference/security-and-evaluation.md](reference/security-and-evaluation.md) |
+| D1 LiteRT / MediaPipe / conversion / D3 pins | [reference/litert-gemma-architecture.md](reference/litert-gemma-architecture.md) |
+| Download, quantization, accelerators, devices | [reference/model-lifecycle-and-device-guardrails.md](reference/model-lifecycle-and-device-guardrails.md) |
+| Tools, injection, tensor validation, evals | [reference/security-and-evaluation.md](reference/security-and-evaluation.md) |
 
 App structure, Riverpod, Maestro: `flutter-mobile`. Tokens/a11y: `design-system`, `accessibility-audit`. Necessity/G1–G24: `ai-playbook`. Do not copy those checklists here.
 
@@ -68,7 +68,7 @@ Provisional pins **when an ADR selects D3** (do not add in this toolkit or by de
 
 Google owns LiteRT-LM **v0.20.1** (Apache-2.0). Flutter bindings are **community**, not Google-published. `litertlm` 0.0.14 (`yangyuan`) is not an official Google binding. `flutter_gemma` is discontinued.
 
-**NOT APPROVED for execution** in any repo that has not satisfied predicate 2 **in that repo**. Hook SHA-256 applies only to a **fresh archive download**. Cached or package-local prebuilt dylibs load on **existence** of the main library (debug and release). A scoped disposable **plain Dart** fixture (`litertlm_dart` 0.20.1, isolated `PUB_CACHE`, verified absolute-path load — not Flutter Native Assets) produced macOS CPU/Metal evidence; that does **not** transfer. Flutter facade packages were not installed. Compile and device claims for a Flutter app stay open until those runs exist. See architecture and security references.
+**NOT APPROVED for execution** in any repo that has not satisfied predicate 2 **in that repo**. Published hook SHA-256 still applies only to a **fresh archive download**; cached/prebuilt skip-hash **HIGH** remains upstream. A scoped disposable Flutter fixture (same pins, isolated `PUB_CACHE`, fixture-local hook + post-build section identity) produced macOS Flutter CPU and Metal GPU rows with `LiteRtLmEngine(backendFallback: false)` and `activeBackend` recorded. Android arm64 **compile** and APK ELF section identity passed; emulator inference is **BLOCKED** (2 GiB RAM vs 2.4 GiB E2B). iOS arm64 simulator **compile** and framework section identity passed; sim inference is **BLOCKED** (host model path is not the simulator FS; do not duplicate the 2.4 GiB weights). Physical Android/iOS remain **BLOCKED**. None of that authorizes this toolkit, a scaffold, or a product app. See architecture and security references.
 
 ## Owners (do not duplicate)
 
@@ -95,6 +95,9 @@ Reviewers after D1–D5 implementation: `ai-security-reviewer`, `flutter-securit
 ```bash
 python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
   --prompt "Add LiteRT-LM Gemma local inference with a model lifecycle" \
+  --expect flutter-edge-ai --forbid angular-spa,react-spa
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
+  --prompt "Add LiteRT image classification in Flutter" \
   --expect flutter-edge-ai --forbid angular-spa,react-spa
 python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
   --prompt "Add a Riverpod provider and a widget test for the Flutter login screen" \

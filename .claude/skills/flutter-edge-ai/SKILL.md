@@ -9,7 +9,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: document
-last-reviewed: "2026-12-06"
+last-reviewed: "2026-12-07"
 ---
 
 ## Iron Law
@@ -58,7 +58,7 @@ D0 Deterministic → D1 specialized ML → D2 OS-managed FM
 
 Anti-patterns: local LLM for search/filter/rules; treating airplane-mode as automatic D3; bundling GB weights in git/assets; silent cloud fallback; `maxTokens` as reply length; simulator as physical GPU proof; `dart run skills get --all`; enabling every `flutter_edge_ai_*` engine.
 
-## D3 candidate status (2026-12-06)
+## D3 candidate status (2026-12-07)
 
 Provisional pins **when an ADR selects D3** (do not add in this toolkit or by default in `/scaffold-flutter-app`):
 
@@ -68,7 +68,7 @@ Provisional pins **when an ADR selects D3** (do not add in this toolkit or by de
 
 Google owns LiteRT-LM **v0.20.1** (Apache-2.0). Flutter bindings are **community**, not Google-published. `litertlm` 0.0.14 (`yangyuan`) is not an official Google binding. `flutter_gemma` is discontinued.
 
-**NOT APPROVED for execution** in any repo that has not satisfied predicate 2 **in that repo**. Published hook SHA-256 still applies only to a **fresh archive download**; cached/prebuilt skip-hash **HIGH** remains upstream. A scoped disposable Flutter fixture (same pins, isolated `PUB_CACHE`, fixture-local hook + post-build section identity) produced macOS Flutter CPU and Metal GPU rows with `LiteRtLmEngine(backendFallback: false)` and `activeBackend` recorded. Android arm64 **compile** and APK ELF section identity passed; emulator inference is **BLOCKED** (2 GiB RAM vs 2.4 GiB E2B). iOS arm64 simulator **compile** and framework section identity passed; sim inference is **BLOCKED** (host model path is not the simulator FS; do not duplicate the 2.4 GiB weights). Physical Android/iOS remain **BLOCKED**. None of that authorizes this toolkit, a scaffold, or a product app. See architecture and security references.
+**NOT APPROVED for execution** in any repo that has not satisfied predicate 2 **in that repo**. Published hook SHA-256 still applies only to a **fresh archive download**; cached/prebuilt skip-hash **HIGH** remains upstream. A fixture-local hook is **not** a production-repo fix. A scoped disposable Flutter fixture (same pins, isolated `PUB_CACHE`, fixture-local hook + post-build section identity) produced macOS Flutter CPU and Metal GPU rows with `LiteRtLmEngine(backendFallback: false)` and `activeBackend` recorded. Android arm64 **compile**, APK ELF section identity, and R8/minify passed. Emulator inference is **BLOCKED**: the 2 GiB figure is AVD **RAM** (`MemTotal` 2012188 kB); the 2.4 GiB E2B file can sit on guest disk, but `litert_lm_engine_create` **SIGABRT**s in `LiteRtCreateCompiledModel`. A dedicated 8 GiB ARM64 AVD could not boot on this host (userdata preallocation). iOS arm64 simulator **compile** and framework section identity passed; sim **CPU** inference **PASS** via an APFS clonefile into sandbox Documents (host `/tmp` is still not the runtime path; not a second full copy). Physical Android/iOS remain **BLOCKED**. None of that authorizes this toolkit, a scaffold, or a product app. See architecture and security references.
 
 ## Owners (do not duplicate)
 

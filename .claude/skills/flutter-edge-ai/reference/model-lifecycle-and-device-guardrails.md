@@ -62,9 +62,9 @@ Application cancellation if the runtime path cannot hard-cap output (native work
 | Class | Use |
 |-------|-----|
 | Host compile / `pub get` | Pins resolve |
-| iOS Simulator **arm64** | CPU smoke only (`ios_sim_arm64` archive). Host `/tmp` model paths are not the simulator FS. |
+| iOS Simulator **arm64** | CPU smoke only (`ios_sim_arm64` archive). Host `/tmp` is not the simulator FS; provision into sandbox Documents (clonefile OK). |
 | iOS Simulator x86_64 | Published hook: no CodeAsset; build may succeed; **dlopen at first use**. Fixture-local hook fail-closes unless `EXCLUDED_ARCHS` drops x86_64. |
-| Android emu **arm64** | Compile/CPU smoke if RAM holds the model; 2 GiB AVDs **BLOCK** E2B. Airplane-after-install is a separate row. |
+| Android emu **arm64** | Compile/CPU smoke if **RAM** holds the working set; 2 GiB `hw.ramSize` **BLOCK**s E2B at `LiteRtCreateCompiledModel` even when guest disk holds the file. Airplane-after-install is a separate row. |
 | Android emu x86_64 | No CodeAsset; build may succeed; **dlopen at first use** |
 | Desktop | Desktop row, not mobile evidence |
 | Android/iOS **physical** | CPU/GPU with fallback off and `preferredBackend` set |

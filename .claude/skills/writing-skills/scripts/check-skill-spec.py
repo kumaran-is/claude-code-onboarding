@@ -84,7 +84,7 @@ CASES: tuple[dict[str, object], ...] = (
         "id": "flutter-positive",
         "prompt": "Add a Riverpod provider and a widget test for the Flutter login screen",
         "must": ("flutter-mobile",),
-        "must_not": ("angular-spa", "react-spa", "java-spring-api"),
+        "must_not": ("angular-spa", "react-spa", "java-spring-api", "flutter-edge-ai"),
         "owner": "flutter-mobile",
     },
     {
@@ -179,6 +179,7 @@ CASES: tuple[dict[str, object], ...] = (
             "startup-design-to-code",
             "polyglot-monorepo",
             "modern-web-guidance",
+            "flutter-edge-ai",
         ),
     },
     {
@@ -191,7 +192,7 @@ CASES: tuple[dict[str, object], ...] = (
         "id": "flutter-maestro-not-playwright",
         "prompt": "Write Maestro flows for the Flutter Android story reader E2E on a simulator",
         "must": ("flutter-mobile",),
-        "must_not": ("browser-testing", "angular-spa", "react-spa", "modern-web-guidance"),
+        "must_not": ("browser-testing", "angular-spa", "react-spa", "modern-web-guidance", "flutter-edge-ai"),
         "owner": "flutter-mobile",
     },
     {
@@ -221,6 +222,20 @@ CASES: tuple[dict[str, object], ...] = (
         "must": ("systematic-debugging",),
         "must_not": ("test-driven-development", "code-reviewer"),
         "owner": "systematic-debugging",
+    },
+    {
+        "id": "flutter-edge-ai-positive",
+        "prompt": "Add LiteRT-LM Gemma local inference with a model lifecycle",
+        "must": ("flutter-edge-ai",),
+        "must_not": ("angular-spa", "react-spa", "ai-chat"),
+        "owner": "flutter-edge-ai",
+    },
+    {
+        "id": "flutter-offline-not-edge-ai",
+        "prompt": "Add a Riverpod provider for Flutter SQLite FTS search",
+        "must": ("flutter-mobile",),
+        "must_not": ("flutter-edge-ai",),
+        "owner": "flutter-mobile",
     },
 )
 
@@ -644,6 +659,12 @@ def selftest() -> int:
         )
         write_skill(
             root,
+            "flutter-edge-ai",
+            "Use when deciding D0-D5 placement for LiteRT-LM and Gemma local inference.",
+            "LiteRT-LM, Gemma, local inference, on-device LLM",
+        )
+        write_skill(
+            root,
             "java-spring-api",
             "Helps with apps.",
             "generic",
@@ -688,12 +709,14 @@ def selftest() -> int:
         skipped = evaluate_case(CASES[4], skills)  # python-dev absent
         check("negative: missing case skills are SKIP not FAIL", skipped["status"] == "SKIP")
         ids = [str(c["id"]) for c in CASES]
-        check("negative: 19 representative activation cases", len(ids) == 19)
+        check("negative: 21 representative activation cases", len(ids) == 21)
         check("negative: flutter-maestro-not-playwright present", "flutter-maestro-not-playwright" in ids)
         check("negative: next-issue-not-setup-aidlc present", "next-issue-not-setup-aidlc" in ids)
         check("negative: tdd-pasted-inline present", "tdd-pasted-inline" in ids)
         check("negative: review-pasted-diff present", "review-pasted-diff" in ids)
         check("negative: debug-inline-stack present", "debug-inline-stack" in ids)
+        check("negative: flutter-edge-ai-positive present", "flutter-edge-ai-positive" in ids)
+        check("negative: flutter-offline-not-edge-ai present", "flutter-offline-not-edge-ai" in ids)
         maestro = next(c for c in CASES if c["id"] == "flutter-maestro-not-playwright")
         check(
             "negative: maestro case must flutter-mobile not browser-testing",

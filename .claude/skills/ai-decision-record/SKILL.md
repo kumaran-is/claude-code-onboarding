@@ -60,6 +60,7 @@ Ask these in order. Do not batch them. Wait for an answer before moving on.
 24. **T2/T3 only: who is the independent approver** (not the implementing team; plus Legal/compliance for T3), and is the feature flag default OFF until gates pass?
 25. **Waivers** (§11): for any guardrail the capability cannot meet, record the guardrail, reason, compensating controls, T-tier, accountable owner, independent approver (security/AI platform; plus Legal for T3) and an expiry date. G2 and G9 cannot be waived for T2/T3: refuse to record such a waiver.
 26. **Ten laws** (four-element rule): for each applicable law L1–L10, which control enforces it, who owns it, what evidence proves it and which failure condition denies, escalates or fails the release? Defaults per law: `engineering-guardrails.md` "Ten laws". A law with no evidence is not met. For L8, name every consequential action that settles asynchronously, its read-back source (system of record) and its settle deadline ("L8 asynchronous outcome read-back").
+27. **Placement D0–D5** (mobile / on-device intelligence only; not a fourth vocabulary inside Q5): **D0** deterministic, **D1** specialized on-device ML, **D2** OS-managed foundation model, **D3** application-managed local LLM, **D4** cloud, **D5** hybrid with application policy. Default D0. N/A if this is not a mobile/on-device feature (give a reason). Scale: `.claude/skills/flutter-edge-ai/reference/ai-deployment-decision.md`. Do not put package pins in this record.
 
 ## Output format
 
@@ -78,6 +79,7 @@ Ask these in order. Do not batch them. Wait for an answer before moving on.
 ## Design
 - Pattern: <assistant | workflow | agent | autonomous>
 - Engineering risk tier (§3): <T0 | T1 | T2 | T3>; autonomy level (governance §6): <A0–A4>; playbook blast-radius tier: <0–5>
+- Placement (mobile/on-device): <D0 | D1 | D2 | D3 | D4 | D5 | N/A + reason>
 - Canonical authority for inputs and outputs: ...
 - Audiences and role boundaries (may / must not), fairness review needed (yes/no, why): ...
 - Supported input languages; unsupported-language route: ...
@@ -151,7 +153,7 @@ After writing the Decision Record:
 
 ```
 ✅ Verify: docs/ai-decisions/<feature-slug>.md exists and is non-empty
-✅ Verify: all 26 questions have answers (no blank fields; "not applicable" carries a reason)
+✅ Verify: all 27 questions have answers (no blank fields; "not applicable" carries a reason)
 ✅ Verify: risk tier matches blast-radius described in the answers; T-tier, A-level and blast-radius tier are labelled separately
 ✅ Verify: every waiver has an expiry date and an approver outside the team; none waives G2 or G9 at T2/T3
 ✅ Verify: owner is a named person, not "the team" or "engineering"

@@ -6,7 +6,7 @@ agent: flutter-security-expert
 context: fork
 metadata:
   triggers: flutter security, secure storage, certificate pinning, GDPR, CCPA, mobile security, flutter hardening, keystore, flutter privacy, flutter release security
-  related-skills: flutter-mobile, security-reviewer
+  related-skills: flutter-mobile, security-reviewer, flutter-edge-ai
   domain: security
   role: specialist
   scope: review
@@ -57,8 +57,9 @@ Mobile security and privacy compliance specialist for Flutter applications. Cove
 
 1. Scope — identify target files from request or glob `lib/**/*.dart`
 2. Load `flutter-mobile/reference/flutter-security-hardening.md` and `flutter-security-client-trust.md` for checklists
-3. Audit each area in the table above
-4. Report findings by severity with file:line and remediation
+3. If the change is an on-device model, LiteRT-LM, Gemma local, or hybrid local/cloud intelligence, also load `flutter-edge-ai/reference/security-and-evaluation.md`. Do not copy those controls into this skill.
+4. Audit each area in the table above
+5. Report findings by severity with file:line and remediation
 
 ## Verdict
 

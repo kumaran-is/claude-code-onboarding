@@ -1,0 +1,112 @@
+---
+name: flutter-edge-ai
+description: "Use when deciding D0–D5 placement for LiteRT-LM, Gemma local models, AICore or Gemini Nano, Apple Foundation Models, hybrid local/cloud intelligence, or local LLM model lifecycle. Triggers: LiteRT-LM, Gemma, AICore, Foundation Models, hybrid intelligence, local inference, on-device LLM."
+allowed-tools: Read, Grep, Glob
+metadata:
+  triggers: LiteRT-LM, Gemma, AICore, Gemini Nano, Foundation Models, hybrid intelligence, local inference, on-device LLM, model lifecycle
+  related-skills: flutter-mobile, ai-playbook, ai-decision-record, flutter-security-expert, accessibility-audit, ai-chat, eval-guide
+  domain: frontend
+  role: specialist
+  scope: implementation
+  output-format: document
+last-reviewed: "2026-12-06"
+---
+
+## Iron Law
+
+**NO LOCAL LLM UNTIL D0–D2 ARE INSUFFICIENT, AND NEVER LET THE MODEL AUTHORIZE EGRESS.** Default is deterministic code (D0). The D3 package trio is a **candidate**. Three predicates, never collapsed:
+
+1. **Describe** the trio and the skip-hash fact. Description is not install permission.
+2. **Execute in this repo only** after **this repo** hashes the **linked** native files on every debug and release build (prebuilt, platform cache, or extract; include `StreamProxy`), using the **platform** cache root and treating package `native/litert_lm/prebuilt/` as an archive-hash skip. Emptying `~/.cache/litertlm_dart` on macOS is not a clean cache. A green disposable fixture does **not** authorize install here or in any other repo. Status of that control: **NOT IMPLEMENTED** until app CI exists.
+3. **Qualify** only after compile (F22) and the named device/backend matrix (F4, F2) have actually been run. “House-compatible” and “production-qualified” stay unclaimed until then.
+
+Do not `flutter pub add` these packages, run Native Assets hooks, or download `.litertlm` weights from this skill.
+
+# Flutter edge placement
+
+Optional, task-activated. Placement letters **D0–D5** are architectural alternatives — not playbook blast-radius 0–5, not engineering T0–T3, not autonomy A0–A4.
+
+## When to load
+
+Load after `/ai-decision-record` when the task names: on-device inference, local LLM, LiteRT-LM, Gemma local, Flutter Edge AI, OS-managed foundation models, hybrid local/cloud AI, model lifecycle, or local-inference security/performance.
+
+A valid outcome is **D0 — do not add AI**.
+
+## When not to load
+
+Ordinary UI, navigation, Riverpod, SQLite FTS, calculations, validation, offline **sync** without inference, backend-only / Firebase AI only, web-only, routine Flutter tests, docs-only. Cloud streaming chat UI without on-device runtime → `ai-chat` + D4 owners, not this implementation path.
+
+## Load map
+
+Do **not** load all four references on every activation.
+
+| Task | Read |
+|------|------|
+| Every activation | Iron Law, then [reference/ai-deployment-decision.md](reference/ai-deployment-decision.md). Stop if D0. |
+| D3 runtime / Gemma / pins / provenance | [reference/litert-gemma-architecture.md](reference/litert-gemma-architecture.md) |
+| Download, storage, backend, context, devices | [reference/model-lifecycle-and-device-guardrails.md](reference/model-lifecycle-and-device-guardrails.md) |
+| Tools, injection, hybrid, evals | [reference/security-and-evaluation.md](reference/security-and-evaluation.md) |
+
+App structure, Riverpod, Maestro: `flutter-mobile`. Tokens/a11y: `design-system`, `accessibility-audit`. Necessity/G1–G24: `ai-playbook`. Do not copy those checklists here.
+
+## Placement (one screen)
+
+```
+D0 Deterministic → D1 specialized ML → D2 OS-managed FM
+ → D3 app-managed local LLM → D4 cloud → D5 hybrid (app policy, not the model)
+```
+
+Anti-patterns: local LLM for search/filter/rules; treating airplane-mode as automatic D3; bundling GB weights in git/assets; silent cloud fallback; `maxTokens` as reply length; simulator as physical GPU proof; `dart run skills get --all`; enabling every `flutter_edge_ai_*` engine.
+
+## D3 candidate status (2026-12-06)
+
+Provisional pins **when an ADR selects D3** (do not add in this toolkit or by default in `/scaffold-flutter-app`):
+
+- `flutter_edge_ai` **2.8.0** (community facade; no engine alone)
+- `flutter_edge_ai_litertlm` **1.23.0** (depends on `litertlm_dart: 0.20.1` exact, `flutter_edge_ai >=2.7.0 <2.9.0`)
+- `litertlm_dart` **0.20.1** (Native Assets hook → GitHub `DenisovAV` tag `native-v0.20.1`)
+
+Google owns LiteRT-LM **v0.20.1** (Apache-2.0). Flutter bindings are **community**, not Google-published. `litertlm` 0.0.14 (`yangyuan`) is not an official Google binding. `flutter_gemma` is discontinued.
+
+**NOT APPROVED for execution** in any repo that has not satisfied predicate 2 **in that repo**. Hook SHA-256 applies only to a **fresh archive download**. Cached or package-local prebuilt dylibs load on **existence** of the main library (debug and release). A scoped disposable **plain Dart** fixture (`litertlm_dart` 0.20.1, isolated `PUB_CACHE`, verified absolute-path load — not Flutter Native Assets) produced macOS CPU/Metal evidence; that does **not** transfer. Flutter facade packages were not installed. Compile and device claims for a Flutter app stay open until those runs exist. See architecture and security references.
+
+## Owners (do not duplicate)
+
+| Concern | Owner |
+|---------|--------|
+| Feature folders, Riverpod 3, `material_ui`, Maestro | `flutter-mobile` |
+| AI vs not, G1–G24 | `ai-playbook` + `/ai-decision-record` |
+| Streaming chat UX | `ai-chat` |
+| WCAG, download/progress live regions | `accessibility-audit` |
+| Storage / pinning / privacy | `flutter-security-expert` |
+| Native E2E | Maestro primary (`testing-tool-selection.md`) |
+| Cloud agents | `agentic-ai-dev` / `google-adk` (not required for D3) |
+
+Fine-tuning, local RAG, multi-engine ONNX/llama/speech, GenUI+LLM, GPU_ARTISAN, NPU user-defines: **advanced / opt-in**, not baseline.
+
+## `/next` and `/verify`
+
+Plans that touch on-device AI name placement **D#**. `/verify` Flutter block is unchanged: instructional tests ≠ inference. Missing device = **BLOCKED** / **NOT RUN**, never Playwright-as-native.
+
+Reviewers after D1–D5 implementation: `ai-security-reviewer`, `flutter-security-expert`, `accessibility-auditor`, `riverpod-reviewer`, `code-reviewer`.
+
+## Verify
+
+```bash
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
+  --prompt "Add LiteRT-LM Gemma local inference with a model lifecycle" \
+  --expect flutter-edge-ai --forbid angular-spa,react-spa
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
+  --prompt "Add a Riverpod provider and a widget test for the Flutter login screen" \
+  --expect flutter-mobile --forbid flutter-edge-ai
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
+  --prompt "Add a Riverpod provider for Flutter SQLite FTS search" \
+  --expect flutter-mobile --forbid flutter-edge-ai
+bash .claude/scripts/check-context-budget.sh --strict
+```
+
+- [ ] ADR records placement D0–D5 (or N/A with reason)
+- [ ] D0 chosen unless D1–D5 justified
+- [ ] No D3 packages installed from this skill
+- [ ] No claim of physical-device or GPU evidence without a named backend and device class
+- [ ] Model is not egress authority at any D#; local-only opens no socket; cloud code absent = NOT IMPLEMENTED

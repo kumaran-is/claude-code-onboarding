@@ -4,7 +4,7 @@ description: This skill provides patterns and templates for Flutter 3.50.x / Dar
 allowed-tools: Bash, Read, Write, Edit
 metadata:
   triggers: Flutter, Dart, Riverpod, Flutter widget, Flutter app, mobile development, iOS, Android, cross-platform mobile, Flutter screen
-  related-skills: riverpod-patterns, ui-standards-tokens, polyglot-monorepo
+  related-skills: riverpod-patterns, ui-standards-tokens, polyglot-monorepo, flutter-edge-ai
   domain: frontend
   role: specialist
   scope: implementation
@@ -141,6 +141,7 @@ Read [reference/flutter-use-case-layer.md](reference/flutter-use-case-layer.md) 
 | Running-app overflow/red-screen, DTD, hot reload/restart, Dart MCP tools | [reference/dart-mcp-runtime.md](reference/dart-mcp-runtime.md) |
 | RenderFlex overflow, unbounded constraints, nested scroll, keyboard/safe-area, LayoutBuilder | [reference/flutter-layout-constraints.md](reference/flutter-layout-constraints.md) |
 | Adding a pub.dev package, lockfile, or evaluating a Dart package skill | [reference/package-evaluation.md](reference/package-evaluation.md) |
+| On-device inference, local LLM, LiteRT-LM, Gemma local, OS-managed foundation models, or hybrid local/cloud intelligence | `.claude/skills/flutter-edge-ai/` (D0–D5; D0 default; do not install D3 from this row) |
 
 ## Documentation Sources
 

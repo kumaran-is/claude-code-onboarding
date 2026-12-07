@@ -179,7 +179,7 @@ export function buildHttpApp(config: HttpConfig): FastifyInstance {
 **`src/http.ts`** (env validated at startup, exit 1 on: a missing `MCP_RESOURCE`; a non-https issuer or JWKS URL, except a loopback http URL outside production; a non-loopback `HOST` without both `ALLOWED_HOSTS` and `ALLOWED_ORIGINS`. Both lists take hostnames without port. Never list `localhost` in `ALLOWED_ORIGINS`: Origin matching ignores the port)
 
 ```typescript
-import * as z from 'zod';
+import * as z from 'zod/v4';
 import { buildHttpApp } from './app.js';
 import { createJwtVerifier } from './auth.js';
 import { logger } from './logger.js';

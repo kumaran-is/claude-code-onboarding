@@ -108,7 +108,7 @@ Live headers are evidence only from a command run this session (for example the 
 
 ## MCP Server Review (TypeScript / Python MCP servers, `.mcp.json`)
 
-Trigger: `@modelcontextprotocol/*`, `mcp`/`FastMCP` imports, `registerTool`, `/mcp` routes, `.well-known/oauth-protected-resource`, `.mcp.json`. Read [reference/mcp-security.md](../skills/security-reviewer/reference/mcp-security.md) first; it separates protocol MUSTs (revision 2026-07-28) from practice and owns the severities. Tool-execution and autonomy findings (T1–T13: approvals, tool output as authority, generic tools, payload-bound idempotency, stale intent, delegation) belong to `ai-security-reviewer`; report S1–S16 here.
+Trigger: `@modelcontextprotocol/*`, `mcp`/`MCPServer`/`FastMCP` imports, `registerTool`, `/mcp` routes, `.well-known/oauth-protected-resource`, `.mcp.json`. Read [reference/mcp-security.md](../skills/security-reviewer/reference/mcp-security.md) first; it separates protocol MUSTs (revision 2026-07-28) from practice and owns the severities. Tool-execution and autonomy findings (T1–T13: approvals, tool output as authority, generic tools, payload-bound idempotency, stale intent, delegation) belong to `ai-security-reviewer`; report S1–S16 here.
 
 | Check | Fail = |
 |-------|--------|

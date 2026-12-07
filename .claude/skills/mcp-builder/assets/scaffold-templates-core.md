@@ -13,7 +13,7 @@ Verbatim files for `/scaffold-mcp-server`: project config, the shared tool regis
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.14.0"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -25,7 +25,7 @@ Verbatim files for `/scaffold-mcp-server`: project config, the shared tool regis
     "test:coverage": "vitest run --coverage",
     "start:stdio": "node dist/stdio.js",
     "start:http": "node dist/http.js",
-    "inspect": "npx -y @modelcontextprotocol/inspector@2.16.0 --cli node dist/stdio.js --method tools/list"
+    "inspect": "npx -y @modelcontextprotocol/inspector@2.18.0 --cli node dist/stdio.js --method tools/list"
   },
   "dependencies": {
     "@modelcontextprotocol/fastify": "2.0.1",
@@ -155,7 +155,7 @@ test-results.json
 **`.nvmrc`**
 
 ```text
-26.13.1
+26.14.0
 ```
 
 ## 2. Shared tool registry
@@ -183,7 +183,7 @@ export const SAMPLE_NOTES = [
 
 ```typescript
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
-import * as z from 'zod';
+import * as z from 'zod/v4';
 import { logger } from './logger.js';
 
 /** The verified caller. Identity comes only from the token (HTTP) or the process owner (stdio), never from tool arguments. */

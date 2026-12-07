@@ -169,12 +169,12 @@ Prompts are JSON tool calls `{"tool": ..., "args": ...}`. To assert on the tools
 
 ## MCP Inspector CLI (scripted check)
 
-Pinned `@modelcontextprotocol/inspector@2.16.0`, verified 2026-11-23 against a Streamable HTTP server:
+Current copy-paste pin: `@modelcontextprotocol/inspector@2.18.0` (GHSA-2mr9-588x-f57x). Dated observation (do not copy): the same flags on **2.16.0** were verified 2026-11-23 against a Streamable HTTP server (exit 0 / 5 / 3 below). The CLI is the CI gate; the web UI is interactive and is not a gate. Inspector TUI issue #3135 remains open in 2.18.0 (unrelated to the CLI C0/C1 escape fix).
 
 ```bash
-npx -y @modelcontextprotocol/inspector@2.16.0 --cli http://127.0.0.1:8080/mcp --method tools/list \
+npx -y @modelcontextprotocol/inspector@2.18.0 --cli http://127.0.0.1:8080/mcp --method tools/list \
   --header "Authorization: Bearer $MCP_TOKEN"
-npx -y @modelcontextprotocol/inspector@2.16.0 --cli http://127.0.0.1:8080/mcp --method tools/call \
+npx -y @modelcontextprotocol/inspector@2.18.0 --cli http://127.0.0.1:8080/mcp --method tools/call \
   --tool-name orders_get --tool-arg 'schema_version="1.0"' order_id=ord_001 --header "Authorization: Bearer $MCP_TOKEN"
 ```
 

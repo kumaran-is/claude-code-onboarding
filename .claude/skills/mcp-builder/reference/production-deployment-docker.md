@@ -98,7 +98,7 @@ Extends the Node gates in [node-ci-and-observability.md](../../deployment-ci-cd/
 | `vitest run --coverage` with thresholds / functions below 80% | exit 0 / exit 1 |
 | `npm audit --audit-level=high` | exit 0 |
 | `/verify full` MCP block (stdio) | PASS, negotiated `2026-07-28` |
-| MCP Inspector 2.16.0 `--cli ... --method tools/call` invalid argument | exit 5 (`isError: true`), so it can gate CI |
+| MCP Inspector 2.16.0 `--cli ... --method tools/call` invalid argument | exit 5 (`isError: true`), so it can gate CI. Current pin: Inspector **2.18.0** (GHSA-2mr9-588x-f57x). |
 
 ## 1. Compose (local and integration)
 

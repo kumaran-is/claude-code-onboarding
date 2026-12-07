@@ -75,8 +75,8 @@ npm run build          # 0; the stdio test spawns dist/stdio.js
 npm run test:ci        # 0; 18 tests for both (stdio 5 + HTTP 13)
 node scripts/check-test-count.js test-results.json 18   # 0; with 19 it exits 1
 npm audit --audit-level=high
-npm run inspect        # Inspector 2.16.0 CLI: tools/list over stdio
-npx -y @modelcontextprotocol/inspector@2.16.0 --cli node dist/stdio.js --method tools/call --tool-name notes_search --tool-arg query=release
+npm run inspect        # Inspector 2.18.0 CLI: tools/list over stdio
+npx -y @modelcontextprotocol/inspector@2.18.0 --cli node dist/stdio.js --method tools/call --tool-name notes_search --tool-arg query=release
 ```
 
 HTTP smoke test:

@@ -109,7 +109,7 @@ class CreateUser(BaseModel):
 ```python
 from mcp.server import MCPServer
 
-mcp = MCPServer("orders_mcp")
+mcp = MCPServer("orders_mcp", subscriptions=False)  # static catalog: no change-notification capability
 
 if __name__ == "__main__":
     mcp.run()  # stdio by default
@@ -123,6 +123,9 @@ if __name__ == "__main__":
 
 - `streamable_http_app()` enables DNS-rebinding protection for localhost by default. Behind a real hostname pass `transport_security=TransportSecuritySettings(allowed_hosts=["mcp.example.com", "mcp.example.com:*"], ...)` from `mcp.server.transport_security`. A non-localhost `host=` alone **turns the protection off** rather than allow-listing.
 - HTTP options that only matter for 2025-era clients: `stateless_http=True` (no legacy sessions), `json_response=True` (no SSE; a tool that elicits then fails with `NoBackChannelError`), `session_idle_timeout`, `max_sessions`, `event_store`. Request bodies over 4 MiB get HTTP 413 (`max_request_body_size`).
+- **`subscriptions=False`** on `MCPServer(...)` when the tool/resource/prompt catalog never changes. Default is subscriptions on; a static catalog that still advertises them invites clients to open a `subscriptions/listen` stream that will never fire. Use `ctx.notify_*` only when you actually publish changes ([python-mcp-advanced.md](python-mcp-advanced.md)).
+- **Registration validation.** `x-mcp-header` is an RFC 9110 **token string** (the `Mcp-Param-` suffix), not `True`. It is allowed only on JSON Schema `string` / `integer` / `boolean` properties. `mcp==2.3.0` raises `InvalidSignature` at registration for a boolean annotation or a `number` property (executable). Return types should be Pydantic models / TypedDicts so `output_schema` and `structured_content` are generated. See [node-mcp-setup.md](node-mcp-setup.md) for the TypeScript 2.4.0 (non-enforcing) counterpart.
+- **`max_sse_event_size` is a client control**, not a server constructor argument (`mcp==2.3.0`, python-sdk#3600). `streamable_http_client(..., max_sse_event_size=…)` and `StreamableHttpParameters` default to **1 MiB per SSE event**. Raise it only when you trust that server and need larger `tools/list` or tool results; pass `None` only against a trusted server (disables the cap). JSON responses are unaffected. Requires `httpx2>=2.10.0`. Do not disable the limit against untrusted servers.
 - Authentication is not on by default: see [security-core.md](security-core.md).
 
 ### Inspector and CLI
@@ -130,7 +133,7 @@ if __name__ == "__main__":
 ```bash
 uv run mcp dev server.py                       # MCP Inspector UI (needs npx)
 uv run mcp run server.py --transport streamable-http
-npx @modelcontextprotocol/inspector@2.16.0 --cli uv run python server.py --method tools/list
+npx @modelcontextprotocol/inspector@2.18.0 --cli uv run python server.py --method tools/list
 ```
 
 Next: error handling, pagination, the complete tested example → [python-mcp-patterns.md](python-mcp-patterns.md); context, progress, cancellation, resources, prompts, lifespan, protocol eras → [python-mcp-advanced.md](python-mcp-advanced.md).

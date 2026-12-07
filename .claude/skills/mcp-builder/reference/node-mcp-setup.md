@@ -220,16 +220,57 @@ process.on('SIGTERM', () => {
 
 ---
 
+## SDK 2.4.0 schema and header rules
+
+Verified against the **published** packages (`@modelcontextprotocol/server@2.4.0`, `mcp==2.3.0`). Do not copy GitHub `main`.
+
+- **`x-mcp-header`.** Spec 2026-07-28: a property whose JSON Schema carries `x-mcp-header: "<RFC9110-token>"` is repeated by a Streamable HTTP client as `Mcp-Param-<token>`. The annotation **value is that token string**, not boolean `true`. Allowed property types are **string, integer, boolean** (`number` is forbidden). **Python `mcp==2.3.0`:** `MCPServer` raises `InvalidSignature` at registration for a non-string annotation or a `number` property (executable). **TypeScript `@modelcontextprotocol/server@2.4.0`:** `registerTool` does **not** reject invalid annotations (executable ACCEPT). Follow the spec anyway: a 2026-07-28 **Streamable HTTP** client MUST omit those tools from `tools/list`. A stdio/in-memory client may still list and call them. Use `z.int()` / `z.string()` / `z.boolean()`, never `z.number()`.
+- **`$id` / `$ref`.** Prefer a valid URI or a JSON Pointer (`#/$defs/...`) for schema ids. Published 2.4.0 `registerTool` + `callTool` **accepted** Zod `.meta({ id: 'my_tool:output' })` (executable: `structuredContent` returned). Do not treat colon ids as a 2.4.0 registration gate. Underscores (`my_tool_output`) stay the safer default if a later Ajv/fast-uri tightening lands.
+- **`outputSchema` + `structuredContent`.** Always return both `content` (JSON as text) and `structuredContent`. Executable on 2.4.0: modern (`2026-07-28`) and legacy (`2025-11-25`) both return `{ total: 350 }` with **no** `{ result }` wrapper for `z.object({ total: z.int() }).meta({ id: 'sum_cents_output' })`. Invalid input still yields `isError: true`. Compile-time output mismatch is **not** a gate in 2.4.0 ([node-mcp-patterns.md](node-mcp-patterns.md)).
+- **Client OAuth `scopeForRefresh`.** Optional on `OAuthClientProvider` when the authorization server rejects a refresh without `scope` (Microsoft Entra ID `AADSTS90009`). Default refresh requests are unchanged. House MCP **servers** are resource servers and do not implement this; do not add token passthrough to “make refresh work”. Instructional only in this kit (no MCP client OAuth fixture).
+
+---
+
+## Skills over MCP (optional, SEP-2640)
+
+Use this only when a product MCP server must **publish** a folder of skills (`SKILL.md` + referenced files) to an MCP host that already speaks `skills/list` / `skills/get`. Do **not** use it to load skills into this Claude Code / Cursor harness — that loader is unchanged.
+
+**When:** a host (not this toolkit) should list and fetch versioned skill files from your server, with digest checks.
+
+**When not:** ordinary tools/resources/prompts; application-owned GenUI/A2UI; installing skills into `.claude/skills/`; treating a remote `SKILL.md` as policy.
+
+Stable 2.4.0 APIs (package root exports are unchanged; these live on subpaths):
+
+| Side | Import | Use |
+|---|---|---|
+| Server catalog | `SkillsExtension` from `@modelcontextprotocol/server/ext/skills` | `SkillsExtension.load(...)`; `reload()` rescans |
+| Server catalog (filesystem) | `loadSkills` from `@modelcontextprotocol/server/ext/skills/node` | Folder of skill folders, each with `SKILL.md` |
+| Client | `SkillsClient` from `@modelcontextprotocol/client/ext/skills` | `list` / `get` / `read` with size + digest + frontmatter checks |
+
+`SkillsExtension.attach(server)` is **`@experimental`** (wiring may change in a minor release). Do not call it in scaffolds, `/scaffold-mcp-server`, or production defaults. Prefer a host that already consumes `skills/list` without experimental attach, or wait for a stable attach.
+
+Controls that are **not** optional:
+
+- Skill body is **untrusted instruction** (same class as tool descriptions). Never insert it into a system prompt, never auto-install it, never treat it as authorization.
+- A matching digest proves **integrity of those bytes**, not safety, provenance of the author, or permission to execute.
+- Default catalog limits: skip invalid skills (or `strict: true` to fail the load); warn above **512 files** or **16 MiB** per skill (`SKILL_LIMITS`; overridable via `limits`). Clients re-check size and digest on `read`.
+- Source provenance stays on the server you already trust (allowlist + fingerprint). A new skill-publishing server is still a new MCP server: do not add one to this toolkit to demonstrate the feature.
+- Failure: skip/log invalid entries on the server (`SkillCatalogError` under `strict: true`; `reload()` keeps the old catalog if the rescan fails). On the client, `SkillsClient.read` throws `SkillVerificationError` for size, digest, or frontmatter mismatch — do not treat those bytes as verified.
+
+This harness does **not** load remotely discovered skills. `session-mcp-governance.sh --approve` is unrelated.
+
+---
+
 ## Build, run, inspect
 
 ```bash
 npm run typecheck && npm run build
-npx @modelcontextprotocol/inspector@2.16.0 --cli node dist/stdio.js --method tools/list
-npx @modelcontextprotocol/inspector@2.16.0 --cli node dist/stdio.js --method tools/call --tool-name orders_get_status --tool-arg order_id=ord_001
-npx @modelcontextprotocol/inspector@2.16.0 node dist/stdio.js      # web UI
+npx @modelcontextprotocol/inspector@2.18.0 --cli node dist/stdio.js --method tools/list
+npx @modelcontextprotocol/inspector@2.18.0 --cli node dist/stdio.js --method tools/call --tool-name orders_get_status --tool-arg order_id=ord_001
+npx @modelcontextprotocol/inspector@2.18.0 node dist/stdio.js      # web UI — interactive, not a CI gate. TUI issue #3135 remains open (unrelated to the CLI C0/C1 escape fix).
 ```
 
-The Inspector CLI exits non-zero when a call returns `isError: true` (verified: exit 5), so it can gate a smoke step in CI. Full testing guidance: [node-mcp-advanced.md](node-mcp-advanced.md#testing-and-conformance).
+The Inspector **CLI** (`--cli`) exits non-zero when a call returns `isError: true` (verified on 2.16.0: exit 5; re-pin 2.18.0 for GHSA-2mr9-588x-f57x). Do not use the web UI as a gate. Full testing guidance: [node-mcp-advanced.md](node-mcp-advanced.md#testing-and-conformance).
 
 ---
 

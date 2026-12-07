@@ -228,21 +228,31 @@ A spike in validation failure rate is usually the earliest signal of an LLM regr
 ## When NOT to Use A2UI
 
 - Plain text is enough (don't reach for structured UI when a sentence works)
-- The UI is fully static and deterministic — build it normally
-- The visualization is genuinely novel (3D, complex animations, custom gestures) — use MCP Apps instead
+- The UI is fully static and deterministic — build ordinary application UI
 - You can't host a server-side validator — A2UI without validation is dangerous
 - Latency is critical and your transport doesn't stream — REST-only loses progressive rendering
+- The MCP **host** (Claude Desktop, a custom MCP client) must render an interactive UI the **tool server** ships — that is MCP Apps, not A2UI (see below)
+- Genuinely novel visualization (3D, custom gestures) **inside this product** is ordinary native UI or a custom catalog component — not a reason to switch frameworks
 
-## A2UI vs MCP Apps
+## Choosing UI architecture: ordinary UI, GenUI/A2UI, MCP Apps
 
-| | A2UI | MCP Apps |
-|--|------|---------|
-| Rendering | Native client components | Sandboxed iframe |
-| Design system | Consistent with host app | Visually disjoint |
-| Agent control | Bounded by catalog | Full UI expressivity |
-| Pick when | Brand consistency matters | Agent needs UI beyond catalog |
+These are not interchangeable. Pick from **requirements, who owns the chrome, security boundary, and host capabilities**. Do not install `ext-apps` in this toolkit; this kit's generative-UI path is GenUI/A2UI.
 
-They can coexist: A2UI can host an MCP App as a registered component (double-iframe isolation pattern).
+| | Ordinary deterministic UI | GenUI / A2UI | MCP Apps |
+|--|--------------------------|--------------|----------|
+| Who owns the surface | The application | The application (trusted catalog + renderer) | The **MCP host** (sandboxed iframe / host-rendered app) |
+| When | Screens, forms, navigation you specify and ship | Agent-composed UI that must match the product catalog, tokens, a11y, and server-authorized actions | An MCP **server** needs to present interactive UX inside a host that already implements MCP Apps |
+| Security | App authn/authz; no model-authored tree | Model output is untrusted: catalog allowlist, schema, server-side action auth ([genui-a2ui.md](../../../rules/genui-a2ui.md)) | Host sandbox + MCP Apps CSP; server still authorizes every tool/action. Host-rendered HTML/JS is a **different** trust boundary from A2UI catalogs |
+| Brand / a11y | Full product design system | Same — catalog maps to native Angular/React/Flutter widgets | Host chrome + app UI; visual consistency with this product is **not** guaranteed |
+| Do not use when | An agent must compose the layout | You need the MCP host to render a server-shipped UI, or you cannot run the contract validator | You need application-owned generative UI, Flutter/Angular/React catalog parity, or a second UI framework in this toolkit |
+
+**Routing**
+
+1. Fully specified, no agent composition → ordinary UI.
+2. Agent-composed, application-owned, catalog-bounded → GenUI/A2UI (this toolkit).
+3. Interactive UX inside an MCP host that the **host** renders from a tool server → MCP Apps (host capability). Do not treat MCP Apps as a drop-in A2UI replacement, and do not treat A2UI as universally better for host-rendered MCP UX.
+
+They can coexist only with an explicit adapter: an A2UI catalog *may* embed an MCP App as one registered component (double isolation). That is an application decision, not a default. This toolkit does **not** vendor `@modelcontextprotocol/ext-apps`.
 
 ## Resources
 

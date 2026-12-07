@@ -180,9 +180,10 @@ describe('search_users tool', () => {
 Use MCP Inspector to validate tool registration and end-to-end behavior:
 
 ```bash
-# Build and test with MCP Inspector
+# Build and test with MCP Inspector CLI (pin 2.18.0; GHSA-2mr9-588x-f57x).
+# The CLI is the CI gate. The web UI is interactive and is not a gate. TUI issue #3135 remains open (unrelated to the CLI C0/C1 escape fix).
 npm run build
-npx @modelcontextprotocol/inspector dist/index.js
+npx -y @modelcontextprotocol/inspector@2.18.0 --cli node dist/stdio.js --method tools/list
 ```
 
 Verify in Inspector:

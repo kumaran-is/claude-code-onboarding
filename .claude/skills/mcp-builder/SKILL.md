@@ -7,13 +7,13 @@ description: Use when building, testing, or designing MCP (Model Context Protoco
   or Streamable HTTP.
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, WebFetch, WebSearch
 metadata:
-  triggers: MCP server, Model Context Protocol, MCP integration, FastMCP, MCP tool, MCP resource, build MCP
+  triggers: MCP server, Model Context Protocol, MCP integration, FastMCP, MCPServer, MCP tool, MCP resource, build MCP
   related-skills: agentic-ai-dev, python-dev
   domain: backend
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+last-reviewed: "2026-12-07"
 ---
 
 ## Iron Law
@@ -56,7 +56,7 @@ Create MCP servers that enable LLMs to interact with external services through w
 ### Phase 3: Review and Test
 
 - Review for: no duplication, consistent error handling, full type coverage, clear tool descriptions
-- TypeScript: `tsc --noEmit` (strict), tests through a real `Client` in both eras, then `npx @modelcontextprotocol/inspector@2.16.0 --cli ...`
+- TypeScript: `tsc --noEmit` (strict), tests through a real `Client` in both eras, then `npx @modelcontextprotocol/inspector@2.18.0 --cli ...`
 - Python: `uv run pytest` driving the server through `mcp.Client` (in memory + stdio), then `uv run mcp dev server.py`
 - Every gate needs a negative control: break the handler and watch the test fail
 
@@ -190,7 +190,7 @@ export function registerOrdersSearch(server: McpServer): void {
 Before publishing any MCP server:
 
 - [ ] `npx tsc --noEmit` exits 0 (TypeScript, strict) or `uv run pytest` exits 0 with the server driven through `mcp.Client` (Python)
-- [ ] `npx @modelcontextprotocol/inspector@2.16.0 --cli <entrypoint> --method tools/list` — all tools listed with correct schemas; `--method tools/call` with a bad argument exits non-zero
+- [ ] `npx @modelcontextprotocol/inspector@2.18.0 --cli <entrypoint> --method tools/list` — all tools listed with correct schemas; `--method tools/call` with a bad argument exits non-zero
 - [ ] HTTP servers: Host/Origin validation in front of the handler; `npx @modelcontextprotocol/conformance@0.1.16 server --url <url> --scenario dns-rebinding-protection` passes
 - [ ] All tool descriptions are ≥ 10 words
 - [ ] All input parameters are fully typed (no `any` in TypeScript, no untyped `dict` in Python)

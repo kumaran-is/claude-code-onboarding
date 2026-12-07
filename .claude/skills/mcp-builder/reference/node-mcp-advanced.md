@@ -318,12 +318,12 @@ Run every behaviour test in **both eras** and over **both transports** for anyth
 ### Inspector CLI (smoke, scriptable)
 
 ```bash
-npx @modelcontextprotocol/inspector@2.16.0 --cli node dist/stdio.js --method tools/list
-npx @modelcontextprotocol/inspector@2.16.0 --cli node dist/stdio.js --method tools/call --tool-name orders_list --tool-arg limit=2
-npx @modelcontextprotocol/inspector@2.16.0 --cli http://127.0.0.1:3000/mcp --method tools/list
+npx @modelcontextprotocol/inspector@2.18.0 --cli node dist/stdio.js --method tools/list
+npx @modelcontextprotocol/inspector@2.18.0 --cli node dist/stdio.js --method tools/call --tool-name orders_list --tool-arg limit=2
+npx @modelcontextprotocol/inspector@2.18.0 --cli http://127.0.0.1:3000/mcp --method tools/list
 ```
 
-Exit code is non-zero when a call returns `isError: true` (verified: exit 5 for an out-of-range argument).
+Exit code is non-zero when a call returns `isError: true` (verified on Inspector 2.16.0: exit 5 for an out-of-range argument; current pin 2.18.0 for GHSA-2mr9-588x-f57x). The CLI is the CI gate; the web UI is interactive and is not a gate. Inspector TUI issue #3135 remains open in 2.18.0 (unrelated to the CLI C0/C1 escape fix).
 
 ### Official conformance suite
 

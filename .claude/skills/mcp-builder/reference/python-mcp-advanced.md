@@ -148,6 +148,7 @@ Validate required environment variables before `yield` and raise — fail fast, 
 | Stream resumability | removed | `Last-Event-ID` + `event_store` |
 
 - `MCPServer` serves both eras on every transport; there is **no option to reject legacy clients** in the Python SDK.
+- Pass `subscriptions=False` when the catalog never changes ([python-mcp-setup.md](python-mcp-setup.md)). Default subscriptions-on with no `ctx.notify_*` still advertises a listen stream.
 - HTTP legacy leg: default is sessionful (sticky routing needed across workers). `streamable_http_app(stateless_http=True)` makes it per-request and freely load-balanced, but on that leg server-to-client requests raise `NoBackChannelError` and notifications (including progress) are dropped. The modern leg is sessionless either way.
 - Python `Client` defaults to `mode="auto"` (probe with `server/discover`, fall back to `initialize`); verified to land on `2026-07-28` against a v2 server over stdio. Use `mode="legacy"` only to test the 2025 path.
 - Sampling and Roots are Deprecated (SEP-2577, earliest removal in the first revision on or after 2027-07-28): call your LLM provider directly; pass paths as tool arguments or configuration.
@@ -166,5 +167,6 @@ Details: https://py.sdk.modelcontextprotocol.io/protocol-versions/ and https://p
 - [ ] Long tools are `async`, cancellation-safe (`finally` + shielded, time-bounded cleanup)
 - [ ] Logging via `logging` to stderr; no `print()`; no protocol logging in new code
 - [ ] HTTP: `transport_security` allow-list for real hostnames; auth in front ([security-core.md](security-core.md)); decided sessionful vs `stateless_http` for the legacy leg
+- [ ] Static catalogs: `MCPServer(..., subscriptions=False)`; `max_sse_event_size` is client-only (default 1 MiB)
 - [ ] Tests drive the server through `mcp.Client` in memory and over stdio; one negative control per gate
 - [ ] `uv run mcp dev server.py` / Inspector CLI smoke before publishing

@@ -1,6 +1,5 @@
 ---
 description: Run the design-system gate across Flutter and web (Angular, React) — DESIGN.md discovery, literal colours/spacing/typography, inline styles, daisyUI 4 classes, tier markers, presentational boundaries, icon family and isolation, animation runtimes and parallel token scales
-allowed-tools: Bash, Glob, Grep, Read
 ---
 
 # /lint-design-system

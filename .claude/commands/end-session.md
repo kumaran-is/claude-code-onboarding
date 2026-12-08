@@ -1,7 +1,6 @@
 ---
-description: "Wrap the session: snapshot via /checkpoint, run /promote-lessons, capture current work, failed approaches, decisions, blockers, Git status, and a pasteable resume prompt. Use when the user says end session, done for the day, close this session, or wrap up. Does not commit or push unless the user already asked in this session."
+description: "Wrap up (\"done for the day\"): checkpoint, lessons, resume prompt."
 argument-hint: "[optional wrap note]"
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
 ---
 
 # /end-session
@@ -16,7 +15,7 @@ Handoff so a fresh session (or a teammate) continues from the repo, not this cha
 
 ## Step 0 — Snapshot (reuse `/checkpoint`)
 
-Follow `.claude/commands/checkpoint.md` mode `create session-wrap-<YYYY-MM-DD>`. Appends `.claude/checkpoints.log` only. Not a git commit. If that name already exists today, skip the duplicate write and cite the existing line.
+Follow `.claude/commands/checkpoint.md` mode `create session-wrap-<YYYY-MM-DD>`. Appends `.checkpoints.log` only. Not a git commit. If that name already exists today, skip the duplicate write and cite the existing line.
 
 ## Step 1 — Lessons (reuse `/promote-lessons`)
 

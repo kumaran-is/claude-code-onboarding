@@ -1,7 +1,6 @@
 ---
 name: systematic-debugging
-description: "Root-cause-first debugging methodology for any bug, test failure, exception, or unexpected behavior — mandates investigation first. Use when something is broken, not working, crashing, or throwing errors, even when the stack trace is shown and the cause looks like a one-liner. Triggers: debug, error, bug, exception, stack trace, not working, crash, throwing."
-allowed-tools: Read, Grep, Glob, Bash
+description: "Root-cause-first debugging: bug, error, exception, stack trace, crash, test or build failure, something not working or throwing."
 metadata:
   triggers: debug, error, bug, exception, stack trace, troubleshoot, root cause, not working, crash, investigate issue
   related-skills: test-driven-development, verification-before-completion, code-reviewer
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: analysis
   output-format: analysis
-last-reviewed: "2026-11-29"
+  last-reviewed: "2026-11-29"
 ---
 
 # Systematic Debugging
@@ -102,11 +101,11 @@ You MUST complete each phase before proceeding to the next.
    ```bash
    # Layer 1: Workflow
    echo "=== Secrets available in workflow: ==="
-   echo "IDENTITY: ${IDENTITY:+SET}${IDENTITY:-UNSET}"
+   [ -n "${IDENTITY:-}" ] && echo "IDENTITY: SET" || echo "IDENTITY: UNSET"   # never print the value
 
    # Layer 2: Build script
    echo "=== Env vars in build script: ==="
-   env | grep IDENTITY || echo "IDENTITY not in environment"
+   printenv IDENTITY >/dev/null && echo "IDENTITY exported" || echo "IDENTITY not in environment"
 
    # Layer 3: Signing script
    echo "=== Keychain state: ==="
@@ -275,7 +274,7 @@ the count (loop-engineering no-progress signals):
 Rule of thumb: **a repeated normalized error signature with no new strategy = escalate
 now** — do not spend the remaining attempts. Record the normalized signature when you log
 an attempt so repeats are detectable across a long session (that is exactly what
-`ralph-state.local.md`'s `## Attempt counts` is for in an autonomous `/ralph-loop`).
+the attempt counts in the `/ralph-loop` notes file are for in an autonomous loop).
 
 ## Red Flags — STOP and Follow Process
 

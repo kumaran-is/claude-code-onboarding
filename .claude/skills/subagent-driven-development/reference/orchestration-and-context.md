@@ -8,29 +8,31 @@ When any task involves creating a **new project** (trigger words: "create", "bui
 "new project", "start" + any tech name), the orchestrator MUST follow this sequence.
 
 ### Why this matters
-Slash commands (`/scaffold-flutter-app`, `/scaffold-angular-app`, etc.) are processed by the
-interactive Claude Code shell. Sub-agents run headlessly — they **cannot** invoke slash commands.
+Scaffolds run in the main session by policy: the user sees each step and can answer questions, and a
+sub-agent starts without this conversation. A sub-agent can invoke a model-invocable command through the
+Skill tool if its `tools` allow `Skill` (https://code.claude.com/docs/en/sub-agents, checked 2026-12-08); this
+toolkit's agents do not list `Skill`, and no sub-agent can ask the user. Do not delegate scaffolding.
 If anyone runs a raw `flutter create`, `ng new`, `nest new`, `create-vite`, `create-next-app` or `create-react-router`, the `block-raw-scaffold.sh` hook
 hard-blocks the tool call with exit 2. The scaffold commands themselves run the creator with an inline
 per-command marker (`CC_SCAFFOLD=<scaffold-command-name> <creator> ...`), which the hook allows for that
 one command only and records in `.git/claude-state/scaffold-audit.log`. Do not add the marker to ad-hoc
-creator calls; run the scaffold command instead.
+creator calls; follow the scaffold command file instead.
 
 ### Required sequence
 
 ```
-STEP 1 — Run scaffold in THIS session (mandatory, before spawning any agents)
+STEP 1 — Run the scaffold in THIS session (mandatory, before spawning any agents)
 ──────────────────────────────────────────────────────────────────────────────
-Tech requested          → Skill tool call (in main session only)
-─────────────────────── ─────────────────────────────────────────
-Flutter / Dart          → skill: "scaffold-flutter-app",  args: "<name>"
-Angular                 → skill: "scaffold-angular-app",  args: "<name>"
-React (Vite SPA)        → skill: "scaffold-react-app",    args: "<name>"
-NestJS                  → skill: "scaffold-nestjs-api",   args: "<name>"
-Python / FastAPI        → skill: "scaffold-python-api",   args: "<name>"
-Java / Spring Boot      → skill: "scaffold-spring-api",   args: "<name>"
-Agentic AI              → skill: "scaffold-agentic-ai",   args: "<name>"
-MCP server (TypeScript) → skill: "scaffold-mcp-server",   args: "<name> [stdio|http|both]"
+Start the scaffold command with the Skill tool, passing the user's project name:
+
+Flutter / Dart          → /scaffold-flutter-app
+Angular                 → /scaffold-angular-app
+React (Vite SPA)        → /scaffold-react-app
+NestJS                  → /scaffold-nestjs-api
+Python / FastAPI        → /scaffold-python-api
+Java / Spring Boot      → /scaffold-spring-api
+Agentic AI              → /scaffold-agentic-ai
+MCP server (TypeScript) → /scaffold-mcp-server
 
 STEP 2 — Verify scaffold output before writing agent task files
 ──────────────────────────────────────────────────────────────────────────────
@@ -54,9 +56,8 @@ Every agent task file MUST begin with:
 
 ### What NOT to do
 - ❌ Tell a sub-agent to run `/scaffold-flutter-app` as a bash command — it will fail silently
-- ❌ Tell a sub-agent to use the Skill tool for scaffold — sub-agents don't have slash command context
-- ❌ Skip the scaffold and let agents use `flutter create` — the hook will block it
-- ✅ Run the Skill tool yourself in the main session, then hand the scaffolded path to agents
+- ❌ Delegate the scaffold to a sub-agent — it starts without this context
+- ✅ Run the command yourself in the main session, then hand the scaffolded path to agents
 
 ---
 
@@ -209,6 +210,8 @@ Sub-agents (via the Agent tool or Agent Teams) are powerful but have blind spots
 **Default:** Do it yourself. Sub-agents add coordination overhead — only use when parallelism or specialization justifies it.
 
 ### Mandatory Pre-Dispatch Checklist
+
+Team and task tools (`TeamCreate`, `TeamDelete`, `TaskList`, `TaskUpdate`) are not offered in every session; without them use plain sub-agents and the plan checklist.
 
 Before dispatching ANY agent (Agent tool or TeamCreate):
 

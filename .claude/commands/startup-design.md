@@ -1,7 +1,6 @@
 ---
 description: "Run the startup idea → Stitch → DESIGN.md → interactive prototype workflow (standalone or from present AWS AI-DLC Ideation/Inception files). Flutter/Angular/React only after explicit production approval in standalone mode; AI-DLC mode hands Construction back to /aidlc. Use for 'design my startup app', resume an interrupted stage, or check workflow status."
 argument-hint: "[idea | resume | status | G0-G10 | --mode standalone|aidlc]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, WebFetch, Agent
 ---
 
 # /startup-design

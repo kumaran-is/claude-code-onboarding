@@ -1,7 +1,6 @@
 ---
 name: verification-before-completion
-description: "Pre-completion verification checklist that mandates running tests, linting, and build commands before claiming work is done, fixed, or passing. Use before any commit, PR creation, or completion claim — evidence must precede assertions; triggers: done, complete, finished, working, before committing, before PR."
-allowed-tools: Read, Bash
+description: "Gate before claiming done, fixed or passing, and before commit or PR: run tests, lint and build and show evidence."
 metadata:
   triggers: verification, done, complete, finished, working, before committing, before PR, verify before claiming
   related-skills: test-driven-development, systematic-debugging, pr-review
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # Verification Before Completion
@@ -147,6 +146,7 @@ Do not keep a private list of commands here — use the authoritative ones:
 | When to run which gate, reusing results whose inputs have not changed, findings ledger, standing habits | [reference/verification-loop.md](reference/verification-loop.md) |
 | How to write a positive control that cannot lie (anchor guards, inert mutations, restore in `finally`, the absence trap, stale `.pyc`) | [reference/positive-control-harness.md](reference/positive-control-harness.md) |
 | Gates per workflow type (Feature/PR in `.claude/rules/verification-and-reporting.md`; Architecture, Database, UI, Release), spec conformance, confidence-level format | [reference/quality-gates.md](reference/quality-gates.md) |
+| `/verify` gate scripts for Node and web stacks | [reference/verify-node-gate.md](reference/verify-node-gate.md), [reference/verify-web-gate.md](reference/verify-web-gate.md) |
 | Pre-deploy readiness across all stacks | `/ship-check` |
 
 Capture each tool's **own** exit code (`cmd > log 2>&1; echo $?`), never a pipe's. In a monorepo, run the command for every changed target separately — one target's green run is never evidence for another, and `npm test` in a Python project proves nothing.

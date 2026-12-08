@@ -1,8 +1,6 @@
 # Leverage Patterns
 
-Always-loaded mandates only. The procedures, templates and tables behind them load on demand:
-- `.claude/skills/plan-mode-review/reference/execution-patterns.md`: task protocol detail, declarative goals, three-pass development, adaptive depth, autonomy ladder, error-recovery templates, change-request tree.
-- `.claude/skills/subagent-driven-development/reference/orchestration-and-context.md`: project-creation pre-flight, skill and agent selection with trigger-word modes, model choice, foreground/background, context-window management and the summary template, sub-agent governance, orphan prevention.
+Mandates only. Detail loads on demand: `.claude/skills/plan-mode-review/reference/execution-patterns.md` (task protocol, autonomy, error recovery) and `.claude/skills/subagent-driven-development/reference/orchestration-and-context.md` (pre-flight, agent and model selection, context management, governance).
 
 ## Task Response Protocol
 
@@ -18,7 +16,7 @@ Write the test that defines success before the code, implement until it passes, 
 
 ## Project Creation
 
-Run the scaffold command (`/scaffold-<stack>`) in the main session BEFORE spawning any agent: sub-agents run headlessly and they **cannot** invoke slash commands, and `block-raw-scaffold.sh` blocks raw `flutter create`, `ng new`, `nest new`, `create-vite`, `create-next-app` and `create-react-router`. Never prefix an ad-hoc creator call with `CC_SCAFFOLD=` to get past the hook. Check the scaffold's key directories exist, then start every agent task with a "PROJECT ALREADY SCAFFOLDED" header naming the absolute path.
+Run the scaffold command (`/scaffold-<stack>`) in the main session BEFORE spawning any agent; never delegate it (a sub-agent starts without this conversation and cannot ask the user; it can invoke a command only through the `Skill` tool, which this toolkit's agents do not list). `block-raw-scaffold.sh` blocks raw `flutter create`, `ng new`, `nest new`, `create-vite`, `create-next-app` and `create-react-router`. Never prefix an ad-hoc creator call with `CC_SCAFFOLD=` to get past the hook. Check the scaffold's key directories exist, then start every agent task with a "PROJECT ALREADY SCAFFOLDED" header naming the absolute path.
 
 ## Sub-Agents
 
@@ -28,11 +26,11 @@ Default: do it yourself. Use sub-agents for parallel independent work, a plan wi
 3. Pick a `subagent_type` that can do the work: read-only agents cannot edit files.
 4. Use `isolation: "worktree"` for changes that may conflict with concurrent work.
 
-Agent output is invisible to the user: summarize it. Agent Teams: send each teammate `shutdown_request`, then `TeamDelete`.
+Agent output is invisible to the user: summarize it. Agent Teams (where offered): send each teammate `shutdown_request`, then `TeamDelete`.
 
 ## Live Browser in the Loop
 
-For **web** targets, validate against the rendered page, not just static code. Flutter Android/iOS: Maestro. Tool routing: `.claude/rules/testing-tool-selection.md`.
+Web targets: validate the rendered page, not just code (`testing-tool-selection.md`).
 
 ## Failure Handling
 

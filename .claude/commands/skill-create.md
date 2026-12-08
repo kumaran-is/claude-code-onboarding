@@ -1,6 +1,5 @@
 ---
 description: "Generate a new skill from git history patterns, matching the writing-skills spec."
-allowed-tools: Read, Write, Glob, Grep, Bash
 ---
 
 # /skill-create — Generate a New Skill from Git History
@@ -43,7 +42,6 @@ Output a complete skill file matching the `writing-skills` spec:
 ---
 name: {skill-name}
 description: {CSO trigger words — "Use when...", specific scenario, not vague}
-allowed-tools: {minimal set — only what the skill needs}
 metadata:
   triggers: {comma-separated trigger words}
   related-skills: {comma-separated related skill names}
@@ -74,7 +72,7 @@ last-reviewed: "{YYYY-MM-DD}"
 Before outputting, self-check:
 - [ ] Iron Law present and labeled?
 - [ ] Description has CSO trigger words ("Use when...")?
-- [ ] allowed-tools is minimal (not `*`)?
+- [ ] No `allowed-tools` (it pre-approves tools and makes the skill prompt on load)?
 - [ ] Body ≤ 500 lines?
 - [ ] Anti-patterns section present?
 - [ ] Error handling shown?
@@ -84,7 +82,7 @@ If any item fails: fix before outputting.
 
 ### Step 5: Save location
 
-Skills go in: `.claude/skills/{skill-name}/SKILL.md`
+Skills live in `.claude/skills/{skill-name}/SKILL.md`. Files under `.claude/` are human-applied: write the change as a unified diff to a patch file outside the repository (session scratchpad), then give the user `git apply <patch>`.
 
 Reference files go in: `.claude/skills/{skill-name}/reference/`
 
@@ -106,7 +104,7 @@ When the destination is a skill that already exists, do not create a new one:
 
 1. Write the change as an edit to the skill's `SKILL.md` or the narrowest `reference/` file, in the pairing form "avoid X, do Y, because Z", with the evidence (commit, finding id, incident) in the commit message, not the skill.
 2. Run `bash .claude/scripts/lint-skills.sh` and dispatch `skill-reviewer` on the changed skill; fix every FAIL.
-3. Leave it as a normal diff on the branch. It merges through a reviewed PR; never auto-apply or auto-commit a shared skill change, and never stage proposals in a separate pending folder.
+3. Deliver the patch file; once the user applies it, it merges through a reviewed PR. Never auto-apply or auto-commit a shared skill change.
 
 ## Constraints
 

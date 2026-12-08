@@ -1,7 +1,6 @@
 ---
 description: Interactive RAG architecture design — produces an ADR with framework=auto|google-adk|llamaindex|langchain and stack choices grounded in the production playbook
 argument-hint: "[project-name] [framework=auto|google-adk|llamaindex|langchain]"
-allowed-tools: Read, Write, Glob, Grep, AskUserQuestion
 ---
 
 # /rag-design — Interactive RAG Architecture Design

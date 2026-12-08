@@ -1,8 +1,6 @@
 ---
-description: Design a pgvector migration SQL file. Captures model + dimension + distance metric + row count → generates reversible Flyway/Alembic migration with correct index type, metadata columns, and null guards.
+description: "Design a pgvector table and index migration for embeddings (/design-vector-schema)."
 argument-hint: "[table name] [embedding model] [row count estimate]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Design Vector Schema
@@ -26,7 +24,7 @@ Generate a production-ready pgvector migration for the following:
    - Default: HNSW (no training step; works on an empty table)
    - IVFFlat only for fast builds / memory-constrained / mostly-static data, built after the data load with `lists` = rows/1000 (≤ 1M rows) or sqrt(rows) (> 1M); note `REINDEX INDEX CONCURRENTLY` after large distribution changes (`ANALYZE` does not re-cluster)
    - Dimension > 2000 → stop: HNSW/IVFFlat on `vector` cannot index it; propose reduced dimensions or a `halfvec` expression index (pgvector ≥ 0.7)
-   - Table queried with a selective filter (tenant, category) → add the filtered-ANN mitigation (partial index, partition, or iterative scan on pgvector ≥ 0.8) per `references/ann-vs-knn.md` §Filtered ANN. A partial index whose predicate value is a bind parameter (`tenant_id = $2`) must ship with `SET LOCAL plan_cache_mode = force_custom_plan` in the query transaction (generic-plan trap)
+   - Table queried with a selective filter (tenant, category) → add the filtered-ANN mitigation (partial index, partition, or iterative scan on pgvector ≥ 0.8) per `references/ann-vs-knn.md` §Filtered ANN. A partial index whose predicate value is a bind parameter (`tenant_id = \$2`) must ship with `SET LOCAL plan_cache_mode = force_custom_plan` in the query transaction (generic-plan trap)
 
 4. **Generate migration file** with:
    - `CREATE EXTENSION IF NOT EXISTS vector;` at top of `up()`

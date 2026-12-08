@@ -1,8 +1,6 @@
 ---
-description: Scaffold a React 19 SPA with pinned versions — Vite 8, TypeScript 6.0.3, Tailwind CSS 4.3 + shadcn/ui (Base UI, light/dark theme), React Router 8 (data mode), TanStack Query 5, React Hook Form + zod, ESLint (react-hooks, jsx-a11y), Vitest + Testing Library + MSW, Playwright + axe, and a sample feature with loading/empty/error/success states
+description: "Scaffold a new React SPA (Vite, TypeScript, shadcn/ui, React Router, TanStack Query)."
 argument-hint: "[app name]"
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep, WebFetch
-disable-model-invocation: true
 ---
 
 # Scaffold React SPA

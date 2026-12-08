@@ -1,8 +1,6 @@
 ---
-description: Scaffold a new Java 25 + Spring Boot 4.2 REST API (Spring MVC + virtual threads by default, WebFlux + R2DBC with --webflux) with tested build config, security, Flyway, Testcontainers and a sample endpoint
+description: "Scaffold a new Java Spring Boot REST API (MVC or --webflux)."
 argument-hint: "[project name] [--webflux]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Scaffold Spring Boot 4.2 API

@@ -1,6 +1,6 @@
 ---
 description: "Periodic health audit of all skills in .claude/skills/ and agents in .claude/agents/. Scores each against a 16-criterion rubric (32 points max), assigns A–F production readiness grade (80% = B = production ready), checks Agent Skills spec (https://agentskills.io/specification) and skill activation/non-activation via the existing lint-skills evaluator, and outputs a prioritised fix list. Use when: auditing skill health, reviewing skill governance, finding stale skills, checking skill compliance, grading the skill library, evaluating skill triggers."
-allowed-tools: Read, Glob, Grep, Bash
+argument-hint: "[skill name]"
 ---
 
 Audit all skills in `.claude/skills/` and agents in `.claude/agents/`. Score each against the 16-criterion rubric below. Output a graded report with prioritised fixes.
@@ -22,7 +22,7 @@ Each criterion scores **0** (fail), **1** (partial), or **2** (pass).
 
 | # | Criterion | 2 (pass) | 1 (partial) | 0 (fail) |
 |---|-----------|----------|-------------|----------|
-| B1 | **Frontmatter complete** | `name`, `description`, `allowed-tools` present **and** `name`/`description` satisfy https://agentskills.io/specification (charset, 1–64 / 1–1024, directory match) | 2 of 3 present, or spec fields present with a kit-only extra missing | Missing, malformed, or spec-illegal `name`/`description` |
+| B1 | **Frontmatter complete** | `name`, `description` present **and** `name`/`description` satisfy https://agentskills.io/specification (charset, 1–64 / 1–1024, directory match) | 1 of 2 present, or spec fields present with a kit-only extra missing | Missing, malformed, or spec-illegal `name`/`description` |
 | B2 | **Body ≤ 500 lines** | ≤ 450 lines | 451–500 lines | > 500 lines |
 | B3 | **Progressive disclosure** | Content ordered: summary → key rules → examples → reference | Mostly ordered, minor issues | Dumps everything upfront with no structure |
 | B4 | **References section** | `references/` dir present OR inline links to MCP/docs | Referenced in body but dir missing | No references anywhere |
@@ -40,7 +40,7 @@ Each criterion scores **0** (fail), **1** (partial), or **2** (pass).
 
 | # | Criterion | 2 (pass) | 1 (partial) | 0 (fail) |
 |---|-----------|----------|-------------|----------|
-| D1 | **allowed-tools declared and minimal** | Tools listed AND scoped to only what's needed | Tools listed but overly broad (`*` or all tools) | Missing |
+| D1 | **No pre-approval** | No `allowed-tools`, or one narrow grant on a manual-only command | A narrow grant on a model-invocable skill (it prompts on load) | Bare `Bash`/`Write`/`Edit` or a wildcard |
 | D2 | **No forbidden files referenced** | Does not reference `.env`, `secrets`, CI/CD config, or prod infra | References mentioned but with clear warnings | Directly references forbidden files without caveat |
 | D3 | **Error handling pattern shown** | Explicit error/failure path shown in examples | Error handling mentioned in prose | Absent — only happy path shown |
 | D4 | **Verify/test step included** | "Run X to verify" step present | Verification implied | No verification step |

@@ -1,6 +1,5 @@
 ---
-description: Comprehensive pre-deployment readiness check across all stacks (Java/Spring, NestJS, Python/FastAPI, Angular, React, Flutter). Runs tests, linting, build, security audit, secrets scan, and migration checks. Outputs a Ship Readiness Report with READY TO SHIP / NOT READY verdict.
-allowed-tools: Bash, Read, Glob, Grep
+description: "Pre-deploy / ready-to-merge gate: tests, lint, build, security, secrets, migrations; READY or NOT READY."
 ---
 
 # Ship — Pre-Deploy Readiness Check
@@ -28,7 +27,7 @@ Run `/verify pre-pr` for stacks the impact JSON lists (FULL / unknown → every 
 
 ## Step 1b — Security Lock Document Check
 
-Before running any stack checks, verify a security approval exists for the current commit. Order matters: make every commit first (including the version-bump and changelog commit), then run `/audit-security`, then `/ship-check`. The Lock Document is keyed on the short HEAD and is never committed: committing it, or any later commit, moves HEAD and this check reports `LOCK: missing`.
+Before running any stack checks, verify a security approval exists for the current commit. Order matters: make every commit first (including the version-bump and changelog commit), then the security audit (`/audit-security`), then this check. Uncommitted changes are not covered by the lock: `git status --porcelain -- . ':(exclude)docs/approvals'` must print nothing, otherwise the verdict is **NOT READY**. The Lock Document is keyed on the short HEAD and is never committed: committing it, or any later commit, moves HEAD and this check reports `LOCK: missing`.
 
 ```bash
 COMMIT=$(git rev-parse --short HEAD)
@@ -36,19 +35,14 @@ LOCK=$(find docs/approvals -maxdepth 1 -name "security-*-${COMMIT}.md" 2>/dev/nu
 [ -n "$LOCK" ] && echo "LOCK: found $LOCK" || echo "LOCK: missing"
 ```
 
-**If missing:** STOP. Do not proceed with the ship check.
+**If missing:** the verdict is **NOT READY**. Never write the file yourself (`docs/approvals/` is human-saved). Run the audit if it has not run on this HEAD, still run the remaining checks so the human gets one complete report, and show:
 
 ```
-❌ BLOCKED: No security approval found for commit [COMMIT].
-
-Run /audit-security first. The Lock Document (docs/approvals/security-*-[COMMIT].md)
-must exist before /ship-check can proceed. This ensures the security audit was not skipped.
-
-If this is a staging deploy and you intentionally want to skip the security gate,
-pass --skip-security-lock with explicit justification.
+❌ NOT READY: no security approval for commit [COMMIT].
+Pending human action: review the audit and save docs/approvals/security-YYYY-MM-DD-[COMMIT].md
 ```
 
-`--skip-security-lock` is staging-only: the report shows `Security lock: SKIPPED — <justification>`, and a production target can never be READY TO SHIP without the Lock Document.
+Saving the lock does not invalidate the `verify` or `review` evidence. `--skip-security-lock` is staging-only and counts only when the **user** typed the flag and wrote the justification in this request; never add it or draft the justification yourself. The report then shows `Security lock: SKIPPED — <justification>`, and a production target can never be READY TO SHIP without the Lock Document.
 
 **If found:** continue to Step 2.
 
@@ -57,7 +51,7 @@ pass --skip-security-lock with explicit justification.
 Every command below records its OWN exit code (`cmd > log 2>&1; echo "EXIT:$?"`, then `tail` the log); `cmd | tail; echo $?` reports `tail`'s status and turns a failure into a pass.
 
 ### All stacks — the `/verify pre-pr` gate
-Run every block of [`/verify`](verify.md) for the detected stacks with `MODE=pre-pr` (Spring, Python, Node — NestJS / TypeScript Node / MCP servers, Web — Angular and React, Flutter). `verify.md` is the single source of the gate commands; copy its per-check lines into the report rather than re-running different commands here. Any `FAIL` or `BLOCKED` makes the verdict **NOT READY**; `NOT RUN` is listed with its reason and never counted as passed; a stack or app the impact JSON lists (every present stack when the selection is FULL or unknown) that the gate did not run is a blocker. Unavailable mandatory verification is NOT READY. Native Claude Code PreToolUse evidence and remote CI stay NOT RUN until executed. A passing AISEC traceability checker is integrity, not runtime proof.
+If `review_state.py stamp check verify --mode pre-pr` is VALID and this session holds that run's per-check lines, reuse them; otherwise run every block of [`/verify`](verify.md) for the detected stacks with `MODE=pre-pr` (Spring, Python, Node — NestJS / TypeScript Node / MCP servers, Web — Angular and React, Flutter). `verify.md` is the single source of the gate commands; copy its per-check lines into the report rather than re-running different commands here. Any `FAIL` or `BLOCKED` makes the verdict **NOT READY**; `NOT RUN` is listed with its reason and never counted as passed; a stack or app the impact JSON lists (every present stack when the selection is FULL or unknown) that the gate did not run is a blocker. Unavailable mandatory verification is NOT READY. Native Claude Code PreToolUse evidence and remote CI stay NOT RUN until executed. A passing AISEC traceability checker is integrity, not runtime proof.
 
 ### Ship-only additions (release artefacts and stricter checks `/verify` does not run)
 ```bash
@@ -83,7 +77,7 @@ Release gating for AI follows the eval strategy (§5.2 hard blockers, §7.12, §
 | R1 deterministic evals | the `/verify` AI block (`pytest -m r1`) | FAIL or executed 0 → NOT READY |
 | Release-candidate eval (R3) | the eval report for THIS commit names `dataset_name`, `dataset_version`, `prompt_version`, `model_name`, `tool_surface_hash` and passes the ratified thresholds: `uv run --script .claude/skills/eval-guide/scripts/eval_gate.py check --thresholds tests/eval/thresholds.yaml --results <report>` (exit 0 = pass, 1 = gate failed, 2 = invalid input) | no report, a report for another commit, or any hard blocker (isolation, injection success, unauthorized tool call, schema break, write tool without audit log, P95 latency or cost > 1.2× baseline) → NOT READY |
 | Prompt drift (prompt standard §17) | when `prompts/` exists and the release has a registry snapshot: `uv run --script .claude/skills/prompt-engineering-patterns/scripts/prompt_drift.py --prompts-root prompts --registry <snapshot.json> --mode prerelease > drift.log 2>&1; echo "EXIT:$?"` (0 = staging serves the Git release content, 1 = DRIFT_STAGING_MISMATCH, 2 = unreadable input or no prompt files) | no snapshot → NOT RUN (caps the verdict at NOT READY until supplied); 1 or 2 → NOT READY |
-| Launch checklist | `/ai-launch-check` verdict for the capability's risk tier (T0–T3) | not run → BLOCKED; open items → NOT READY |
+| Launch checklist | verdict for the capability's risk tier (T0–T3): run the `ai-launch-check` skill | not run → BLOCKED; open items → NOT READY |
 | T2/T3 sign-off | independent owner sign-off and feature flag default OFF (guardrails §6, §8) | a link to the recorded approval is listed (an `ai-governance` record passes `check-ai-assets.py` for structure only; it never proves the approval happened); none → NOT READY. Never state that an approval exists without the record |
 | Durable memory / fine-tuning | AI BOM complete, artifact integrity, deletion-propagation tests (governance §9.3) | applies only when the system fine-tunes or keeps durable memory; missing → NOT READY |
 
@@ -180,8 +174,8 @@ Blockers:      X/7 passed (AI release counts only when applicable)
 High priority: X/4 passed
 Recommended:   X/4 passed
 
-Evidence       verify stamp VALID (full/pre-pr)  |  ⚠️ INSUFFICIENT / CHANGED / EXPIRED / MISSING — re-run /verify pre-pr (`review_state.py stamp check verify --mode full,pre-pr`)
-Review         kit on: `review_state.py stamp check review` VALID (reviewers re-reported on this tree, nothing blocking)  |  ⚠️ CHANGED / BLOCKED / EXPIRED / MISSING — re-dispatch the stale reviewers
+Evidence       verify stamp VALID (pre-pr)  |  ⚠️ INSUFFICIENT / CHANGED / EXPIRED / MISSING — re-run /verify pre-pr (`review_state.py stamp check verify --mode pre-pr`)
+Review         `review_state.py stamp check review` VALID (reviewers re-reported on this tree, nothing blocking)  |  CHANGED / BLOCKED / EXPIRED / MISSING → NOT READY: close fixed findings and re-dispatch the stale reviewers
 Lessons        reviewed + `lessons` stamp VALID: [N routed: lesson / rule / control / skill / note]  |  "no new lesson"  (/create-pr Step 2.3; never skipped)
 
 Verdict: ✅ READY TO SHIP  |  ❌ NOT READY — fix blockers first

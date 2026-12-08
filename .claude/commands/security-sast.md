@@ -1,7 +1,6 @@
 ---
-description: Static Application Security Testing across the full stack. Runs Bandit (Python), Semgrep (multi-language), ESLint Security (TypeScript/Angular), dart analyze (Flutter), SpotBugs (Java). Generates SARIF report with risk score 0-100.
-allowed-tools: Bash, Read, Glob, Grep
-disable-model-invocation: true
+description: "SAST scan: Semgrep, Bandit, ESLint security, dart analyze, SpotBugs; SARIF report."
+argument-hint: "[path]"
 ---
 
 # SAST Security Scan
@@ -12,17 +11,24 @@ Run static application security testing on the specified path.
 
 Scan `$ARGUMENTS` if provided, otherwise the current directory. Claude Code substitutes `$ARGUMENTS` textually; `${ARGUMENTS:-.}` is never substituted and always meant `.`.
 
-```bash
-SCAN_PATH="$ARGUMENTS"; [ -n "$SCAN_PATH" ] || SCAN_PATH="."
-```
+Steps 1 and 2 are one Bash call (shell variables and functions do not survive between calls): put the Step 1 block first.
 
 ## Step 1: Language Detection
 
+Detection is recursive and by source file, so monorepos (`apps/`, `services/`) are covered.
+
 ```bash
-[ -f "$SCAN_PATH/pom.xml" ] && echo "Java/Spring detected"
-[ -f "$SCAN_PATH/package.json" ] && echo "TypeScript/Node detected"
-{ [ -f "$SCAN_PATH/pyproject.toml" ] || [ -f "$SCAN_PATH/requirements.txt" ]; } && echo "Python detected"
-[ -f "$SCAN_PATH/pubspec.yaml" ] && echo "Dart/Flutter detected"
+SCAN_PATH="$ARGUMENTS"; [ -n "$SCAN_PATH" ] || SCAN_PATH="."
+scan_find() { find "$SCAN_PATH" -mindepth 1 \( -name node_modules -o -name .git -o -name .claude -o -name .venv -o -name venv -o -name target -o -name build -o -name dist -o -name .dart_tool -o -name .angular -o -name Pods -o -name .symlinks -o -name ephemeral \) -prune -o -type f \( "$@" \) -print; }
+dirs_of() { scan_find "$@" | sed 's|/[^/]*$||' | sort -u; }
+FOUND=0
+[ -n "$(scan_find -name '*.java')" ] && { echo "Java/Spring detected"; FOUND=1; }
+[ -n "$(scan_find -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx')" ] && { echo "TypeScript/Node detected"; FOUND=1; }
+[ -n "$(scan_find -name '*.py')" ] && { echo "Python detected"; FOUND=1; }
+[ -n "$(scan_find -name '*.dart')" ] && { echo "Dart/Flutter detected"; FOUND=1; }
+# stock Flutter runner files are not counted; hand-written native code is
+[ -z "$(scan_find \( -name '*.kt' -o -name '*.swift' -o -name '*.go' -o -name '*.rs' \) ! -name MainActivity.kt ! -name AppDelegate.swift ! -name SceneDelegate.swift ! -name RunnerTests.swift ! -name MainFlutterWindow.swift ! -name GeneratedPluginRegistrant.swift)" ] || echo "BLOCKED: Kotlin/Swift/Go/Rust sources have no scanner in this command"
+[ "$FOUND" = 1 ] || echo "SAST: no scanner ran (report BLOCKED if the path holds source code, else NOT APPLICABLE)"
 ```
 
 ## Step 2: Run Language-Specific Scanners
@@ -31,11 +37,19 @@ Each scanner writes to a log and reports its OWN exit code; never pipe a scanner
 
 ```bash
 # Java — SpotBugs needs a `spotbugs` profile in pom.xml; without it: BLOCKED, not clean
-mvn -q verify -Pspotbugs -DskipTests > /tmp/sast-spotbugs.log 2>&1; echo "SPOTBUGS EXIT:$?"
+dirs_of -name pom.xml | while IFS= read -r d; do
+  grep -q '<module>' "$d/../pom.xml" 2>/dev/null && continue   # built by its aggregator
+  log=/tmp/sast-spotbugs$(printf '%s' "$d" | tr './' '__').log
+  (cd "$d" && mvn -q verify -Pspotbugs -DskipTests </dev/null > "$log" 2>&1); echo "SPOTBUGS $d EXIT:$? ($log)"
+done
 semgrep scan --config=p/java --metrics=off --error --json-output=/tmp/sast-semgrep-java.json "$SCAN_PATH"; echo "SEMGREP JAVA EXIT:$?"
 # TypeScript (NestJS, Angular, React, Node) — the project's own ESLint config; if it does not load
 # eslint-plugin-security, report that check NOT RUN (do not add CLI plugin flags: flat config ignores them)
-(cd "$SCAN_PATH" && npx eslint . > /tmp/sast-eslint.log 2>&1); echo "ESLINT EXIT:$?"
+[ -n "$(scan_find -name 'eslint.config.*' -o -name '.eslintrc*')" ] || echo "ESLINT: NOT RUN (no ESLint config)"
+dirs_of -name 'eslint.config.*' -o -name '.eslintrc*' | while IFS= read -r d; do
+  log=/tmp/sast-eslint$(printf '%s' "$d" | tr './' '__').log
+  (cd "$d" && npx eslint . </dev/null > "$log" 2>&1); echo "ESLINT $d EXIT:$? ($log)"
+done
 semgrep scan --config=p/typescript --metrics=off --error --json-output=/tmp/sast-semgrep-ts.json "$SCAN_PATH"; echo "SEMGREP TS EXIT:$?"
 # Python — bandit exits 1 on findings at or above -ll (medium). Run it on the PROJECT's Python: an older interpreter
 # cannot parse 3.14 syntax (PEP 758 `except A, B:`), lists the file under `errors` and still exits 0 (checked, bandit 1.9.4 on 3.13)
@@ -44,7 +58,10 @@ uvx --python "$PYV" --from bandit==1.9.4 bandit -r "$SCAN_PATH" -ll -x "$SCAN_PA
 jq -e '.errors == []' /tmp/sast-bandit.json > /dev/null || { echo "bandit: BLOCKED (files not parsed)"; jq -r '.errors[] | "\(.filename): \(.reason)"' /tmp/sast-bandit.json; }
 semgrep scan --config=p/python --metrics=off --error --json-output=/tmp/sast-semgrep-py.json "$SCAN_PATH"; echo "SEMGREP PY EXIT:$?"
 # Dart / Flutter — analyzer findings (security rules come from the project's analysis_options.yaml)
-(cd "$SCAN_PATH" && flutter analyze > /tmp/sast-analyze.log 2>&1); echo "ANALYZE EXIT:$?"
+dirs_of -name pubspec.yaml | while IFS= read -r d; do
+  log=/tmp/sast-analyze$(printf '%s' "$d" | tr './' '__').log
+  (cd "$d" && flutter analyze </dev/null > "$log" 2>&1); echo "ANALYZE $d EXIT:$? ($log)"
+done
 # Project rules, when .semgrep.yml exists
 [ -f "$SCAN_PATH/.semgrep.yml" ] && { semgrep scan --config="$SCAN_PATH/.semgrep.yml" --metrics=off --error --json-output=/tmp/sast-semgrep-local.json "$SCAN_PATH"; echo "SEMGREP LOCAL EXIT:$?"; }
 ```
@@ -61,6 +78,8 @@ Risk Score = min(100, sum of:
 )
 ```
 
+The score ranks trend only and never sets the verdict: any open CRITICAL = BLOCK; else any open HIGH, or any scanner BLOCKED or NOT RUN = NEEDS_REVIEW; else APPROVE.
+
 ## Step 4: Output
 
 ```
@@ -69,6 +88,7 @@ SAST SCAN RESULTS
 Path: [scanned path]
 Languages: [detected languages]
 Risk Score: [0-100]
+Verdict: [APPROVE / NEEDS_REVIEW / BLOCK]
 
 CRITICAL ([count]):
   - [file:line] [finding description] [CWE]

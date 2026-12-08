@@ -3,7 +3,6 @@ description: Generate comprehensive documentation from existing code — API spe
   architecture diagrams, README, docstrings, and CI/CD doc pipeline. Orchestrates
   existing skills and agents.
 argument-hint: "[path or service name, e.g. 'src/' or 'nestjs-api']"
-allowed-tools: Bash, Read, Glob, Grep, Write, Edit
 disable-model-invocation: true
 ---
 

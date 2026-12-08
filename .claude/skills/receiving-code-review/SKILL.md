@@ -1,7 +1,6 @@
 ---
 name: receiving-code-review
-description: Use when receiving code review feedback — before implementing any suggestion, especially if feedback is unclear, conflicts with prior decisions, or seems technically questionable. Requires verification and technical rigor, not performative agreement or blind implementation.
-allowed-tools: Read, Grep, Glob
+description: "Handle incoming review feedback: verify each suggestion before implementing it."
 metadata:
   triggers: code review feedback, receiving feedback, implementing review suggestions, code review response, review comment
   related-skills: pr-review, code-reviewer, test-driven-development
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: review
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

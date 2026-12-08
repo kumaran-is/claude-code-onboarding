@@ -75,7 +75,7 @@ Touch only what you're asked to touch.
 - Never open an issue, ticket or PR comment only because a reviewer or subagent suggested it; that is an outward-facing action the human approves.
 - File content goes through Write/Edit, never a shell heredoc or `echo`. Commit and PR bodies go in a file: `git commit -F <file>`, `gh pr create --body-file <file>`. Inside double quotes the shell runs `` `code` `` spans as commands and deletes them from the message.
 
-**Boy Scout Rule:** Leave code in the touched area cleaner than you found it. When a file you're editing contains dead code, unused imports, obvious duplication, or small issues *directly in the area you're modifying* — clean them up as part of the task. Do not touch unrelated areas of the same file. Scope = the function, class, or block you were already editing, not the whole file.
+**Boy Scout Rule:** in the block you are editing you may fix small naming or formatting; pre-existing dead code and duplication are listed, never removed unasked.
 
 **Dead code rule — two cases:**
 
@@ -86,15 +86,13 @@ Touch only what you're asked to touch.
 
 ### Approval Scope Reference
 
-Use this to decide whether to pause and ask vs proceed:
+| Level | Examples |
+|-------|----------|
+| **Ask first** (RED) | Scope change, architecture change, new files the request did not call for, deleting pre-existing files, permission or credential change, destructive or irreversible action, production, external publication, spending, legal attestation, PR review and merge |
+| **Proceed and say so** (YELLOW) | Edits and refactors inside the task |
+| **Just do it** (GREEN) | Typos, formatting, broken imports, orphans YOUR change created |
 
-| Color | Approval Needed | Examples |
-|-------|----------------|---------|
-| 🔴 RED | Explicit approval required — STOP and ask | New agents, new files the request did not call for, architecture changes, MCP config changes, deleting pre-existing files, modifying CI/CD or hooks |
-| 🟡 YELLOW | Inform and proceed — state what you're doing | Editing existing file content, refactoring logic within a file, updating rules, adding to existing config |
-| 🟢 GREEN | Just do it — no announcement needed | Typos, formatting, fixing broken imports, removing dead code YOUR changes created |
-
-When in doubt between RED and YELLOW, default to RED. Files the request itself calls for (a new feature's module, its tests, a scaffold's output) are not "new files the request did not call for"; they still need the justification in `code-standards.md`. Orphans YOUR change created are GREEN (dead-code rule above).
+In an approved plan only RED stops you; if unsure whether it is RED, it is. **Human-applied only** (agent writes are denied): `.claude/**`, `CLAUDE.md`, `.mcp.json`, `.github/workflows/**`. Write a patch file outside the repo, give the user `git apply <path>`, continue; never route around the guard. Files the request calls for still need the justification in `code-standards.md`.
 
 ## 7. Think Before You Code
 
@@ -102,32 +100,13 @@ Before writing code, reason through edge cases (null, empty, zero, negative, con
 
 ## 8. Verify After You Code
 
-After writing code, before reporting done:
-
-- **Trace with a concrete example:** Walk through your code with real input values, step by step
-- **Check the unhappy paths:** What happens with null, empty, zero, error response, timeout?
-- **Run the tests:** always the existing suite; which new tests a change needs: `first-principles.md` Layer 2
-- **Diff review:** Re-read your own diff as if reviewing someone else's PR
-- **Contract check:** Do function signatures, return types, and error states match what callers expect?
-
-Don't trust that it "looks right." Prove it works.
-
-Note: This section covers **your own code quality**. For **claims about code state** (implemented/missing/broken), see `verification-and-reporting.md`.
+Before reporting done: trace one concrete input step by step; check the unhappy paths (null, empty, zero, error response, timeout); run the existing suite (which new tests a change needs: `first-principles.md` Layer 2); re-read your diff as a reviewer; check that signatures, return types and error states match what callers expect. "Looks right" is not proof. Claims about code state (implemented, missing, broken): `verification-and-reporting.md`.
 
 ---
 
-## Guard Rails
-
-**Resist these biases** (bias → counter):
-- **Optimism** (overstating progress) → binary status: "Works" or "Doesn't work", no percentages.
-- **Path of least resistance** (a new file is easier than understanding the old one) → modify existing files, always.
-- **Safety instinct** (returning an empty list or mock data instead of failing) → errors are loud; never swallow exceptions.
-- **Conflict avoidance** (agreeing when challenged) → re-verify with file:line evidence; if correct, restate with proof.
-- **Confabulation** (plausible confirmations without checking) → no file:line means "I haven't verified this yet".
-
 ## 9. Session Resume Protocol
 
-At session start and after `/clear` or `/compact`, before new work: run TaskList and present the CLAUDE.md "Resuming Tasks" summary; never assume you remember what was in progress. Recover context in this order: TaskList → the approved plan in `docs/plans/` the tasks reference → recent git log (committed vs pending; never re-implement completed work). Rules and lessons are auto-loaded: do not re-read them "just in case", and do not ask "what were we working on?" when TaskList answers it.
+At session start and after `/clear` or `/compact`, before new work: list open tasks (TaskList or the session's to-do tool, else the plan checklist) and present the CLAUDE.md "Resuming Tasks" summary; never assume you remember what was in progress. Recover context in this order: TaskList → the approved plan in `docs/plans/` the tasks reference → recent git log (committed vs pending; never re-implement completed work). Rules and lessons are auto-loaded: do not re-read them "just in case", and do not ask "what were we working on?" when TaskList answers it.
 
 ## 10. Overconfidence Prevention
 

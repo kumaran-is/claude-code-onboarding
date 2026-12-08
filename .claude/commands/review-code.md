@@ -1,7 +1,6 @@
 ---
-description: Review code for quality, security, and maintainability. Dispatches all relevant reviewer agents in parallel and merges findings by severity.
-allowed-tools: Bash, Read, Glob, Grep, Agent
-disable-model-invocation: true
+description: "Code review of the branch or working tree with every relevant reviewer agent; severity findings and verdict (/review-code)."
+argument-hint: "[path] [--no-history]"
 ---
 
 # Code Review
@@ -10,10 +9,18 @@ Review the specified code for quality, security, and maintainability using **par
 
 ## Process
 
-**Re-review rounds:** a follow-up after fixes is **scoped**. Dispatch (1) owners of open or newly closed findings, (2) a reviewer for a stack or concern that newly appearing stacks introduce in the current diff, (3) `security-reviewer` when the current diff still includes auth/crypto/input/uploads **or** that reviewer reported findings last round. Do not repeat unchanged reviews. Kit ON: `python3 .claude/scripts/review_state.py findings rereview` names (1); still add (2) and (3). Kit OFF: the previous `/review-code` report in this session is the owner list — first review of the branch still uses the full Step 2 table. Independent approval still requires a reviewer that did not implement the change. Every reviewer report counts as a round (from round 3, MEDIUM/LOW findings stop blocking), and `/review-code` and `/review-pr` both dispatch `code-reviewer`: run one of them per round, never both, or the round count doubles.
+**Re-review rounds:** a follow-up after fixes is **scoped**. Dispatch (1) owners of open or newly closed findings, (2) a reviewer for a stack or concern that newly appearing stacks introduce in the current diff, (3) `security-reviewer` when the current diff still includes auth/crypto/input/uploads **or** that reviewer reported findings last round. Do not repeat unchanged reviews. `python3 .claude/scripts/review_state.py findings rereview` names (1); still add (2) and (3). Reviewer reports are recorded on every branch: after fixing a finding, close it with evidence (`review_state.py findings close ID --class … --evidence …`) or the `review` evidence stays BLOCKED. The first review of the branch uses the full Step 2 table. Independent approval still requires a reviewer that did not implement the change. Every reviewer report counts as a round (from round 3, MEDIUM/LOW findings stop blocking), and `/review-code` and `/review-pr` both dispatch `code-reviewer`: run one of them per round, never both, or the round count doubles.
 
 ### Step 1 — Detect scope
-Determine which files/directories to review from `$ARGUMENTS` (default: recent changes via `git diff --name-only HEAD`).
+Determine which files/directories to review from `$ARGUMENTS`. Default: the whole branch plus the working tree (use the PR's base branch if it is not `develop`):
+
+```bash
+MERGE_BASE=$(git merge-base HEAD origin/develop || git merge-base HEAD develop) || echo "REVIEW: NOT RUN (no merge-base)"
+git diff --name-only "$MERGE_BASE"          # committed on the branch, staged and unstaged
+git ls-files --others --exclude-standard    # untracked
+```
+
+An empty scope, or no merge-base, is NOT RUN, never APPROVE.
 
 **Optional history** (skip when `$ARGUMENTS` contains `--no-history`): inspect git log/blame for bug-prone lines. Same evaluator as the findings ledger — not a new reviewer.
 

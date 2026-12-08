@@ -1,7 +1,6 @@
 ---
 description: "Generate hand-drawn lo-fi sketch wireframes from MVP specs or an idea"
 argument-hint: "[idea or MVP spec]"
-allowed-tools: Read, Write, Glob
 ---
 
 Use the **wireframe-agent** agent (sketch aesthetic: paper texture, hand-drawn font) to create lo-fi wireframes for: $ARGUMENTS

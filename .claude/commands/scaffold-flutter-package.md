@@ -1,8 +1,6 @@
 ---
-description: Scaffold a new component or domain model into shared Flutter Melos packages (shared_ui or shared_core).
+description: "Add a component or domain model to shared Flutter Melos packages (shared_ui, shared_core)."
 argument-hint: "shared_ui <ComponentName> | shared_core <ModelName>"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # /scaffold-flutter-package

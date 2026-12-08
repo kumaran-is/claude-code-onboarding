@@ -1,7 +1,6 @@
 ---
-description: Plan and generate an embedding model migration — switches embedding model across pgvector tables or Weaviate collections. Produces affected table/collection list, API cost estimate, reversible expand-deploy-contract SQL migrations, and re-embedding script. Safe to run on production — uses expand-then-contract pattern.
+description: Plan and generate an embedding model migration — switches embedding model across pgvector tables or Weaviate collections. Produces affected table/collection list, API cost estimate, reversible expand-deploy-contract SQL migrations, and re-embedding script. Uses expand-then-contract; the destructive contract step is staged outside the migrations folder until verification and explicit approval.
 argument-hint: "[from model] [to model] [table or collection name(s)]"
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
 disable-model-invocation: true
 ---
 
@@ -64,16 +63,18 @@ Plan and generate a safe embedding model migration using expand-deploy-contract.
    - Recall gate on the golden set: Recall@k (new) ≥ Recall@k (old) − 0.02, per query slice — similarity scores across two models are not comparable
    - While both columns are live, every query filters on the model that matches the column it searches
 
-   ### Phase 3 — Contract migration
+   ### Phase 3 — Contract migration (staged, never in the migrations folder)
    ```
-   V{N+1}__contract_embedding_{table}.sql
+   docs/migrations-pending/V{N+1}__contract_embedding_{table}.sql
    ```
+   Write it outside the folder Flyway or Alembic scans: a file in that folder is applied on the next deploy, before any row is re-embedded.
    - Drops old `embedding` and `embedding_model` columns
-   - Renames `embedding_v2` → `embedding`
-   - Renames index
+   - Does not rename: the application keeps reading `embedding_v2`, so nothing breaks during the deploy
    - Down section with data-loss warning
 
-6. **Update application code references** — List every file that hardcodes the old model name (`grep -rn '{from_model}' {paths}`), then replace `{from_model}` with `{to_model}` in each with the Edit tool (`replace_all: true`). Never `sed -i`: its flag differs between GNU and BSD/macOS.
+   Move it into the migrations folder only after Phase 2 verification and the recall gate pass, the application reads the new column, and the user explicitly approves dropping the old columns.
+
+6. **Prepare application changes** — List every file that names the old model (`grep -rn '{from_model}' {paths}`). Never edit applied migrations. Make the model name and column a configuration value, defaulting to the old model, so the switch is a config change made after the recall gate, not a search-and-replace now.
 
 7. **Run `pgvector-schema-reviewer` agent** on Phase 1 and Phase 3 migrations.
 
@@ -97,9 +98,10 @@ Plan and generate a safe embedding model migration using expand-deploy-contract.
 - [ ] Recall gate passed on the golden set (command + output attached; otherwise NOT RUN)
 
 ### Phase 3: Contract (irreversible after this point)
-- [ ] Deploy: V{N+1}__contract_embedding_{table}.sql
-- [ ] Update application model references
-- [ ] Run: /review-code src/ (verify no references to old model)
+- [ ] Switch the application's model setting and confirm reads use the new column (rollback window starts)
+- [ ] User approves dropping the old columns
+- [ ] Move docs/migrations-pending/V{N+1}__contract_embedding_{table}.sql into the migrations folder and deploy
+- [ ] Run: /review-code src/ (no code path still reads the old column; the old model name remains only as unused configuration, then remove it)
 ```
 
 $ARGUMENTS

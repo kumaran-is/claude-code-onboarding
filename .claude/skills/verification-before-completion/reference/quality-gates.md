@@ -62,6 +62,8 @@ Never present a LOW claim as HIGH (confabulation). If you cannot assign at least
 
 ## Release / merge gate
 
+Run `/review-code`, `/audit-security` and `/design-architecture` yourself with the Skill tool. Merging stays a human action.
+
 - [ ] `/review-code` verdict = **APPROVE** (NEEDS_REVIEW requires written justification in PR; BLOCK = hard block)
 - [ ] `/audit-security` verdict = **APPROVED** — Lock Document exists at `docs/approvals/security-YYYY-MM-DD-<commit>.md` (no file = audit was not run or failed; `/ship-check` will block without it)
 - [ ] CLAUDE.md tech stack versions still accurate

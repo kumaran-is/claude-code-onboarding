@@ -1,8 +1,6 @@
 ---
-description: Scaffold a new Agentic AI service with Python 3.14, LangChain v1.5.2, LangGraph v1.2.24, FastAPI 0.165.0, and production infrastructure
+description: "Scaffold a new LangChain / LangGraph agent service (Python, FastAPI)."
 argument-hint: "[project name]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Scaffold Agentic AI Service

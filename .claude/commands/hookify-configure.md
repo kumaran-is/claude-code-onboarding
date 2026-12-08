@@ -1,6 +1,5 @@
 ---
 description: "Enable or disable Hookify rules interactively. Usage: /hookify-configure"
-allowed-tools: Glob, Read, Edit, AskUserQuestion
 ---
 
 # Hookify Configure — Toggle Rules
@@ -28,13 +27,9 @@ Use AskUserQuestion (multiSelect: true):
 - Options (max 4): `{name} — currently {enabled|disabled} | {event}: {pattern-preview}`
 - Description: first line of rule message body
 
-## Step 4 — Apply Toggles
+## Step 4 — Hand the Toggles to the User
 
-For each selected rule:
-- If currently `enabled: true` → change to `enabled: false`
-- If currently `enabled: false` → change to `enabled: true`
-
-Use Edit tool. Match exactly `enabled: true` or `enabled: false`.
+Agents cannot edit files under `.claude/`. For each selected rule give the user the exact change (`enabled: true` ↔ `enabled: false` in `.claude/hookify.<name>.local.md`). Report nothing as changed until a re-read shows it.
 
 ## Step 5 — Report
 

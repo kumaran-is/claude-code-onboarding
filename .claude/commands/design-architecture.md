@@ -1,8 +1,6 @@
 ---
-description: Design system architecture with diagrams, API contracts, and deployment topology for a given feature or system
+description: "Design system architecture for a feature: diagrams, API contracts, deployment topology (/design-architecture)."
 argument-hint: "[system or feature requirements]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Design System Architecture

@@ -1,8 +1,6 @@
 ---
-description: Structured plan review with Phase 0 self-review, 5-phase technical review, approval triage, and production readiness gate
+description: "Review an implementation plan before coding: architecture, tests, performance, production readiness (/plan-review)."
 argument-hint: "[describe the change, paste the plan, or point to a PR/branch]"
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
-disable-model-invocation: true
 ---
 
 # Plan Mode Review

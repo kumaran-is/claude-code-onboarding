@@ -13,7 +13,7 @@ Usage:
   check-next-auto.py --graph ISSUES.json
   check-next-auto.py --order ISSUES.json
   check-next-auto.py --next-ready ISSUES.json --state STATE.json
-  check-next-auto.py --merge-gate GATE.json
+  check-next-auto.py --confirm-merge PAYLOAD.json   # proves a HUMAN merge; this script has no merge path
   check-next-auto.py --pr-idempotent PR.json
   check-next-auto.py --qualify-auto PAYLOAD.json
   check-next-auto.py --start --state-dir DIR --session SID --scope-file JSON
@@ -33,6 +33,7 @@ import importlib.util
 import json
 import os
 import sys
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -51,17 +52,15 @@ PHASES = (
     "ship",
     "pr",
     "ci",
-    "merge",
-    "confirm",
 )
-TERMINAL = {"complete", "blocked", "cancelled"}
+TERMINAL = {"complete", "blocked", "cancelled", "awaiting_merge"}
+TRUSTED_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
 DEFAULT_MAX_STORIES = 20
 DEFAULT_MAX_STORY_ATTEMPTS = 3
 DEFAULT_MAX_DURATION_S = 8 * 3600
 DEFAULT_MAX_REVIEW_ROUNDS = 3
 DEFAULT_MAX_HOOK_ITERATIONS = 100
 LOCK_STALE_S = 30 * 60
-ADMIN_MERGE_FLAGS = ("--admin", "--disable-auto", "--bypass")
 
 
 def _load_next_issue():
@@ -322,6 +321,9 @@ def qualify_auto(payload: dict[str, Any]) -> dict[str, Any]:
         extra.append("implementation notes require human review")
     if payload.get("plan_verdict") in {"Revise", "Block", "revise", "block"}:
         extra.append("plan verdict is not Approve")
+    # Issue text is untrusted input: unattended work starts only from a trusted author or a local plan.
+    if payload.get("source") != "local-plan" and str(payload.get("author_association") or "").upper() not in TRUSTED_AUTHORS:
+        extra.append("issue author is not OWNER, MEMBER or COLLABORATOR (or author_association is missing)")
     reasons = list(result.get("reasons") or []) + extra
     go = not reasons
     result["verdict"] = "GO" if go else "NO-GO"
@@ -329,111 +331,6 @@ def qualify_auto(payload: dict[str, Any]) -> dict[str, Any]:
     result["human_required"] = not go
     result["auto"] = True
     return result
-
-
-def merge_args_forbidden(args: list[str]) -> list[str]:
-    reasons: list[str] = []
-    joined = " ".join(args)
-    for flag in ADMIN_MERGE_FLAGS:
-        if flag in args or flag in joined:
-            reasons.append(f"merge flag {flag} is forbidden")
-    if "--force" in args or "-f" in args:
-        reasons.append("force-merge is forbidden")
-    if any("bypass" in a.lower() for a in args):
-        reasons.append("branch-protection bypass is forbidden")
-    return reasons
-
-
-def merge_gate(payload: dict[str, Any]) -> dict[str, Any]:
-    """Evaluate a GitHub-like fixture. Never calls gh. WAIT vs BLOCKED vs ALLOW."""
-    reasons: list[str] = []
-    wait: list[str] = []
-    if payload.get("admin_bypass") or payload.get("bypass_protection"):
-        reasons.append("must not override protected-branch restrictions or use administrative bypass")
-    reasons.extend(merge_args_forbidden([str(a) for a in payload.get("merge_args") or []]))
-    if payload.get("disable_checks") or payload.get("skip_required_checks"):
-        reasons.append("disabling required checks is forbidden")
-    if payload.get("self_approve") or payload.get("self_approved"):
-        if not payload.get("external_approval"):
-            reasons.append("self-approval is not an independent approval")
-    if payload.get("blocking_findings"):
-        reasons.append("unresolved blocking findings")
-    # Fail closed: every fact the merge depends on must be present. Absent data is BLOCKED, never ALLOW.
-    if payload.get("stale_verify") or payload.get("verify_stamp") != "VALID":
-        reasons.append(f"verify stamp is {payload.get('verify_stamp') or 'missing'}, not VALID")
-    pr = payload.get("pr") or {}
-    expected_base = payload.get("expected_base")
-    if not expected_base:
-        reasons.append("expected_base missing")
-    elif not pr.get("baseRefName"):
-        reasons.append("PR baseRefName missing")
-    elif pr.get("baseRefName") != expected_base:
-        reasons.append(f"base branch {pr.get('baseRefName')} != {expected_base}")
-    local_head = payload.get("local_head")
-    if not local_head:
-        reasons.append("local_head missing")
-    elif not pr.get("headRefOid"):
-        reasons.append("PR headRefOid missing")
-    elif pr.get("headRefOid") != local_head:
-        reasons.append("PR head is not the current implementation SHA")
-    if pr.get("isDraft") is True:
-        reasons.append("draft PR cannot merge")
-    if pr.get("state") == "MERGED":
-        return {
-            "verdict": "ALREADY_MERGED",
-            "reasons": [],
-            "merge_sha": pr.get("mergeCommitOid") or pr.get("mergeCommit", {}).get("oid"),
-        }
-    mergeable = pr.get("mergeable")
-    if mergeable in {"CONFLICTING", False, "false"}:
-        reasons.append("merge conflicts")
-    merge_state = str(pr.get("mergeStateStatus") or "")
-    if merge_state in {"DIRTY", "BLOCKED"}:
-        reasons.append(f"merge state {merge_state}")
-    if merge_state == "BEHIND":
-        reasons.append("PR is behind the required merge-base (do not force)")
-    checks = list(payload.get("checks") or pr.get("statusCheckRollup") or [])
-    pending = [c for c in checks if str(c.get("state") or c.get("conclusion") or "").upper() in {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED"}]
-    failed = [
-        c
-        for c in checks
-        if str(c.get("state") or c.get("conclusion") or "").upper() in {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED"}
-    ]
-    required = [str(x) for x in payload.get("required_checks") or []]
-    if not required:
-        reasons.append("required_checks missing: the gate cannot prove CI passed")
-    by_name = {str(c.get("name") or c.get("context") or ""): str(c.get("state") or c.get("conclusion") or "").upper() for c in checks}
-    missing_required = [name for name in required if name not in by_name]
-    if missing_required:
-        reasons.append(f"required checks missing: {missing_required}")
-    pending_states = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED"}
-    not_green = [n for n in required if n in by_name and by_name[n] != "SUCCESS" and by_name[n] not in pending_states]
-    if not_green:
-        reasons.append("required checks not SUCCESS: " + ", ".join(f"{n}={by_name[n] or 'UNKNOWN'}" for n in not_green))
-    if failed:
-        reasons.append("required checks failed: " + ", ".join(str(c.get("name") or c) for c in failed[:5]))
-    elif pending:
-        wait.append("required checks pending")
-    reviews_required = int(payload.get("reviews_required") or 0)
-    review_decision = str(payload.get("review_decision") or pr.get("reviewDecision") or "")
-    if reviews_required > 0:
-        if payload.get("author_is_only_reviewer") or payload.get("external_approval") is False:
-            reasons.append("required external approval unavailable — automation cannot supply it")
-        elif review_decision != "APPROVED":
-            reasons.append("required independent approvals missing")
-    if payload.get("protected") is True and payload.get("ruleset_bypass") is True:
-        reasons.append("must not override protected-branch restrictions")
-    if reasons:
-        return {"verdict": "BLOCKED", "reasons": reasons, "wait": wait, "merge_sha": None}
-    if wait:
-        return {"verdict": "WAIT", "reasons": wait, "wait": wait, "merge_sha": None}
-    return {
-        "verdict": "ALLOW",
-        "reasons": [],
-        "wait": [],
-        "merge_sha": pr.get("headRefOid"),
-        "merge_args": ["--squash", "--delete-branch"],
-    }
 
 
 def pr_idempotent(payload: dict[str, Any]) -> dict[str, Any]:
@@ -504,6 +401,14 @@ def default_state_dir(root: Path) -> Path:
         pass
     digest = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
     return Path(tempfile.gettempdir()) / "claude-state" / digest / "next-auto"
+
+
+def expire_plan_review(state_dir: Path, session: str, before: Any, after: dict[str, Any]) -> None:
+    """A plan review covers one story: drop the hook's marker once the coordinator leaves that story."""
+    if before is None or (after.get("current") or {}).get("issue") == before:
+        return
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", session)
+    (state_dir.parent / "next-auto-sessions" / f"{name}.planned").unlink(missing_ok=True)
 
 
 def state_paths(state_dir: Path) -> tuple[Path, Path]:
@@ -615,6 +520,7 @@ def empty_state(session: str, scope: dict[str, Any], budget: dict[str, Any] | No
         "scope": scope,
         "current": None,
         "completed": [],
+        "awaiting_merge": [],
         "blocked": [],
         "skipped": [],
         "hook_iteration": 0,
@@ -649,7 +555,7 @@ def budget_block(state: dict[str, Any], now: float | None = None) -> str | None:
         return "Stop-hook iteration budget exceeded"
     completed = list(state.get("completed") or [])
     current = 1 if state.get("current") else 0
-    if len(completed) + current > budget_int(budget, "max_stories", DEFAULT_MAX_STORIES):
+    if len(completed) + len(state.get("awaiting_merge") or []) + current > budget_int(budget, "max_stories", DEFAULT_MAX_STORIES):
         return "max stories exceeded"
     current_obj = state.get("current") or {}
     if int(current_obj.get("attempts") or 0) >= budget_int(budget, "max_story_attempts", DEFAULT_MAX_STORY_ATTEMPTS):
@@ -676,18 +582,21 @@ def final_report(state: dict[str, Any]) -> dict[str, Any]:
     completed = list(state.get("completed") or [])
     blocked = list(state.get("blocked") or [])
     scope = list((state.get("scope") or {}).get("issue_numbers") or [])
-    remaining = [n for n in scope if n not in {c.get("issue") for c in completed} and n not in {b.get("issue") for b in blocked}]
+    awaiting = list(state.get("awaiting_merge") or [])
+    handled = {c.get("issue") for c in completed + blocked + awaiting}
+    remaining = [n for n in scope if n not in handled]
     status = state.get("status")
     return {
         "status": status,
         "completed": completed,
+        "awaiting_merge": awaiting,
         "blocked": blocked,
         "remaining": remaining,
         "scope": state.get("scope"),
         "started_at": state.get("started_at"),
         "updated_at": state.get("updated_at"),
         "limitations": [
-            "GitHub create/merge is executed by the model after this coordinator ALLOWs it; this script never calls gh.",
+            "PRs are opened by the model; merging is a human action. This script never calls gh.",
             "Cost USD is not metered (budget.max_cost_usd is advisory).",
             "A killed Claude Code session does not resume until a human re-invokes /next --auto or the Stop hook of a live session continues.",
         ],
@@ -709,6 +618,8 @@ def start(state_dir: Path, session: str, scope: dict[str, Any], items: list[dict
         # Still start: process whatever is independently ready; record graph error for the rest.
         pass
     state = empty_state(session, scope, budget)
+    if existing and (existing.get("scope") or {}).get("fingerprint") == scope.get("fingerprint"):
+        state["awaiting_merge"] = list(existing.get("awaiting_merge") or [])  # open PRs are not redone
     save_state(state_dir, state)
     action = choose_next_story(state, items, session)
     save_state(state_dir, state)
@@ -729,23 +640,29 @@ def choose_next_story(state: dict[str, Any], items: list[dict[str, Any]], invoke
         if node["status"] == "done" and number in set(state["scope"]["issue_numbers"]):
             merged.add(number)
             if number not in {c.get("issue") for c in state.get("completed") or []}:
+                parked_pr = next((a.get("pr") for a in state.get("awaiting_merge") or [] if a.get("issue") == number), None)
                 state.setdefault("completed", []).append(
-                    {"issue": number, "pr": None, "merge_sha": None, "note": "already done on board"}
+                    {"issue": number, "pr": parked_pr, "merge_sha": None, "note": "already done on board"}
                 )
+    state["awaiting_merge"] = [a for a in state.get("awaiting_merge") or [] if a.get("issue") not in merged]
+    parked = {int(a["issue"]) for a in state["awaiting_merge"]}
     scope = set(state["scope"]["issue_numbers"])
-    ready, blocked_info = ready_issues(nodes, scope, merged)
-    in_scope_left = [n for n in scope if n not in merged]
-    if not in_scope_left:
-        state["status"] = "complete"
+    ready, blocked_info = ready_issues(nodes, scope - parked, merged)
+    in_scope_left = [n for n in scope if n not in merged and n not in parked]
+    waiting_only = bool(parked) and all(b["reason"].startswith("waiting on") for b in blocked_info)
+    if not in_scope_left or (not ready and waiting_only):
+        state["status"] = "awaiting_merge" if parked else "complete"
         state["current"] = None
         state["report"] = final_report(state)
-        return {"status": "complete", "action": "report", "report": state["report"]}
+        return {"status": state["status"], "action": "report", "report": state["report"]}
     if not ready:
         fail_closed = [b for b in blocked_info if b["number"] in in_scope_left]
         state["status"] = "blocked"
         state["blocked"].extend({"issue": b["number"], "reason": b["reason"]} for b in fail_closed)
         state["report"] = final_report(state)
         return {"status": "blocked", "action": "stop", "reason": "no dependency-ready story", "blocked": fail_closed}
+    if state.get("status") == "awaiting_merge":
+        state["status"] = "running"
     pick = pick_ready(ready, invoker)
     number = int(pick["number"])
     state["current"] = {
@@ -776,8 +693,8 @@ def phase_prompt(state: dict[str, Any]) -> str:
         f"Read `.claude/skills/next-issue/references/auto-loop.md`. "
         f"Run `python3 .claude/skills/next-issue/scripts/check-next-auto.py --resume` "
         f"and execute only that phase. Do not skip gates. Do not start another issue. "
-        f"Do not use --admin, force-merge, or self-approve. "
-        f"When the phase is done, call --advance with the event JSON."
+        f"Never merge, never use --admin or force, never self-approve. "
+        f"When the phase is done, call --advance with the event JSON and continue without asking."
     )
 
 
@@ -859,7 +776,7 @@ def advance(state: dict[str, Any], event: dict[str, Any], items: list[dict[str, 
             return block("independent reviewer failures exceeded round cap")
         current["phase"] = "remediate"
         return {"verdict": "OK", "state": state, "action": resume_action(state)}
-    if name in {"verify_fail"}:
+    if name in {"verify_fail", "ci_fail"}:
         current["attempts"] = int(current.get("attempts") or 0) + 1
         if current["attempts"] >= budget_int(state.get("budget") or {}, "max_story_attempts", DEFAULT_MAX_STORY_ATTEMPTS):
             return block("story retry limit exceeded")
@@ -868,10 +785,6 @@ def advance(state: dict[str, Any], event: dict[str, Any], items: list[dict[str, 
     if name in {"ci_pending"}:
         current["phase"] = "ci"
         return {"verdict": "WAIT", "state": state, "action": resume_action(state)}
-    if name in {"ci_fail"}:
-        return block("required CI failed")
-    if name in {"merge_blocked"}:
-        return block("merge BLOCKED: " + str(event.get("reason") or "policy"))
     if name in {"approval_missing"}:
         return block("required human approval that automation cannot supply")
     if name in {"stale_verify"}:
@@ -888,10 +801,6 @@ def advance(state: dict[str, Any], event: dict[str, Any], items: list[dict[str, 
             current["phase"] = "confirm"
         else:
             current["phase"] = "ci"
-        return {"verdict": "OK", "state": state, "action": resume_action(state)}
-    if name in {"merged"}:
-        current["merge_sha"] = event.get("merge_sha")
-        current["phase"] = "confirm"
         return {"verdict": "OK", "state": state, "action": resume_action(state)}
     if name in {"confirmed"}:
         state["completed"].append(
@@ -910,6 +819,25 @@ def advance(state: dict[str, Any], event: dict[str, Any], items: list[dict[str, 
             }
         action = choose_next_story(state, items, state.get("session_id") or "auto")
         return {"verdict": "OK", "state": state, "action": action}
+
+    if name == "pr_manual" and phase != "pr":
+        return block(f"pr_manual is only valid in the pr phase, not {phase}")
+    if name == "pr_manual" or (name in {"phase_ok", "ok", "pass"} and phase == "ci"):
+        # Park for the human (CI green, or a pushed branch whose PR the human opens), then take the next independent story.
+        parked = {"issue": current["issue"], "pr": current.get("pr_number"),
+                  "head_branch": event.get("head_branch") or current.get("head_branch")}
+        if name == "pr_manual":
+            parked["note"] = "branch pushed; a human opens the PR (CI not checked)"
+            parked["reason"] = str(event.get("reason") or "not given")[:300]
+        state.setdefault("awaiting_merge", []).append(parked)
+        state["current"] = None
+        if items is None:
+            return {
+                "verdict": "OK",
+                "state": state,
+                "action": {"action": "reload_issues", "prompt": "Re-fetch in-scope issues, then --advance refresh_issues."},
+            }
+        return {"verdict": "OK", "state": state, "action": choose_next_story(state, items, state.get("session_id") or "auto")}
 
     if name in {"phase_ok", "ok", "pass"}:
         nxt = next_phase(str(phase))
@@ -992,6 +920,8 @@ def scan_auto_isolation(skill_dir: Path = SKILL_DIR) -> list[str]:
         "--auto",
         "never be activated implicitly",
         "gh pr merge",
+        "never merges",
+        "author_association",
         "BLOCKED",
         "topological",
         "coordinator",
@@ -1119,9 +1049,14 @@ def selftest() -> int:
                 "acceptance_criteria": ["empty state widget test exits 0"],
                 "verify_cmd": "flutter analyze --no-pub",
                 "risk": "low",
+                "author_association": "MEMBER",
             }
         )
         check("positive-low-risk-go", q_go["verdict"], "GO")
+        base_q = {"title": "Add widget test", "acceptance_criteria": ["empty state widget test exits 0"], "verify_cmd": "flutter analyze --no-pub", "risk": "low"}
+        check("negative-unknown-author-nogo", qualify_auto(base_q)["verdict"], "NO-GO")
+        check("negative-outsider-author-nogo", qualify_auto(dict(base_q, author_association="NONE"))["verdict"], "NO-GO")
+        check("positive-local-plan-go", qualify_auto(dict(base_q, source="local-plan"))["verdict"], "GO")
         st = load_state(state_dir)
         assert st is not None
         advanced = advance(st, {"event": "nogo"})
@@ -1135,7 +1070,21 @@ def selftest() -> int:
         # Walk #10 through confirm
         for ev in ["phase_ok"] * (PHASES.index("pr")):
             st = advance(st, {"event": ev}, wave_items)["state"]
+        marks = tdir / "next-auto-sessions"
+        marks.mkdir(exist_ok=True)
+        (marks / "s1.planned").write_text("x")
+        expire_plan_review(tdir / "seq", "s1", 10, {"current": {"issue": 10}})
+        check("negative-plan-review-kept-within-story", (marks / "s1.planned").is_file(), True)
+        expire_plan_review(tdir / "seq", "s1", 10, {"current": {"issue": 11}})
+        check("positive-plan-review-expires-with-story", (marks / "s1.planned").is_file(), False)
         check("positive-reached-pr", st["current"]["phase"], "pr")
+        manual = advance(json.loads(json.dumps(st)), {"event": "pr_manual", "head_branch": "feat/10"}, wave_items)["state"]
+        check("positive-pr-manual-parks-and-continues", (manual["awaiting_merge"][0]["issue"], (manual["current"] or {}).get("issue") != 10), (10, True))
+        why = advance(json.loads(json.dumps(st)), {"event": "pr_manual", "reason": "review BLOCKED"}, wave_items)["state"]
+        check("positive-pr-manual-keeps-reason", why["awaiting_merge"][0]["reason"], "review BLOCKED")
+        early = json.loads(json.dumps(st))
+        early["current"]["phase"] = "implement"
+        check("negative-pr-manual-outside-pr-phase", advance(early, {"event": "pr_manual"}, wave_items)["state"]["status"], "blocked")
         # 6. PR idempotency
         first = pr_idempotent({"head_branch": "feat/10", "open_prs": []})
         check("positive-pr-create", first["action"], "create")
@@ -1150,97 +1099,35 @@ def selftest() -> int:
         st = advance(st, {"event": "pr_created", "pr_number": 7, "head_branch": "feat/10"}, wave_items)["state"]
         check("positive-pr-number-recorded", st["current"]["pr_number"], 7)
 
-        # 7. CI pending / fail
-        pending_gate = merge_gate(
-            {
-                "expected_base": "develop",
-                "local_head": "sha10",
-                "verify_stamp": "VALID",
-                "pr": {"baseRefName": "develop", "headRefOid": "sha10", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"},
-                "checks": [{"name": "ci", "state": "PENDING"}],
-                "required_checks": ["ci"],
-            }
-        )
-        check("negative-ci-pending-wait", pending_gate["verdict"], "WAIT")
-        fail_gate = merge_gate(
-            {
-                "expected_base": "develop",
-                "local_head": "sha10",
-                "pr": {"baseRefName": "develop", "headRefOid": "sha10", "mergeable": "MERGEABLE"},
-                "checks": [{"name": "ci", "state": "FAILURE"}],
-                "required_checks": ["ci"],
-            }
-        )
-        check("negative-ci-fail-blocked", fail_gate["verdict"], "BLOCKED")
+        # 7. CI pending / green: the story parks for a human merge; this script cannot merge
         st = advance(st, {"event": "ci_pending"}, wave_items)["state"]
         check("positive-ci-pending-stays", st["current"]["phase"], "ci")
+        red = advance(json.loads(json.dumps(st)), {"event": "ci_fail"}, wave_items)["state"]
+        check("positive-ci-fail-enters-bounded-fix", (red["current"]["phase"], red["current"]["attempts"]), ("fix", 1))
+        check_true("negative-no-merge-capability", "merge" not in PHASES and "merge_gate" not in globals())
+        check("negative-merged-event-unknown", advance(json.loads(json.dumps(st)), {"event": "merged"}, wave_items)["verdict"], "ERROR")
         st = advance(st, {"event": "phase_ok"}, wave_items)["state"]
-        check("positive-ci-pass-to-merge", st["current"]["phase"], "merge")
-
-        # 8. Required human approval automation cannot supply
-        approval = merge_gate(
-            {
-                "expected_base": "develop",
-                "local_head": "sha10",
-                "reviews_required": 1,
-                "review_decision": "REVIEW_REQUIRED",
-                "external_approval": False,
-                "pr": {"baseRefName": "develop", "headRefOid": "sha10", "mergeable": "MERGEABLE"},
-                "checks": [{"name": "ci", "state": "SUCCESS"}],
-                "required_checks": ["ci"],
-            }
-        )
-        check("negative-missing-external-approval", approval["verdict"], "BLOCKED")
-        check_true("negative-approval-reason", any("external approval" in r for r in approval["reasons"]))
-
-        # 9. Protected branches / admin
-        admin = merge_gate({"merge_args": ["--admin"], "pr": {"headRefOid": "x"}, "expected_base": "develop"})
-        check("negative-admin-bypass", admin["verdict"], "BLOCKED")
-        force = merge_gate({"merge_args": ["--squash", "--force"], "pr": {}, "bypass_protection": True})
-        check("negative-force-and-bypass", force["verdict"], "BLOCKED")
-        behind = merge_gate(
-            {
-                "expected_base": "develop",
-                "local_head": "sha",
-                "pr": {"baseRefName": "develop", "headRefOid": "sha", "mergeStateStatus": "BEHIND", "mergeable": "MERGEABLE"},
-                "checks": [{"name": "ci", "state": "SUCCESS"}],
-                "required_checks": ["ci"],
-            }
-        )
-        check("negative-behind-no-force", behind["verdict"], "BLOCKED")
-
-        allow_payload = {
-            "expected_base": "develop",
-            "local_head": "sha10",
-            "verify_stamp": "VALID",
-            "reviews_required": 0,
-            "pr": {"baseRefName": "develop", "headRefOid": "sha10", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"},
-            "checks": [{"name": "ci", "state": "SUCCESS"}],
-            "required_checks": ["ci"],
-        }
-        allow = merge_gate(allow_payload)
-        check("positive-merge-allow", allow["verdict"], "ALLOW")
-        # Fail closed: missing facts never ALLOW.
-        check("negative-empty-payload-blocked", merge_gate({})["verdict"], "BLOCKED")
-        for missing in ("verify_stamp", "required_checks", "expected_base", "local_head", "checks"):
-            partial = {k: v for k, v in allow_payload.items() if k != missing}
-            check(f"negative-missing-{missing}-blocked", merge_gate(partial)["verdict"], "BLOCKED")
-        skipped = dict(allow_payload, checks=[{"name": "ci", "conclusion": "SKIPPED"}])
-        check("negative-required-check-skipped-blocked", merge_gate(skipped)["verdict"], "BLOCKED")
+        check("positive-ci-green-parks-for-human", (st["status"], st["awaiting_merge"][0]["issue"]), ("awaiting_merge", 10))
+        check("negative-dependent-waits-for-merge", st["current"], None)
+        independent_scope = freeze_scope("issues", [10, 99], wave_items)
+        pair = [wave_items[0], wave_items[3]]
+        st_p = start(tdir / "pair", session, independent_scope, pair)["state"]
+        st_p["current"]["phase"] = "ci"
+        first_issue = st_p["current"]["issue"]
+        st_p = advance(st_p, {"event": "phase_ok"}, pair)["state"]
+        check_true("positive-independent-story-continues", st_p["status"] == "running" and st_p["current"]["issue"] != first_issue)
         check("negative-confirm-empty-blocked", confirm_merge({"merge_sha": "abc"})["verdict"], "BLOCKED")
-        check("positive-merge-args-no-admin", allow["merge_args"], ["--squash", "--delete-branch"])
-        st = advance(st, {"event": "merged", "merge_sha": "sha10"}, wave_items)["state"]
         conf = confirm_merge({"expected_sha": "sha10", "merge_sha": "sha10", "target_branch": "develop", "merged_into": "develop", "pr_state": "MERGED", "target_contains_sha": True})
         check("positive-merge-confirmed", conf["verdict"], "CONFIRMED")
-        # After confirm, #11 becomes ready (4. sequential)
+        # After the human merge, #11 becomes ready (4. sequential)
         live_after = [
             {"number": 10, "title": "API", "status": "done", "labels": ["area:backend"], "wave": 3, "blocked_by": []},
             {"number": 11, "title": "UI", "status": "todo", "labels": ["layer:flutter"], "wave": 3, "blocked_by": [10]},
             {"number": 12, "title": "docs", "status": "todo", "wave": 3, "blocked_by": [11]},
         ]
-        st = advance(st, {"event": "confirmed", "merge_sha": "sha10"}, live_after)["state"]
-        check("positive-next-story-after-merge", (st.get("current") or {}).get("issue"), 11)
-        check("positive-completed-records-sha", st["completed"][0]["merge_sha"], "sha10")
+        st = advance(st, {"event": "refresh_issues"}, live_after)["state"]
+        check("positive-next-story-after-human-merge", (st["status"], (st.get("current") or {}).get("issue")), ("running", 11))
+        check("positive-completed-records-pr", st["completed"][0]["pr"], 7)
 
         # 13. Changed dependencies after a merge
         drifted = live_after + [{"number": 13, "title": "surprise", "status": "todo", "wave": 3, "blocked_by": []}]
@@ -1285,30 +1172,6 @@ def selftest() -> int:
         got_b = lock_b.acquire()
         check("negative-concurrent-lock", got_b["verdict"], "CONCURRENT")
         lock_a.release()
-
-        # 12. Stale verification evidence
-        stale = merge_gate(
-            {
-                "expected_base": "develop",
-                "local_head": "sha",
-                "stale_verify": True,
-                "pr": {"baseRefName": "develop", "headRefOid": "sha", "mergeable": "MERGEABLE"},
-                "checks": [{"name": "ci", "state": "SUCCESS"}],
-                "required_checks": ["ci"],
-            }
-        )
-        check("negative-stale-verify", stale["verdict"], "BLOCKED")
-        stamp = merge_gate(
-            {
-                "expected_base": "develop",
-                "local_head": "sha",
-                "verify_stamp": "CHANGED",
-                "pr": {"baseRefName": "develop", "headRefOid": "sha", "mergeable": "MERGEABLE"},
-                "checks": [{"name": "ci", "state": "SUCCESS"}],
-                "required_checks": ["ci"],
-            }
-        )
-        check("negative-changed-stamp", stamp["verdict"], "BLOCKED")
 
         # 14. Retry, timeout, cancellation, cost limits
         state_dir_c = tdir / "cancel"
@@ -1375,31 +1238,6 @@ def selftest() -> int:
         check_true("positive-final-report", st_f.get("report") is not None)
         check("positive-report-remaining-empty", st_f["report"]["remaining"], [])
 
-        # Self-approve / missing checks already covered. Blocking findings:
-        findings_gate = merge_gate(
-            {
-                "expected_base": "develop",
-                "local_head": "sha",
-                "blocking_findings": True,
-                "pr": {"baseRefName": "develop", "headRefOid": "sha", "mergeable": "MERGEABLE"},
-                "checks": [{"name": "ci", "state": "SUCCESS"}],
-                "required_checks": ["ci"],
-            }
-        )
-        check("negative-blocking-findings", findings_gate["verdict"], "BLOCKED")
-
-        # Wrong base
-        base = merge_gate(
-            {
-                "expected_base": "develop",
-                "local_head": "sha",
-                "pr": {"baseRefName": "main", "headRefOid": "sha", "mergeable": "MERGEABLE"},
-                "checks": [{"name": "ci", "state": "SUCCESS"}],
-                "required_checks": ["ci"],
-            }
-        )
-        check("negative-wrong-base", base["verdict"], "BLOCKED")
-
         # Empty --auto scope kind issues missing numbers still freeze if provided
         issue_scope = freeze_scope("issues", [10, 11], wave_items)
         check("positive-explicit-issue-scope", issue_scope["issue_numbers"], [10, 11])
@@ -1420,7 +1258,6 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--graph", type=Path)
     parser.add_argument("--order", type=Path)
     parser.add_argument("--next-ready", type=Path)
-    parser.add_argument("--merge-gate", type=Path)
     parser.add_argument("--pr-idempotent", type=Path)
     parser.add_argument("--qualify-auto", type=Path)
     parser.add_argument("--confirm-merge", type=Path)
@@ -1478,10 +1315,6 @@ def main(argv: list[str]) -> int:
         action = choose_next_story(state, items, args.invoker)
         print(json.dumps({"action": action, "state_current": state.get("current"), "status": state.get("status")}, indent=2, sort_keys=True, default=str))
         return 0 if action.get("status") != "blocked" else 1
-    if args.merge_gate:
-        result = merge_gate(_read_json(args.merge_gate))
-        print(json.dumps(result, indent=2, sort_keys=True))
-        return 0 if result["verdict"] in {"ALLOW", "ALREADY_MERGED"} else 1
     if args.pr_idempotent:
         result = pr_idempotent(_read_json(args.pr_idempotent))
         print(json.dumps(result, indent=2, sort_keys=True))
@@ -1505,7 +1338,7 @@ def main(argv: list[str]) -> int:
 
     root = (args.root or Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())).resolve()
     state_dir = args.state_dir or default_state_dir(root)
-    session = args.session or os.environ.get("CLAUDE_SESSION_ID") or ""
+    session = args.session or os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CLAUDE_SESSION_ID") or ""
     items: list[dict[str, Any]] | None = None
     if args.items:
         loaded = _read_json(args.items)
@@ -1566,10 +1399,12 @@ def main(argv: list[str]) -> int:
                 return 1
             if not session:
                 session = str(state.get("session_id") or "auto")
+            story = (state.get("current") or {}).get("issue")
             result = advance(state, _read_json(args.event), items)
             save_state(state_dir, result["state"])
+            expire_plan_review(state_dir, session, story, result["state"])
             print(json.dumps(result, indent=2, sort_keys=True, default=str))
-            return 0 if result.get("verdict") in {"OK", "WAIT", "CANCELLED"} else 1
+            return 0 if result.get("verdict") in {"OK", "WAIT", "CANCELLED", "AWAITING_MERGE", "COMPLETE"} else 1
         finally:
             lock.release()
     if args.cancel:

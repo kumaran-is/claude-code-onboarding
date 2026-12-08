@@ -1,7 +1,6 @@
 ---
 name: writing-skills
-description: "Author or extend a Claude Code skill: anatomy, frontmatter, Agent Skills spec (https://agentskills.io/specification), trigger-word descriptions, under-trigger vs over-trigger, progressive disclosure, 500-line limit, creation checklist, activation eval. Use when creating or restructuring a skill. Review a finished skill with skill-reviewer."
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash
+description: "Create or restructure a Claude Code skill: frontmatter, triggers, progressive disclosure."
 metadata:
   triggers: create a skill, write a skill, add a skill, new skill, skill structure, skill authoring, skill template, SKILL.md
   related-skills: subagent-driven-development, plan-mode-review, documentation-generation
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: design
   output-format: document
-last-reviewed: "2026-11-29"
+  last-reviewed: "2026-11-29"
 ---
 
 # Writing Skills
@@ -17,6 +16,8 @@ last-reviewed: "2026-11-29"
 ## Iron Law
 
 **NO SKILL AUTHORING WITHOUT READING AN EXISTING SKILL FIRST**
+
+Files under `.claude/` are human-applied: write the change as a unified diff to a patch file outside the repository (session scratchpad), then give the user `git apply <patch>`. Run the checks below against the draft with `--dir <draft folder>`.
 
 Read at least one existing SKILL.md in `.claude/skills/` before writing your own. Understand what the pattern looks like in practice, not just in spec.
 
@@ -31,7 +32,7 @@ Read at least one existing SKILL.md in `.claude/skills/` before writing your own
   scripts/                    <- Executable helper scripts
 ```
 
-Authoritative format: [Agent Skills specification](https://agentskills.io/specification) (`name` + `description` required; progressive disclosure; SKILL.md ≤500 lines). Kit extras (`allowed-tools`, `metadata.triggers`, Iron Law) live in `references/skill-authoring-spec.md`.
+Authoritative format: [Agent Skills specification](https://agentskills.io/specification) (`name` + `description` required; progressive disclosure; SKILL.md ≤500 lines). Kit extras (`metadata.triggers`, Iron Law) live in `references/skill-authoring-spec.md`.
 
 **Frontmatter fields** (see `references/skill-anatomy.md` for full spec):
 
@@ -39,21 +40,20 @@ Authoritative format: [Agent Skills specification](https://agentskills.io/specif
 ---
 name: my-skill                          # Required -- matches directory name
 description: [trigger text]            # Required -- this is how the skill gets selected
-allowed-tools: Read, Write, Glob        # Strongly recommended -- limits available tools
 last-reviewed: "YYYY-MM-DD"            # Kit extra (not an official field); /audit-skills staleness
 metadata:                              # Official Agent Skills map for kit extras
   version: "1.0"
 ---
 ```
 
-**Note on `allowed-tools`:** This onboarding kit uses `allowed-tools` in 24 of 29 skills. It IS valid per the official spec. Always include it -- it makes tool availability explicit and prevents the skill from inheriting an unrestricted toolset.
+**Note on `allowed-tools`:** leave it out. It does not restrict a skill; it pre-approves the listed tools, and a skill that declares it prompts for approval when Claude loads it (`references/skill-authoring-spec.md`).
 
 **Optional body sections** (see `references/skill-anatomy.md`): Common Rationalizations, Red Flags, and explicit Verify evidence. Add them only when they stop a skip ("the snippet is pasted / the fix looks obvious"). Do not retrofit the whole library.
 
 ## Progressive Disclosure (3 Levels)
 
 ```
-Level 1 -- Always loaded:    Frontmatter (name, description, allowed-tools)
+Level 1 -- Always loaded:    Frontmatter (name, description)
 Level 2 -- Loaded on trigger: SKILL.md body (<=500 lines)
 Level 3 -- Loaded as needed:  references/ files (deep content, patterns, templates)
 ```
@@ -111,7 +111,6 @@ python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/
 name: my-linter
 description: Use when running or configuring the project linter. Covers ESLint,
   Prettier, and auto-fix workflows. Triggers: "lint", "fix lint", "eslint config".
-allowed-tools: Bash, Read, Edit
 last-reviewed: "2026-01-01"
 ---
 

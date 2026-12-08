@@ -1,8 +1,6 @@
 ---
-description: Scaffold a new Python 3.14 FastAPI service with uv, typed settings, async SQLAlchemy + Alembic, JWT auth, structlog, OpenTelemetry, tests, Docker and CI
+description: "Scaffold a new Python FastAPI service (uv, SQLAlchemy, Alembic, JWT)."
 argument-hint: "[project name]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Scaffold Python FastAPI Service
@@ -104,7 +102,7 @@ uv run --no-sync python scripts/export_openapi.py --check; echo "OPENAPI EXIT:$?
 # migration gate on an empty database: alembic-migration-safety.md §7 (one command per line)
 docker build -t <name>:local . > /tmp/build.log 2>&1; echo "BUILD EXIT:$?"
 docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges:true -e <PREFIX>_DATABASE_URL=... <name>:local alembic upgrade head; echo "MIGRATE EXIT:$?"
-docker run -d --name <name>-smoke --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:<port>:8080 --env-file .env <name>:local
+docker run -d --name <name>-smoke --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true -p 127.0.0.1:<port>:8080 -e <PREFIX>_DATABASE_URL=... <name>:local   # one -e per required setting, throwaway local values; never write .env
 curl -fsS http://127.0.0.1:<port>/health/ready; echo "READY EXIT:$?"
 docker stop <name>-smoke; echo "STOP EXIT:$?"; echo "APP EXIT:$(docker inspect -f '{{.State.ExitCode}}' <name>-smoke)"
 docker logs <name>-smoke 2>&1 | grep -c '"event": "shutdown"'; docker rm <name>-smoke

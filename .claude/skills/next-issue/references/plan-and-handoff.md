@@ -3,7 +3,11 @@
 ## Human gates (mandatory)
 
 1. **Plan approval** — `--plan` stops after the plan is saved. Wait for `approve` / `looks good`.
-2. **Merge approval** — after CI is green, stop. The human says `merge` / `ship it`. Auto-merge is forbidden. `/ship-check` is readiness (does not merge). Open the PR with `/create-pr` (prints `gh pr create`; does not run it). Never `gh pr merge` from this skill. `/next --auto` is documented in `auto-loop.md` and does not apply here.
+2. **PR review and merge** — after CI is green, stop. The human reviews and merges. Auto-merge is forbidden. `/ship-check` is readiness (does not merge). Open the PR with `/create-pr` (prints `gh pr create`; does not run it). Never `gh pr merge` from this skill. `/next --auto` (`auto-loop.md`) also never merges.
+
+Between those two gates do not pause: plan approval covers implementation, tests, reviews, remediation of any severity inside scope (bounded retries), verification, feature-branch commits and PR preparation. Ask again only for a scope change, a protected enforcement file (`.claude/**`, `CLAUDE.md`, `.mcp.json`, `.github/workflows/**`: propose a patch), a permission or credential change, a destructive or irreversible action, production, external publication, spending or legal attestation.
+
+Run `/review-code`, `/audit-security` and `/plan-review` below yourself with the Skill tool.
 
 One stop per `--plan` run. Batch clarifying questions once before drafting. Do not serial-ask.
 
@@ -69,9 +73,9 @@ Same `/next` gates on every UI journey. Tools differ; the contract does not. Do 
 | Implement | `flutter-mobile` + Riverpod | `angular-spa` / `react-spa` |
 | Generate or update E2E for changed journeys | Maestro YAML via `flutter-mobile` E2E Workflow + Maestro MCP; files in `<app>/.maestro/` (`flutter-e2e-maestro.md` §4). Same-PR co-change: §6 | Product `playwright-test-generator` when coverage is missing/stale; else write the spec by hand |
 | Execute on real target | `/verify` → `maestro test` on emulator/simulator/device. Missing Maestro/device = **BLOCKED**, never a browser | `/verify` → `npx playwright test --fail-on-flaky-tests`. Missing browser/server = **BLOCKED** |
-| Classify a failure, then repair | traps §8: FAIL (app) / TEST_DEFECT (flow) / SETUP_FAIL / INFRA_FAIL. No dedicated healer agent. After a TEST_DEFECT YAML edit: `python3 .claude/skills/next-issue/scripts/check-next-issue.py --scan-skip-delta <edited flows>` (new `optional: true` = WEAKENED) | App bug → stack skill / `--fix-loop`. Test/selector/timing → product `playwright-test-healer` only after diagnosis; then `--scan-skip-delta` on edited specs |
+| Classify a failure, then repair | traps §8: FAIL (app) / TEST_DEFECT (flow) / SETUP_FAIL / INFRA_FAIL. No dedicated healer agent. After a TEST_DEFECT YAML edit: `python3 .claude/skills/next-issue/scripts/check-next-issue.py --scan-skip-delta <edited flows>` (new `optional: true` = WEAKENED) | App bug → stack skill / bounded fix loop. Test/selector/timing → product `playwright-test-healer` only after diagnosis; then `--scan-skip-delta` on edited specs |
 | Never weaken to go green | No `optional: true` on required checks; no deleted checkpoints (`flutter-e2e-maestro.md` §5) | No `test.fixme` / skip / weaker `expect()` |
-| Independent review + ship | `/review-code` (incl. Maestro co-change) → `/verify pre-pr` → `/ship-check` → human merge | `/review-code` (incl. healer edits) → `/verify pre-pr` → `/ship-check` → human merge |
+| Independent review + ship | review (incl. Maestro co-change) → `/verify pre-pr` → `/ship-check` → human merge | review (incl. healer edits) → `/verify pre-pr` → `/ship-check` → human merge |
 
 Cosmetic / unit-only work skips E2E generation. Unrelated stacks skip the other framework's runner.
 
@@ -102,10 +106,18 @@ See `references/implementation-notes.md`. Seed `docs/plans/<N>-implementation-no
 ## After implementation
 
 1. Plan → diff checklist (`file:line` or NOT IMPLEMENTED). Reverse: every changed file must be in the plan's file list or be surfaced as scope creep.
-2. `python3 .claude/scripts/check-verify-impact.py --stage iteration`, then `/verify` for the reached stacks (quick or full as the issue requires). Unknown impact → all present stacks. On FAIL, **stop** unless `--fix-loop` was requested. `--fix-loop` follows `references/loop-and-qualify.md`: GO/NO-GO, `--snapshot-contract`, then `/ralph-loop` with the **same shell command** you ran (never `/verify`), `--max-iterations 5`, `REQUIRE_VERIFY=true`. After 5 iterations or 3 identical failures the hook writes **ESCALATED**. `WEAKENED` contracts (skipped tests, dropped coverage, swapped verifier) do not complete. Do not commit, push, merge, or start the next issue.
-3. Reviewers from SKILLS_GUIDE (code-reviewer plus the domain reviewer). Prefer `/review-code`, which builds a BASE/HEAD or uncommitted package — do not commit merely to obtain a SHA. Independent review is required before `/ship-check`. Re-review is scoped (open/closed finding owners + newly appearing stacks + security when still applicable).
-4. Freeze the tree. `python3 .claude/scripts/check-verify-impact.py --stage frozen`, then `/verify pre-pr`. `/verify quick` is never pre-pr evidence. `/ship-check` for readiness (does not merge). `/create-pr` to print `gh pr create` (does not run it). Stop at the merge gate.
-5. `--finish` / explicit merge keyword → confirm `/ship-check` READY TO SHIP, then the **human** merges. After merge: board → Done, then unblock dependents (remove this id from their `blocked_by_open` / comment). Do not invoke `/next` again on your own. Do not run `gh pr merge`.
+2. `python3 .claude/scripts/check-verify-impact.py --stage iteration`, then `/verify` for the reached stacks (quick or full as the issue requires). Unknown impact → all present stacks. On FAIL, **stop** unless `--fix-loop` was requested. `--fix-loop` follows `references/loop-and-qualify.md`: GO/NO-GO, `--snapshot-contract`, then at most 5 fix/retest iterations with the **same shell command** you ran (never `/verify`). After 5 iterations or 3 identical failures report **ESCALATED**. `WEAKENED` contracts (skipped tests, dropped coverage, swapped verifier) do not complete. Do not push, merge, or start the next issue.
+3. Reviewers from SKILLS_GUIDE (code-reviewer plus the domain reviewer). Prefer the `/review-code` steps, which build a BASE/HEAD or uncommitted package. Independent review is required before `/ship-check`. Fix every in-scope finding of any severity (round cap 3, then CRITICAL/HIGH stop the story and MEDIUM/LOW go into the PR body). Re-review is scoped (open/closed finding owners + newly appearing stacks + security when still applicable).
+4. **Frozen order** (each step leaves the earlier evidence valid, so nothing is run twice):
+   1. finish every file write: code, tests, implementation notes, changelog, version;
+   2. last review round on that tree;
+   3. commit on the feature branch (content is unchanged, so review evidence holds);
+   4. `python3 .claude/scripts/check-verify-impact.py --stage frozen`, then `/verify pre-pr` (writes the stamp; `/verify quick` is never pre-pr evidence);
+   5. security audit (`.claude/commands/audit-security.md`) on that HEAD; the human saves the Lock Document, which does not invalidate any stamp;
+   6. `/ship-check` for readiness (does not merge), reusing the pre-pr results. A missing Lock Document stays NOT READY but does not stop PR preparation: report it as the human's pending action;
+   7. `/create-pr` with the body in `$TMPDIR` (prints `gh pr create`). Stop at the merge gate.
+   Any later source change restarts from step 1 for the reached stacks and affected reviewers only.
+5. `--finish` → confirm `/ship-check` READY TO SHIP, then the **human** merges. After merge: board → Done, then unblock dependents (remove this id from their `blocked_by_open` / comment). Do not invoke `/next` again on your own. Do not run `gh pr merge`.
 
 Do not re-implement CI wait loops, reviewer prompts, or merge bash in this skill.
 

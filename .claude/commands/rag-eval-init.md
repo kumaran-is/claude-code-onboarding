@@ -1,6 +1,5 @@
 ---
 description: Scaffold a RAG evaluation setup — golden set template, eval runner, canonical metrics, fail-closed CI gate
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
 # /rag-eval-init — Bootstrap RAG Evaluation

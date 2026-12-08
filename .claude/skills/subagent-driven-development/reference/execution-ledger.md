@@ -1,5 +1,7 @@
 # SDD execution ledger and independent review package
 
+`TaskList` applies only where the session offers task tools; the ledger works without it.
+
 Loaded by `subagent-driven-development`. Not a lifecycle engine and not AWS AI-DLC state.
 NEXUS (`nexus-state-template.md`) remains the 10+ task multi-session coordinator. This
 ledger is the per-plan, compaction-resistant task board for a single SDD run.

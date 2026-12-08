@@ -1,7 +1,6 @@
 ---
-description: Run a security audit on the codebase. Checks for secrets, OWASP Top 10, dependency vulnerabilities, and configuration issues.
-allowed-tools: Bash, Read, Glob, Grep, Task
-disable-model-invocation: true
+description: "Security audit of the codebase: secrets, OWASP Top 10, vulnerable dependencies, config; drafts the security Lock Document for a human to save."
+argument-hint: "[path]"
 ---
 
 # Security Audit
@@ -202,6 +201,6 @@ Run a comprehensive security audit on the codebase.
    - Do NOT write the Lock Document
    - State clearly: "Lock Document not written — score [N]/100 ([verdict]). Resolve all CRITICAL and HIGH findings, then re-run /audit-security."
 
-Use instead when: `/security-sast` — static scanners only; `/security-dependencies` — CVEs and SBOM only; `/xss-scan` — Angular/React XSS sinks only; `/security-hardening` — fix findings across layers (writes code). Only this command writes the Lock Document that `/ship-check` requires.
+Use instead when: `/security-sast` — static scanners only; `/security-dependencies` — CVEs and SBOM only; `/xss-scan` — Angular/React XSS sinks only; `/security-hardening` — fix findings across layers (writes code). Only this command drafts the Lock Document that `/ship-check` requires; a human saves it.
 
 $ARGUMENTS

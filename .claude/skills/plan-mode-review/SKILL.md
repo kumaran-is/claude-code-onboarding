@@ -1,8 +1,7 @@
 ---
 name: plan-mode-review
 model: opus
-description: Structured plan review with Phase 0 self-review, 5-phase code review (Architecture, Code Quality, Tests, Performance, Production Readiness), optional Phase 6 Debate-Based Verification for architecture decisions, approval scope triage, decision logging, and blast radius assessment. Use when reviewing plans, PRs, or preparing non-trivial changes for implementation.
-allowed-tools: Read, Glob, Grep
+description: "Review an implementation plan or non-trivial change: architecture, quality, tests, performance, blast radius."
 metadata:
   triggers: plan review, review plan, technical plan, implementation plan, architectural plan, plan approval
   related-skills: architecture-decision-records, subagent-driven-development, verification-before-completion
@@ -10,7 +9,7 @@ metadata:
   role: architect
   scope: review
   output-format: report
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 ## Iron Law

@@ -1,5 +1,7 @@
 # NEXUS Orchestration and State Template
 
+Run `/design-architecture`, `/design-database`, `/plan-review`, `/audit-security`, `/security-sast` and `/security-dependencies` with the Skill tool; `/security-hardening` is manual-only (ask the user to type it). `TaskList` / `TeamCreate` apply only where the session offers them.
+
 NEXUS coordinates a feature that is too large for one SDD run: 10+ tasks, several domains (backend, frontend/mobile, infra, security) and several sessions. It chains six gated phases; Phase 4 runs one SDD pipeline per PR slice. A state file at `docs/nexus-state/<feature>.md` (template below) carries context between sessions.
 
 | Signal | Use |

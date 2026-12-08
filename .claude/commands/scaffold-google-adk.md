@@ -1,8 +1,6 @@
 ---
-description: Scaffold a new Google ADK service with Gemini, FastAPI, sessions, memory, and production infrastructure
+description: "Scaffold a new Google ADK Gemini agent service (FastAPI, sessions, memory)."
 argument-hint: "[project name]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Scaffold Google ADK Service
@@ -48,15 +46,17 @@ Before writing any code or running any command, ask ALL of the following. Presen
    ### Option A: agent-starter-pack
 
    ```bash
-   uvx agent-starter-pack create $ARGUMENTS --agent adk --prototype --agent-guidance-filename CLAUDE.md -y
+   uvx agent-starter-pack==0.41.3 create $ARGUMENTS --agent adk --prototype --agent-guidance-filename CLAUDE.md -y
    ```
+
+   Keep the `==0.41.3` pin: 1.0.0 is an agents-cli wrapper with a different CLI (`google-adk` skill).
 
    - Templates: `adk` (default), `adk_a2a` (A2A protocol), `agentic_rag` (RAG with data ingestion)
    - Project name must be ≤26 characters, lowercase, letters/numbers/hyphens only
    - Do NOT `mkdir` the project directory first — the CLI creates it
    - After scaffolding, write `DESIGN_SPEC.md` in the project root
    - Run `make playground` (or `adk web .`) for interactive testing
-   - To add deployment later: `uvx agent-starter-pack enhance . --deployment-target agent_engine -y`
+   - To add deployment later: `uvx agent-starter-pack==0.41.3 enhance . --deployment-target agent_engine -y`
 
    ### Option B: Manual setup
 
@@ -91,7 +91,7 @@ Before writing any code or running any command, ask ALL of the following. Presen
    Use when the agent must be callable by other ADK agents via the A2A protocol. **NEVER write A2A code from scratch** — the import paths, `AgentCard` schema, and `to_a2a()` signature change across versions.
 
    ```bash
-   uvx agent-starter-pack create $ARGUMENTS \
+   uvx agent-starter-pack==0.41.3 create $ARGUMENTS \
      --agent adk_a2a \
      --deployment-target cloud_run \
      --prototype \

@@ -1,6 +1,5 @@
 ---
 description: Get a quick status summary of the current project — files, structure, dependencies, and health
-allowed-tools: Bash, Read, Glob, Grep
 ---
 
 # Project Status Report

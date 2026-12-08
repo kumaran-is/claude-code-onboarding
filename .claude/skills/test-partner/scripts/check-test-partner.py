@@ -86,7 +86,7 @@ REQUIRED_SKILL_MARKERS = (
     "Playwright",
     "Chrome DevTools MCP",
     "offline",
-    ".claude/state/test-sessions/",
+    ".qa-sessions/",
     "No Playwright MCP",
 )
 

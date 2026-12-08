@@ -1,6 +1,6 @@
 ---
-description: Binary status report showing what works, what's broken, and what's not implemented. No percentages, no hedging. Given a plan file, issue number or "the approved plan", audits every plan item against the source instead (read-only, path:line evidence per item).
-allowed-tools: Bash, Read, Glob, Grep
+description: "What works, what is broken, what is missing; or audit a plan item by item."
+argument-hint: "[feature, plan file or issue]"
 ---
 
 # Status Check

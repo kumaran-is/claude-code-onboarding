@@ -1,6 +1,4 @@
 ---
-description: AI security control-plane and MCP invariants (task-aware)
-alwaysApply: false
 paths:
   - ".claude/**"
   - ".mcp.json"
@@ -22,5 +20,7 @@ Loads on harness, MCP, CI and approval files. Always-on fail-closed and the dang
 - **Dangerous combination.** Private or restricted data + untrusted content + outbound communication requires independent policy and bound approval. Keyword detectors are not taint tracking.
 - **A0–A4.** Map onto `ai-governance/reference/risk-autonomy-oversight.md`. Do not add a fourth autonomy table. Harness A4 is denied. Do not redefine AC-01–AC-18 or G1–G24.
 - **Missing evidence ≠ PASS.** Supplementary `pre-prompt-injection.sh` is advisory except ESC/NUL.
+- **Failure posture.** Which hooks fail closed and how they are registered: `hook-and-gate-authoring.md`.
+- **Ask is a prompt, not authorization.** The discard guard, and undecidable `git push` / `git config` / broad-checkout cases, emit `permissionDecision: ask`. Claude Code only: Cursor ignores it.
 - **Source independence.** Do not package the security import document. S2 has no `docs/security/` exemption.
-- **Project `permissions.defaultMode: auto` does not take effect** (Claude Code ≥ 2.1.257). Fresh onboarding uses `default`. Do not set `bypassPermissions` in project settings.
+- **Project `permissions.defaultMode: auto` does not take effect** (Claude Code ≥ 2.1.257). This kit leaves `defaultMode` unset, so the developer's own mode applies; hooks and deny rules remain the guardrails. Do not set `bypassPermissions` in project settings.

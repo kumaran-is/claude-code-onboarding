@@ -1,8 +1,6 @@
 ---
-description: Generate a new Alembic database migration with full design-first workflow
+description: "Create an Alembic database migration, design first."
 argument-hint: "<description> (e.g. add_user_table, add_embedding_column)"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # /scaffold-alembic-migration
@@ -112,17 +110,37 @@ If ANY issue is found, fix the migration file before proceeding.
 
 ### Step 6 — Round-Trip Test (mandatory, all 3 must pass)
 
+`downgrade` can drop columns and their data, so never run it on whatever database happens to be configured.
+Save this as one script and run it in one shell call. It needs a local test server whose role has `CREATEDB`
+(add `-c <path/to/alembic.ini>` through `ALEMBIC`; a custom version-table schema needs the `to_regclass` name qualified):
+
 ```bash
-# Apply migration
-uv run alembic -c <path/to/alembic.ini> upgrade head
-
-# Verify rollback works
-uv run alembic -c <path/to/alembic.ini> downgrade -1
-
-# Verify re-apply works
-uv run alembic -c <path/to/alembic.ini> upgrade head
+#!/usr/bin/env bash
+# Migration round trip. Ownership, not naming: this script CREATES the database it migrates and drops only that one.
+set -euo pipefail
+: "${TEST_SERVER_URL:?set to postgresql://user@127.0.0.1:port of a local test server, with no database name}"
+case "$TEST_SERVER_URL" in
+  postgresql://*@127.0.0.1:* | postgresql://*@localhost:*) ;;
+  *) echo "BLOCKED: local test server only" >&2; exit 1 ;;
+esac
+ALEMBIC="${ALEMBIC:-uv run alembic}"
+owned="migration_rt_$(date +%s)_$$_$RANDOM"
+# DATABASE_URL = the variable migrations/env.py reads; ALEMBIC_SCHEME = its driver
+export DATABASE_URL="${ALEMBIC_SCHEME:-postgresql+asyncpg}://${TEST_SERVER_URL#postgresql://}/${owned}"
+# The database does not exist yet, so this MUST fail. Success means env.py connects somewhere else.
+if $ALEMBIC current >/dev/null 2>&1; then echo "BLOCKED: env.py ignores DATABASE_URL" >&2; exit 1; fi
+psql "$TEST_SERVER_URL/postgres" -v ON_ERROR_STOP=1 -qc "CREATE DATABASE ${owned}"
+trap 'psql "$TEST_SERVER_URL/postgres" -qc "DROP DATABASE ${owned} WITH (FORCE)"' EXIT
+$ALEMBIC upgrade head
+# Positive proof before anything destructive: the version table appeared in OUR database
+found="$(psql "$TEST_SERVER_URL/$owned" -tAc "SELECT to_regclass('alembic_version') IS NOT NULL")"
+[ "$found" = "t" ] || { echo "BLOCKED: migrations did not run in the database this script created" >&2; exit 1; }
+$ALEMBIC downgrade -1
+$ALEMBIC upgrade head
+echo "PASS: round trip"
 ```
 
+No disposable database (local container or Testcontainers) → report the round trip BLOCKED, not passed.
 If any step fails → fix the migration, do NOT commit.
 
 ### Step 7 — Dispatch Reviewer

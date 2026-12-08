@@ -1,13 +1,7 @@
 # Lessons — Shared Correction Log
 
-## Purpose
-
-This file records mistakes Claude made that a developer corrected, expressed
-as concise rules to prevent recurrence. It is auto-loaded every session.
-
-## Hard Cap: 15 entries maximum
-
-15 entries x 4 lines = ~60 lines. Negligible token cost. Forces curation.
+Corrected mistakes, as short rules. Auto-loaded. **Maximum 15 entries.**
+Agents cannot write it: propose a patch (`core-behaviors.md` §5).
 
 ## Entry Format (4 lines max — no exceptions)
 

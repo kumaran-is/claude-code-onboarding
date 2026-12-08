@@ -1,7 +1,6 @@
 ---
-description: Multi-ecosystem dependency vulnerability scanner with SBOM generation and risk-weighted prioritization. Scans npm (NestJS/Angular), pip (Python), Maven (Java), pub.dev (Flutter). Outputs CycloneDX SBOM and prioritized CVE list.
-allowed-tools: Bash, Read, Glob, Grep
-disable-model-invocation: true
+description: "Dependency vulnerability scan and SBOM (CVE audit) for npm, pip, Maven, pub."
+argument-hint: "[path]"
 ---
 
 # Dependency Vulnerability Scanner
@@ -14,58 +13,79 @@ $ARGUMENTS
 
 ## Instructions
 
-### Step 1: Determine scan path and detect ecosystems
+### Step 1: Detect ecosystems (all directories) and run their scanners
+
+Manifests are discovered recursively, so monorepos (`apps/`, `services/`) are covered. Every scanner records its OWN exit code to a log. Status per directory: **PASS** (scanner ran, exit 0), **FAIL** (scanner reported findings at or above the threshold), **BLOCKED** (scanner missing, crashed or not configured). A missing tool is never "no vulnerabilities". **NOT APPLICABLE** only when there is no manifest and no source file.
+
+Run this as one block (shell variables do not survive between Bash calls):
 
 ```bash
 SCAN_PATH="$ARGUMENTS"; [ -n "$SCAN_PATH" ] || SCAN_PATH="."   # $ARGUMENTS is substituted by Claude Code; $1 is not set
 cd "$SCAN_PATH" || { echo "BLOCKED: $SCAN_PATH not found"; exit 2; }
-HAS_NPM=false; HAS_PIP=false; HAS_MAVEN=false; HAS_PUB=false
-[ -f package.json ] && HAS_NPM=true
-{ [ -f pyproject.toml ] || [ -f requirements.txt ]; } && HAS_PIP=true
-[ -f pom.xml ] && HAS_MAVEN=true
-[ -f pubspec.yaml ] && HAS_PUB=true
-echo "npm=$HAS_NPM pip=$HAS_PIP maven=$HAS_MAVEN pub=$HAS_PUB"
+scan_find() { find . \( -name node_modules -o -name .git -o -name .claude -o -name .venv -o -name venv -o -name target -o -name build -o -name dist -o -name .dart_tool -o -name .angular -o -name Pods -o -name .symlinks -o -name ephemeral \) -prune -o -type f \( "$@" \) -print; }
+dirs_of() { scan_find "$@" | sed 's|/[^/]*$||' | sort -u; }
+slug() { printf '%s' "$1" | tr './' '__'; }
+NPM_DIRS=$(dirs_of -name package.json); PIP_DIRS=$(dirs_of -name pyproject.toml -o -name requirements.txt)
+MAVEN_DIRS=$(dirs_of -name pom.xml);    PUB_DIRS=$(dirs_of -name pubspec.yaml)
+oneline() { printf '%s' "$1" | tr '\n' ' '; }
+printf 'npm: %s\npip: %s\nmaven: %s\npub: %s\n' "$(oneline "$NPM_DIRS")" "$(oneline "$PIP_DIRS")" "$(oneline "$MAVEN_DIRS")" "$(oneline "$PUB_DIRS")"
+# A Flutter app's own android/ Gradle files are covered by its pubspec; any other Gradle build is not scanned
+GRADLE=$(scan_find -name 'build.gradle*' | while IFS= read -r f; do case $f in (*/android/*) [ -f "${f%/android/*}/pubspec.yaml" ] && continue ;; esac; echo "$f"; done)
+[ -z "$GRADLE" ] || echo "gradle: BLOCKED (no Gradle scanner in this command)"
+if [ -z "$NPM_DIRS$PIP_DIRS$MAVEN_DIRS$PUB_DIRS" ]; then
+  if [ -n "$(scan_find -name '*.ts' -o -name '*.js' -o -name '*.py' -o -name '*.java' -o -name '*.kt' -o -name '*.dart')" ]
+  then echo "dependencies: BLOCKED (source files found but no manifest, so no scanner ran)"
+  else echo "dependencies: NOT APPLICABLE"; fi
+fi
+# covered DIR LOCKFILE FILE REGEX: an ancestor holds LOCKFILE and declares a workspace in FILE
+covered() { p=$1; while [ "$p" != . ]; do p=$(dirname "$p"); [ -f "$p/$2" ] && grep -qE "$4" "$p/$3" 2>/dev/null && return 0; done; return 1; }
+
+# NestJS / Angular / React / Node; exit 1 = findings at --audit-level
+printf '%s\n' "$NPM_DIRS" | while IFS= read -r d; do [ -n "$d" ] || continue; out=/tmp/npm-audit$(slug "$d")
+  if ! command -v npm >/dev/null; then echo "npm $d: BLOCKED (npm not installed)"
+  elif [ -f "$d/package-lock.json" ] || [ -f "$d/npm-shrinkwrap.json" ]; then (cd "$d" && npm audit --audit-level=high --json </dev/null >"$out.json" 2>"$out.err"); echo "NPM AUDIT $d EXIT:$? ($out.json)"
+  elif covered "$d" package-lock.json package.json '"workspaces"'; then echo "npm $d: covered by the workspace root lock"
+  else echo "npm $d: BLOCKED (no package-lock.json; npm audit cannot read pnpm or yarn locks)"; fi
+done
+
+# Python: exit 1 = known vulnerabilities; --strict fails on unauditable deps.
+# Audit the LOCKED set. Bare `pip-audit` audits the interpreter it runs in (a uv tool venv, the global one), not this project.
+printf '%s\n' "$PIP_DIRS" | while IFS= read -r d; do [ -n "$d" ] || continue; out=/tmp/pip-audit$(slug "$d")
+  if [ -f "$d/uv.lock" ]; then
+    if (cd "$d" && uv export --locked --all-packages --no-dev --no-hashes --no-emit-workspace -o "$out.req.txt" </dev/null >"$out.export.log" 2>&1); then
+      uvx --from pip-audit==2.10.1 pip-audit -r "$out.req.txt" --no-deps --disable-pip --strict --format=json --desc </dev/null >"$out.json" 2>"$out.err"; echo "PIP-AUDIT $d EXIT:$? ($out.json)"
+    else echo "pip $d: BLOCKED (uv export --locked failed: stale or missing lock, see $out.export.log)"; fi
+  elif [ -f "$d/requirements.txt" ]; then   # only meaningful if every line is pinned (==)
+    uvx --from pip-audit==2.10.1 pip-audit -r "$d/requirements.txt" --strict --format=json --desc </dev/null >"$out.json" 2>"$out.err"; echo "PIP-AUDIT $d EXIT:$? ($out.json)"
+  elif covered "$d" uv.lock pyproject.toml '^\[tool\.uv\.workspace\]'; then echo "pip $d: covered by the workspace root lock"
+  else echo "pip $d: BLOCKED (pyproject.toml without uv.lock: run uv lock first)"; fi
+done
+
+# Maven: non-zero = CVSS >= 7 found, or plugin/NVD failure (read the log)
+printf '%s\n' "$MAVEN_DIRS" | while IFS= read -r d; do [ -n "$d" ] || continue; out=/tmp/mvn-dc$(slug "$d").log
+  if covered "$d" pom.xml pom.xml '<module>'; then echo "maven $d: covered by the aggregator pom (confirm it lists this module)"
+  elif ! command -v mvn >/dev/null; then echo "maven $d: BLOCKED (mvn not installed)"
+  else (cd "$d" && mvn -q org.owasp:dependency-check-maven:check -DfailBuildOnCVSS=7 -Dformat=JSON </dev/null >"$out" 2>&1); echo "DEPCHECK $d EXIT:$? ($out)"; fi
+done
+
+# There is no `pub audit` subcommand: on Flutter 3.50.1 `flutter pub audit` and `dart pub audit` exit 64
+# ("Could not find a subcommand"); 3.44.2 printed the help and exited 0, which read as a clean scan
+# (historical; not re-run on 3.50). Pub reports advisories during `pub get`
+# ("affected by advisory", dart.dev/tools/pub/security-advisories).
+printf '%s\n' "$PUB_DIRS" | while IFS= read -r d; do [ -n "$d" ] || continue; out=/tmp/pub-get$(slug "$d").log
+  if command -v flutter >/dev/null; then (cd "$d" && flutter pub get </dev/null >"$out" 2>&1); rc=$?
+  elif command -v dart >/dev/null; then (cd "$d" && dart pub get </dev/null >"$out" 2>&1); rc=$?
+  else echo "pub $d: BLOCKED (neither flutter nor dart installed)"; continue; fi
+  if [ "$rc" -ne 0 ]; then echo "pub $d: BLOCKED (pub get exit $rc)"
+  elif grep -qi 'advisor' "$out"; then echo "pub $d: FAIL (advisories)"; grep -i 'advisor' "$out"
+  else echo "pub $d: PASS (no advisories reported by pub get)"; fi
+done
 ```
-No ecosystem detected → NOT APPLICABLE (say which manifests were looked for).
+Read findings from the JSON/log files named in the output (`jq '.vulnerabilities'` for npm, `jq '.dependencies'` for pip-audit, each module's `target/dependency-check-report.json`). For a non-zero exit with no findings in the output, the scanner itself failed: BLOCKED, with the stderr tail.
 
-### Step 2: Run ecosystem-specific scanners
+### Step 2: Check coverage
 
-Every scanner records its OWN exit code to a log. Status per ecosystem: **PASS** (scanner ran, exit 0), **FAIL** (scanner reported findings at or above the threshold), **BLOCKED** (scanner missing, crashed or not configured). A missing tool is never "no vulnerabilities".
-
-```bash
-if [ "$HAS_NPM" = true ]; then        # NestJS / Angular / React / Node; exit 1 = findings at --audit-level
-  if command -v npm >/dev/null; then npm audit --audit-level=high --json > /tmp/npm-audit.json 2>/tmp/npm-audit.err; echo "NPM AUDIT EXIT:$?"
-  else echo "npm: BLOCKED (npm not installed)"; fi
-fi
-if [ "$HAS_PIP" = true ]; then        # exit 1 = known vulnerabilities; --strict fails on unauditable deps
-  # Audit the LOCKED set. Bare `pip-audit` audits the interpreter it runs in (a uv tool venv, the global one), not this project.
-  if [ -f uv.lock ]; then
-    if uv export --locked --no-dev --no-hashes --no-emit-project -o /tmp/req.audit.txt > /tmp/uv-export.log 2>&1; then
-      uvx --from pip-audit==2.10.1 pip-audit -r /tmp/req.audit.txt --no-deps --disable-pip --strict --format=json --desc > /tmp/pip-audit.json 2>/tmp/pip-audit.err; echo "PIP-AUDIT EXIT:$?"
-    else echo "pip: BLOCKED (uv export --locked failed: stale or missing lock, see /tmp/uv-export.log)"; fi
-  elif [ -f requirements.txt ]; then   # only meaningful if every line is pinned (==)
-    uvx --from pip-audit==2.10.1 pip-audit -r requirements.txt --strict --format=json --desc > /tmp/pip-audit.json 2>/tmp/pip-audit.err; echo "PIP-AUDIT EXIT:$?"
-  else echo "pip: BLOCKED (pyproject.toml without uv.lock: run uv lock first)"; fi
-fi
-if [ "$HAS_MAVEN" = true ]; then      # non-zero = CVSS >= 7 found, or plugin/NVD failure (read the log)
-  if command -v mvn >/dev/null; then mvn -q org.owasp:dependency-check-maven:check -DfailBuildOnCVSS=7 -Dformat=JSON > /tmp/mvn-dc.log 2>&1; echo "DEPCHECK EXIT:$?"
-  else echo "maven: BLOCKED (mvn not installed)"; fi
-fi
-if [ "$HAS_PUB" = true ]; then
-  # There is no `pub audit` subcommand: on Flutter 3.50.1 `flutter pub audit` and `dart pub audit` exit 64
-  # ("Could not find a subcommand"); 3.44.2 printed the help and exited 0, which read as a clean scan
-  # (historical; not re-run on 3.50). Pub reports advisories during `pub get`
-  # ("affected by advisory", dart.dev/tools/pub/security-advisories).
-  if command -v flutter >/dev/null; then PUB="flutter pub"; elif command -v dart >/dev/null; then PUB="dart pub"; else PUB=""; fi
-  if [ -z "$PUB" ]; then echo "pub: BLOCKED (neither flutter nor dart installed)"
-  else $PUB get > /tmp/pub-get.log 2>&1; rc=$?
-    if [ "$rc" -ne 0 ]; then echo "pub: BLOCKED (pub get exit $rc)"
-    elif grep -qi 'advisor' /tmp/pub-get.log; then echo "pub: FAIL (advisories)"; grep -i 'advisor' /tmp/pub-get.log
-    else echo "pub: PASS (no advisories reported by pub get)"; fi
-  fi
-fi
-```
-Read findings from the JSON/log files (`jq '.vulnerabilities' /tmp/npm-audit.json`, `jq '.dependencies' /tmp/pip-audit.json`, `target/dependency-check-report.json`). For a non-zero exit with no findings in the output, the scanner itself failed: BLOCKED, with the stderr tail.
+Every directory listed by Step 1 must have a PASS, FAIL, BLOCKED or "covered by" line. A listed directory without one is NOT RUN, never PASS.
 
 ### Step 3: Calculate priority scores
 

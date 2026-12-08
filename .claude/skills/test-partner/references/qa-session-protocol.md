@@ -35,9 +35,9 @@ A screenshot alone or logs alone never make a PASS.
 
 ## 4. Scenario board and resume
 
-Ledger path: `.claude/state/test-sessions/YYYY-MM-DD-<target>-<flow>-<device>.md`
+Ledger path: `.qa-sessions/YYYY-MM-DD-<target>-<flow>-<device>.md`
 
-Confirm the directory is gitignored (`git check-ignore -q .claude/state/test-sessions/` — this toolkit ignores `.claude/state/`). **Append only.** Never `Write` over a ledger created in an earlier session.
+Confirm the directory is gitignored (`git check-ignore -q .qa-sessions/` — this toolkit ignores `.qa-sessions/`). **Append only.** Never `Write` over a ledger created in an earlier session.
 
 At start, append the planned scenarios (`TODO`). After each scenario append `STATUS <id> PASS|FAIL|…`. Resume = read the newest summary plus every `STATUS` / finding line after it, then re-run preflight. Do not trust the first board table (it goes stale).
 

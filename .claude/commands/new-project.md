@@ -1,8 +1,6 @@
 ---
-description: Detect project type from natural language and route to the correct scaffold command. Say "new-project flutter fitness tracker" or "new-project python api" and it routes automatically.
+description: "Create a new project from a description: routes \"new flutter app\" or \"new python api\" to the right scaffold."
 argument-hint: "[project description, e.g. 'flutter todo app' or 'python api for invoices']"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # New Project — Keyword Router
@@ -58,7 +56,7 @@ Once type is determined:
    YES → Verify it is current, then proceed
    ```
 
-3. **Execute the routed command** with the extracted name as argument. Routed commands set `disable-model-invocation: true`, so you cannot call them through the Skill tool: read `.claude/commands/<command>.md` and follow its steps yourself, or tell the user to type `/<command> <name>`. Scaffold commands run in the main session only (subagents cannot invoke slash commands; raw `flutter create` / `ng new` / `nest new` are blocked by `block-raw-scaffold.sh`). The GenUI and shared-package rows add to an EXISTING app: confirm its path first.
+3. **Execute the routed command** with the extracted name as argument. Call it with the Skill tool. Scaffold commands run in the main session only (never delegate them: a subagent starts without this conversation and cannot ask the user; raw `flutter create` / `ng new` / `nest new` are blocked by `block-raw-scaffold.sh`). The GenUI and shared-package rows add to an EXISTING app: confirm its path first.
 4. **Verify the scaffold:** run `/verify quick` in the new project and report each stack's status with its own exit code before saying the project is ready.
 
 ## Step 4 — Flutter-specific additions

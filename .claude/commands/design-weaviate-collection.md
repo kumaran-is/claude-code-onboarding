@@ -1,8 +1,6 @@
 ---
-description: Design a Weaviate collection using Python client v4. Captures vectorizer selection, named vectors, multi-tenancy flag, and property definitions → generates Python collection creation code with correct distance metric, connection handling, and batch ingestion helper.
+description: "Design a Weaviate collection (client v4): vectorizer, named vectors, multi-tenancy."
 argument-hint: "[collection name] [use case description]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Design Weaviate Collection

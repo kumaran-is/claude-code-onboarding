@@ -1,6 +1,6 @@
 ---
-description: "Calculate a composite PR risk score (size, complexity, test coverage, dependencies, security) before merging or reviewing. Detects large PRs needing splits and generates a context-aware pre-merge checklist. Run before /review-pr or before opening a PR. Usage: /pr-risk [branch or commit range] (default: HEAD~1..HEAD)"
-allowed-tools: Bash, Read, Glob, Grep
+description: "Calculate a composite PR risk score (size, complexity, test coverage, dependencies, security) before merging or reviewing. Detects large PRs needing splits and generates a context-aware pre-merge checklist. Run before /review-pr or before opening a PR. Usage: /pr-risk [branch or commit range] (default: the whole branch plus uncommitted changes)"
+argument-hint: "[diff range]"
 ---
 
 # PR Risk Assessment
@@ -9,7 +9,7 @@ Calculate a composite risk score across 5 dimensions before review or merge.
 
 ## Step 1 — Determine Scope
 
-Use `$ARGUMENTS` as the diff range if provided. Otherwise default to `HEAD~1..HEAD`.
+Use `$ARGUMENTS` as the diff range if provided. Otherwise set `SCOPE=$(git merge-base HEAD origin/develop || git merge-base HEAD develop)` (whole branch plus uncommitted changes; use the PR's base if it is not `develop`) and also count `git ls-files --others --exclude-standard` (untracked). No merge-base, or an empty scope, is NOT RUN.
 
 ## Step 2 — Gather Raw Data
 

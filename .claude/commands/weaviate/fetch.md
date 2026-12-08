@@ -1,8 +1,9 @@
 ---
 description: Fetch and filter objects from Weaviate collections
 argument-hint: collection [name] filters [json] limit [10] id [uuid]
-allowed-tools: Bash(uv:*), AskUserQuestion, Skill
 disable-model-invocation: true
+allowed-tools:
+  - Bash(uv run .claude/skills/weaviate/scripts/fetch_filter.py *)
 ---
 
 # Fetch and Filter Objects
@@ -20,12 +21,12 @@ Fetch specific objects by ID or filter them using complex logic (AND/OR). Always
 
 1.  **Fetch by ID:**
     ```bash
-    uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/fetch_filter.py "COLLECTION_NAME" --id "UUID"
+    uv run .claude/skills/weaviate/scripts/fetch_filter.py "COLLECTION_NAME" --id "UUID"
     ```
 
 2.  **Fetch with Filters:**
     ```bash
-    uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/fetch_filter.py "COLLECTION_NAME" --filters 'JSON_STRING' --limit 10
+    uv run .claude/skills/weaviate/scripts/fetch_filter.py "COLLECTION_NAME" --filters 'JSON_STRING' --limit 10
     ```
 
 ### Filter Syntax

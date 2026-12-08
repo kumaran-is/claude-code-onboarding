@@ -1,6 +1,6 @@
 ---
 description: Full-stack security hardening via coordinated multi-agent orchestration. Runs assessment → remediation → controls → validation across all layers of the stack.
-allowed-tools: Bash, Read, Glob, Grep, Task
+argument-hint: "[scope]"
 disable-model-invocation: true
 ---
 
@@ -48,7 +48,7 @@ Output: architecture security assessment with remediation priorities.
 ## Phase 2: Remediation
 
 ### Step 4 -- Critical fix dispatch
-Dispatch `security-reviewer` agent (model: opus) to fix all CVSS 7+ findings:
+Fix all CVSS 7+ findings without asking for approval (they are inside this command's scope; destructive, production, credential-rotation and merge actions still need it). Reviewer agents are read-only: dispatch the stack's implementer agent (`java-spring-api`, `nestjs-api`, `python-dev`, `angular-spa`, `react-spa`, `flutter-mobile`) or fix in the main session with Write/Edit, never through Bash file writes. `security-reviewer` verifies in Step 9.
 - SQL injection -- parameterized queries / prepared statements
 - XSS injection points -- output encoding, sanitization
 - Authentication bypass patterns -- secure session validation
@@ -64,8 +64,8 @@ Apply hardening across all backend layers:
 - **Common**: AES-256 encryption for PII fields, OAuth2/OIDC integration, secure session config
 
 ### Step 6 -- Mobile hardening
-Dispatch `flutter-security-expert` agent (model: sonnet) to apply:
-- Certificate pinning for all API endpoints
+Dispatch the `flutter-mobile` agent to apply the following, then `flutter-security-expert` (read-only) to verify:
+- Certificate pinning only if an ADR adopts it for the threat model (not a default); if adopted: a backup pin, a pin expiry and a tested rotation plan (`.claude/skills/flutter-mobile/reference/flutter-security-hardening.md`)
 - Flutter Secure Storage for tokens and sensitive data
 - Code obfuscation configuration (--obfuscate with --split-debug-info)
 - Jailbreak/root detection with runtime integrity checks
@@ -82,10 +82,12 @@ Verify and implement:
 ### Step 8 -- Secrets management
 Enforce zero hardcoded secrets:
 ```bash
-# Scan for common secret patterns in tracked files
-git grep -nE '(password|secret|api_key|token)\s*[:=]\s*["\x27][^"\x27]{8,}' -- ':(exclude)*.md'
-git grep -nE 'AKIA[0-9A-Z]{16}' # AWS access keys
-git grep -nE '-----BEGIN (RSA |EC )?PRIVATE KEY-----'
+# Scan for common secret patterns in tracked files.
+# git grep exit: 0 = matches (FAIL), 1 = no match, anything else = the scan did not run (BLOCKED)
+secret_scan() { git grep -nE "$@"; case $? in 0) echo "SECRET SCAN: FAIL";; 1) echo "SECRET SCAN: no match";; *) echo "SECRET SCAN: BLOCKED";; esac; }
+secret_scan -i -e '(password|secret|api_key|token)[[:space:]]*[:=][[:space:]]*["'\''][^"'\'']{8,}' -- ':(exclude)*.md'
+secret_scan -e 'AKIA[0-9A-Z]{16}'   # AWS access keys
+secret_scan -e '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----'
 ```
 - Environment variable configuration for all secrets
 - Secret rotation policy documented in `docs/security/`

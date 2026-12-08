@@ -1,7 +1,6 @@
 ---
 name: code-reviewer
-description: "General code review across all stacks: correctness, security, quality and performance findings with file:line evidence and an APPROVE / NEEDS_REVIEW / BLOCK verdict. Use when reviewing changed code, a PR or a pasted diff before commit, even when the review looks quick. Not for simplicity-only (code-simplifier), comment accuracy (comment-analyzer) or deep security audits (security-reviewer)."
-allowed-tools: Read, Grep, Glob, Bash
+description: "Review changed code, a PR or a pasted diff before commit or merge: correctness, security, quality, with a verdict. Not simplicity-only."
 agent: code-reviewer
 context: fork
 metadata:
@@ -11,7 +10,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-11-29"
+  last-reviewed: "2026-11-29"
 ---
 
 ## Iron Law
@@ -28,7 +27,7 @@ Thin entry point: this skill forks into the `code-reviewer` agent ([`.claude/age
 
 ## Task for the forked agent
 
-1. Scope: `$ARGUMENTS`. If empty, use the working-tree changes: `git diff --name-only HEAD` plus untracked files from `git status --porcelain`. If both are empty, report "No changes detected" and the paths searched.
+1. Scope: `$ARGUMENTS`. If empty, use the whole branch plus the working tree: `git diff --name-only "$(git merge-base HEAD origin/develop || git merge-base HEAD develop)"` (the PR's base if not `develop`) plus untracked files from `git ls-files --others --exclude-standard`. An empty scope or no merge-base is NOT RUN: report it with the paths searched.
 2. Follow the `code-reviewer` agent instructions end to end on that scope.
 3. Cite file:line for every finding and end with the agent's verdict line. Mark any test or check you did not run in this session as NOT RUN.
 

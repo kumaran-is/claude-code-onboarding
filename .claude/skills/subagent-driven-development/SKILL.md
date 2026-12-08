@@ -1,7 +1,6 @@
 ---
 name: subagent-driven-development
-description: 3-role pipeline (Implementer -> Spec Reviewer -> Quality Reviewer) for plan-driven multi-task implementation. Supports subagent dispatch (Agent tool) and Agent Teams (TeamCreate). Use when a plan file exists in docs/plans/ and work spans 3+ tasks.
-allowed-tools: Read, Glob, Bash
+description: "Execute a docs/plans/ plan of 3+ tasks with implementer and reviewer subagents."
 metadata:
   triggers: subagent, SDD pipeline, multi-agent, agent teams, parallel agents, plan-driven implementation, TeamCreate
   related-skills: plan-mode-review, writing-skills, test-driven-development
@@ -9,7 +8,7 @@ metadata:
   role: architect
   scope: design
   output-format: document
-last-reviewed: "2026-11-26"
+  last-reviewed: "2026-11-26"
 ---
 
 ## Iron Law
@@ -23,12 +22,14 @@ Turns an approved plan into working, reviewed code using a 3-role pipeline:
 
 Works in two dispatch modes: subagent (Agent tool, sequential) and team (TeamCreate, concurrent).
 
+**Capabilities vary by session.** `TaskCreate` / `TaskUpdate` / `TaskList` and `TeamCreate` / `TeamDelete` may not be offered. No team tool → use subagent mode. No task tool → the execution ledger is the task list. Never report a step done through a tool that does not exist.
+
 ---
 
 ## When to Use
 
 Prerequisites — both must be true:
-- A plan file exists at `docs/plans/YYYY-MM-DD-<feature>.md` (created via `/plan-review`)
+- A plan file exists at `docs/plans/YYYY-MM-DD-<feature>.md` (created by following `.claude/commands/plan-review.md`)
 - The plan has 3 or more distinct implementation tasks
 
 Mode selection:
@@ -191,7 +192,7 @@ Quality reviewer flow:
 
 After all tasks complete:
 1. Dispatch `code-reviewer` agent on all changed files for a final cross-task consistency check
-2. Create PR per CLAUDE.md git workflow (conventional commits, branch naming, squash merge target)
+2. Finish with the "Frozen order" in `next-issue/references/plan-and-handoff.md`: commit, `/verify pre-pr`, `/ship-check`, `/create-pr` (prints `gh pr create`; the human runs it and merges)
 
 ---
 
@@ -354,7 +355,7 @@ Each phase receives exactly what it needs — no more:
 | Implementer hits a bug during implementation | `systematic-debugging` skill |
 | Before marking any task complete | `verification-before-completion` skill |
 | Creating the PR | CLAUDE.md git workflow (conventional commits, feature branch, squash merge) |
-| Plan file must exist | `docs/plans/` convention — `/plan-review` creates it |
+| Plan file must exist | `docs/plans/` convention — the `/plan-review` steps create it |
 | Writing a new plan | `docs/plans/TEMPLATE.md` — required format for context briefs, task contracts, rollback, and mutations |
 | Compaction / resume / review package | [reference/execution-ledger.md](reference/execution-ledger.md) — ledger, briefs, `--review-package` |
 | Security findings during review | `security-reviewer` agent |
@@ -368,7 +369,7 @@ Each phase receives exactly what it needs — no more:
 **No plan file found:**
 ```
 BLOCKED: No plan file found in docs/plans/.
-Run /plan-review to generate and save a plan before invoking SDD.
+Follow .claude/commands/plan-review.md to generate and save a plan before SDD.
 ```
 
 **Implementer asks questions before starting:**

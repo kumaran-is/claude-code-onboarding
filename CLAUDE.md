@@ -72,12 +72,12 @@ python3 .claude/scripts/check-ai-assets.py --root .
 ```
 ## Task Management
 
-- TaskCreate for work with 3+ steps or multi-file changes: imperative subject, present-continuous `activeForm`, `addBlockedBy` for sequential phases, and a description naming exact file paths and the action ("Add `validateToken()` to `src/auth/token.service.ts`"). No tasks for trivial single-step work.
+- Track work with 3+ steps or multi-file changes in the task tool the session offers (TaskCreate or another to-do tool; if none, a checklist in the plan file): imperative subject, present-continuous `activeForm`, `addBlockedBy` for sequential phases, and a description naming exact file paths and the action ("Add `validateToken()` to `src/auth/token.service.ts`"). No tasks for trivial single-step work.
 - Mark a task in_progress BEFORE starting it, and completed in the same response the work finishes, only after verification. Add follow-up tasks as you discover them.
 
 ### Resuming Tasks
 
-On session start and after /clear or /compact, run TaskList first (recovery order and what not to do: `core-behaviors.md` §9). If tasks exist, present this before asking which to resume:
+On session start and after /clear or /compact, list open tasks first (TaskList or the session's to-do tool, else the plan checklist; recovery order: `core-behaviors.md` §9). If tasks exist and the next step is not already approved, present this before asking which to resume; otherwise present it and continue:
 
 ```
 ## Session Resumed
@@ -99,7 +99,7 @@ Continue from [specific next step]? Or review a previous task first?
 
 ## Self-Improvement Loop
 
-When the user corrects a mistake: BEFORE continuing, record it in `.claude/rules/lessons.md` following its hygiene rules (search first and increment `[xN]`; cite an already-promoted rule instead of adding a lesson; promote at `[x3]`). Correction signals: "that's wrong", "not like that", "you missed X", the user restating something said earlier, pointing out a repeated mistake, or overriding a decision you made. No lesson for a preference change, a first-time clarification, or a request to try another reasonable approach. Procedures, successes and reviewer findings are classified by `/promote-lessons` (lesson, rule, skill or implementation note).
+When the user corrects a mistake: BEFORE continuing, write the `.claude/rules/lessons.md` entry as a patch file outside the repository and give the user `git apply <path>` (agents cannot write `.claude/`), following its hygiene rules (search first and increment `[xN]`; cite an already-promoted rule instead of adding a lesson; promote at `[x3]`). Correction signals: "that's wrong", "not like that", "you missed X", the user restating something said earlier, pointing out a repeated mistake, or overriding a decision you made. No lesson for a preference change, a first-time clarification, or a request to try another reasonable approach. Procedures, successes and reviewer findings are classified by `/promote-lessons` (lesson, rule, skill or implementation note).
 
 ## Meta
 

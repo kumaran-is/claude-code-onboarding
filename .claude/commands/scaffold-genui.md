@@ -1,8 +1,6 @@
 ---
-description: Scaffold a Flutter A2UI 1.0 agent-driven UI feature module (v0.9.x compatibility-path templates) — pinned a2ui_flutter/a2ui_core, catalog, surface host, transport, actions, and tests
+description: "Scaffold a Flutter A2UI agent-driven UI module."
 argument-hint: "[feature name, default: agent-ui]"
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep, WebFetch, mcp__dart-mcp-server__dart, mcp__context7__resolve-library-id, mcp__context7__query-docs
-disable-model-invocation: true
 ---
 
 # Scaffold Flutter A2UI Feature (A2UI 1.0, v0.9.x compatibility path)
@@ -63,7 +61,7 @@ Creates an agent-driven UI feature module in an existing Flutter project, on A2U
    - Riverpod is optional; if the project uses it, follow the provider pattern in `genui-state-binding.md`.
 
 5. **Transport** (`agent_client.dart`) — from `genui-a2ui-transport.md`:
-   - SSE (`a2uiPayloads` + `applyStream`) or JSONL (`applyJsonl`), each with a per-event byte limit.
+   - SSE (`a2uiPayloads` + `applyStream`) or JSONL (`applyJsonl`), each with a per-event byte limit and the required contract `guard:` (`genui-security.md`).
    - `actionRequestBody`: `RendererToAgentMessagePayload([ActionMessage(...)])` plus `a2uiClientCapabilities` and `a2uiClientDataModel`.
    - Connect and idle timeouts; retry with backoff for reads only.
    - In-app model topology instead: `InAppModelTurns` from `genui-conversation-orchestration.md`.

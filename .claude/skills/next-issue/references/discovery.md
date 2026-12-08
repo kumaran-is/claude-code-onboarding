@@ -1,5 +1,7 @@
 # `/next` — discovery adapters
 
+Session tasks: use `TaskList` only if the session offers it; otherwise use its to-do or work-state tool, or skip this source.
+
 Collect candidate work items, then rank with `scripts/check-next-issue.py --pick`. Never hardcode owner, repo, project number, or a product path.
 
 ## Candidate JSON

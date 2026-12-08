@@ -1,5 +1,7 @@
 # Execution Patterns
 
+`TaskCreate` applies only where the session offers task tools; otherwise keep the checklist in the plan file.
+
 Detail behind the always-loaded mandates in `.claude/rules/leverage-patterns.md` (task protocol, test-first, failure handling). Moved here verbatim so it loads on demand. Companion: `.claude/skills/subagent-driven-development/reference/orchestration-and-context.md` (project creation, skill and agent selection, model choice, context management, sub-agent governance).
 
 ## Task Response Protocol

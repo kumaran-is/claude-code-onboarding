@@ -1,7 +1,6 @@
 ---
 name: test-driven-development
-description: "Use when implementing new features or logic that requires tests — write the failing test first, including when the snippet is inline and the change looks like a one-liner. Covers Red-Green-Refactor cycle, per-language test patterns, test naming conventions, and mocking. Triggers: \"write tests first\", \"TDD\", \"test-driven\", \"failing test\", \"red-green-refactor\", \"how do I test X\", \"inline snippet\"."
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash
+description: "TDD: write a failing test first, even for an inline snippet or one-line change. Red-Green-Refactor, naming, mocking."
 metadata:
   triggers: TDD, test-driven, write tests first, failing test, red-green-refactor, test first, unit test, TDD cycle
   related-skills: systematic-debugging, verification-before-completion, code-reviewer
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: testing
   output-format: code
-last-reviewed: "2026-11-29"
+  last-reviewed: "2026-11-29"
 ---
 
 # Test-Driven Development

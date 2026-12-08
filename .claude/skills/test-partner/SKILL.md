@@ -1,7 +1,6 @@
 ---
 name: test-partner
-description: "Use when the user says /test-partner, partner testing, paired testing, manual walkthrough, physical device QA, pass fail shot, watch logs while I test, or resume a QA session. Claude is the live QA partner: one step at a time, the developer acts, this skill watches UI/logs/backend, records a findings ledger, suggests fixes only when asked, and verifies retests. Flutter Android/iOS uses Maestro; web (Angular, React, other) uses Playwright CLI/Test; Chrome DevTools MCP is diagnostics. Not scripted E2E (browser-testing / Maestro suites) and not /debug (known defect root-cause)."
-allowed-tools: Bash, Read, Grep, Glob, Write, Edit
+description: "Paired manual QA (/test-partner): one step at a time while you tap; watch logs, record defects, retest."
 argument-hint: "[--target flutter-android|flutter-ios|angular|react|web] [--flow <name>] [--device auto|<id>]"
 metadata:
   domain: testing
@@ -9,10 +8,14 @@ metadata:
   scope: session
   triggers: test-partner, partner testing, paired testing, manual walkthrough, physical device QA, pass fail shot, resume QA session, watch logs while I test
   related-skills: browser-testing, systematic-debugging, flutter-mobile, accessibility-audit
-last-reviewed: "2026-11-26"
+  last-reviewed: "2026-11-26"
 ---
 
 # Test Partner — paired manual testing
+
+**Request:** $ARGUMENTS
+
+Do not tap or click for the developer unless they ask. Do not substitute a browser for Flutter Android/iOS. Next implementation task → `/next`.
 
 ## Iron Law
 
@@ -38,7 +41,7 @@ Evidence → discuss → ledger updated immediately
 Fix only when asked, then re-walk the failing step
 ```
 
-Not `browser-testing` (scripted Playwright), not Maestro suites, not `/debug` (root cause of a known defect — used in Phase 5). No Playwright MCP and no Browser Use MCP.
+Not `browser-testing` (scripted Playwright), not Maestro suites (scripted Flutter E2E → `flutter-mobile`), not `/debug` (root cause of a known defect — used in Phase 5). No Playwright MCP and no Browser Use MCP.
 
 ## Reference dispatch
 
@@ -50,10 +53,11 @@ Not `browser-testing` (scripted Playwright), not Maestro suites, not `/debug` (r
 
 # Phase 0 — Preflight
 
-Do not begin until the developer confirms preflight.
+Do not begin until the developer confirms preflight. The `--selftest` and `--scan-skill` gates must both exit 0.
 
 ```bash
 python3 .claude/skills/test-partner/scripts/check-test-partner.py --selftest
+python3 .claude/skills/test-partner/scripts/check-test-partner.py --scan-skill
 python3 .claude/skills/test-partner/scripts/check-test-partner.py --detect-target --root .
 python3 .claude/skills/test-partner/scripts/check-test-partner.py --select-tools --target <target>
 ```
@@ -62,7 +66,7 @@ python3 .claude/skills/test-partner/scripts/check-test-partner.py --select-tools
 2. **Stack** — `docker compose ps` / process list from **this** repo. Missing required services → stop and report. Do not invent container names.
 3. **Device / browser** — resolve a live id (Maestro `list_devices`, `adb devices`, Playwright session). Prove reachability before the first action.
 4. **Environment** — local/dev/test only. Direct SQL is read-only. No destructive commands unless the developer asks and confirms non-production.
-5. **Ledger** — `git check-ignore -q .claude/state/test-sessions/` must succeed, then `mkdir -p .claude/state/test-sessions`. Path: `.claude/state/test-sessions/YYYY-MM-DD-<target>-<flow>-<device>.md`
+5. **Ledger** — `git check-ignore -q .qa-sessions/` must succeed, then `mkdir -p .qa-sessions`. Path: `.qa-sessions/YYYY-MM-DD-<target>-<flow>-<device>.md`
 6. **Intent** — if `--flow` is omitted, ask which flow and which outcome. Stay scoped. Do not expand into a full regression suite.
 
 # Phase 1 — Baseline
@@ -106,7 +110,7 @@ If the flow has no documented minimum, write three lines into the ledger before 
 
 # Phase 4 — Ledger
 
-Append-only file under `.claude/state/test-sessions/`. Format and severity: `references/evidence-and-report.md`. Never `Write` over a ledger from an earlier session.
+Append-only file under `.qa-sessions/`. Format and severity: `references/evidence-and-report.md`. Never `Write` over a ledger from an earlier session.
 
 # Phase 5 — Triage and fix
 

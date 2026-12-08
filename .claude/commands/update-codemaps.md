@@ -1,6 +1,5 @@
 ---
 description: "Generate or refresh token-lean architecture snapshots in docs/CODEMAPS/ via the doc-updater agent."
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent
 ---
 
 # /update-codemaps — Generate Token-Lean Architecture Snapshots

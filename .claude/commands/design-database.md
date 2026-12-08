@@ -1,8 +1,6 @@
 ---
-description: Design a database schema with ERD, migrations, and indexes for a given domain
+description: "Design a database schema: ERD, migrations, indexes (/design-database)."
 argument-hint: "[domain or requirements]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Design Database Schema

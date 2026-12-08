@@ -1,8 +1,6 @@
 ---
-description: Scaffold a new Flutter app with Riverpod, clean architecture, GoRouter, and Firebase setup
+description: "Scaffold a new Flutter app: Riverpod, clean architecture, GoRouter, Firebase."
 argument-hint: "[app name]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Scaffold Flutter App

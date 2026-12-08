@@ -1,8 +1,6 @@
 ---
-description: Scaffold a new NestJS 12.x REST API on Fastify (ESM) with Zod Standard Schema validation, Prisma 7, global JWT auth, rate limiting, Terminus health and Vitest — from the skill's verified templates
+description: "Scaffold a new NestJS REST API (Fastify, Prisma, JWT)."
 argument-hint: "[project name]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Scaffold NestJS API
@@ -24,14 +22,14 @@ Express, caret ranges, `@types/node` 24, Vitest 4, oxlint with `no-explicit-any`
 5. **Write config files** — `tsconfig.json`, `tsconfig.build.json`, `nest-cli.json`, `vitest.config.ts`, `vitest.config.e2e.ts`, `.oxlintrc.json`, `prisma.config.ts`, `prisma/schema.prisma`.
 6. **Write source** from the baseline — `src/main.ts`, `src/configure-app.ts`, `src/app.module.ts`, `src/instrumentation.ts`, `src/config/env.ts`, `src/auth/*` (principal, token verifier, decorators, global guard), `src/common/principal-throttler.guard.ts`, `src/database/prisma.service.ts`, `src/health/health.controller.ts`, and one example feature (the baseline's `src/orders/` schemas, repository, service and controller) with a tenant-scoped repository. Relative imports end in `.js`. Required directories after this step: `src/config/`, `src/auth/`, `src/common/`, `src/database/`, `src/health/`.
 7. **Write tests** — the unit specs and `test/app.e2e-spec.ts` from the baseline (they include the negative cases: 401, 403, cross-tenant 404, 400, 413, 429, no secret fields, schema-breaking response → 500).
-8. **Infrastructure** — `Dockerfile` (multi-stage, base pinned by digest `node:26.13.1-alpine3.23@sha256:…`, `USER node`) and `.github/workflows/ci.yml` from the baseline, `docker-compose.dev.yml` (PostgreSQL 18, Redis 8) from `reference/nestjs-templates-infrastructure.md`; `.env` written via **Bash** with local defaults matching docker-compose (no real secrets).
-9. **Generate and verify** — start PostgreSQL and Redis (`docker compose -f docker-compose.dev.yml up -d`), then run each and quote its exit code; any non-zero exit stops the scaffold:
-   - `npx prisma generate`
-   - `npx prisma migrate dev --name init`
+8. **Infrastructure** — `Dockerfile` (multi-stage, base pinned by digest `node:26.13.1-alpine3.23@sha256:…`, `USER node`) and `.github/workflows/ci.yml` from the baseline, `docker-compose.dev.yml` (PostgreSQL 18, Redis 8) from `reference/nestjs-templates-infrastructure.md`; `.env.example` (editor tool) with local defaults matching docker-compose (`reference/nestjs-config-prisma7.md`, no real secrets). Never create `.env`.
+9. **Generate and verify** — start PostgreSQL and Redis (`docker compose --env-file .env.example -f docker-compose.dev.yml up -d`), then run each and quote its exit code; any non-zero exit stops the scaffold:
+   - `set -a && . ./.env.example && set +a && npx prisma generate`
+   - `set -a && . ./.env.example && set +a && npx prisma migrate dev --name init`
    - `npm run typecheck`
    - `npm run lint`
    - `npx vitest run --reporter=default --reporter=json --outputFile=reports/unit.json` (executed count > 0)
    - `npm run test:e2e -- --reporter=default --reporter=json --outputFile=reports/e2e.json` (executed count > 0)
    - `npm run build`
    - `npm audit --audit-level=high` (fix, or document an `overrides` entry with the advisory id)
-10. **Report** — files created, each command with its exit code and test counts, and anything NOT RUN (for example no Docker daemon: PostgreSQL/Redis tests and the image build are BLOCKED, not passed).
+10. **Report** — the developer's next step (`cp .env.example .env`, then `set -a && . ./.env && set +a && npm run start:dev`), files created, each command with its exit code and test counts, and anything NOT RUN (for example no Docker daemon: PostgreSQL/Redis tests and the image build are BLOCKED, not passed).

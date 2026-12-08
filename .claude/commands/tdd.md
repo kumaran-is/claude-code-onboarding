@@ -1,7 +1,6 @@
 ---
 description: "Test-driven development mode: dispatches tdd-guide to enforce Red-Green-Refactor on the current task."
 argument-hint: '"[class or feature]"'
-allowed-tools: Read, Write, Edit, Bash, Glob, Grep, Agent
 ---
 
 # /tdd — Test-Driven Development Mode

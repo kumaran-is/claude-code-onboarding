@@ -1,8 +1,6 @@
 ---
-description: Scaffold a new Angular 22.3 SPA CLI-first on Node.js 26 LTS with a chosen UI mode — daisyui (Tailwind 4 + daisyUI 5.8.2, recommended default), spartan (Tailwind 4 + Spartan UI 1.10.1) or hybrid (both, with fixed ownership); asks once when no --ui is given. ng new, ng add and ng generate produce every boilerplate file; custom code only for auth, error model and dashboard states. angular-eslint, Vitest
+description: "Scaffold a new Angular SPA (daisyUI, Spartan or hybrid UI)."
 argument-hint: "[app name] [--ui=daisyui|spartan|hybrid]"
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep, WebFetch, mcp__angular-cli__get_best_practices, mcp__angular-cli__search_documentation, mcp__angular-cli__list_projects
-disable-model-invocation: true
 ---
 
 # Scaffold Angular SPA (CLI-first)

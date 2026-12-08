@@ -1,8 +1,6 @@
 ---
-description: Scaffold a full RAG pipeline — chunking → embedding → storage (pgvector or Weaviate) → retrieval → reranking for framework=google-adk|llamaindex|langchain. Generates production-ready pipeline with pinned model, batch embedding, null guards, error handling, and optional reranker.
+description: "Scaffold a RAG pipeline: chunking, embeddings, pgvector or Weaviate, retrieval, reranking."
 argument-hint: "[pipeline name] [storage: pgvector|weaviate|both] [framework: auto|google-adk|llamaindex|langchain] [use case]"
-allowed-tools: Bash, Read, Write, Edit
-disable-model-invocation: true
 ---
 
 # Scaffold RAG Pipeline

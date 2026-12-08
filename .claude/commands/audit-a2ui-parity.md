@@ -1,7 +1,6 @@
 ---
 description: Deterministic parity audit of a GenUI A2UI catalog (1.0 target or v0.9.x compatibility) against its Angular, React and Flutter renderers — PASS / FAIL / BLOCKED / NOT RUN per check, failing a missing platform only when the contract declares it
 argument-hint: "[path to catalog JSON, default: first **/*catalog*.json with x-genui]"
-allowed-tools: Bash, Read, Glob, Grep
 ---
 
 # /audit-a2ui-parity — catalog vs renderer parity
@@ -50,17 +49,17 @@ k=sys.argv[2]
 if k=="components": print("\n".join(d.get("components",{}).keys()))
 elif k=="actions": print("\n".join(x.get("actions",{}).keys()))
 elif k=="platforms": print("\n".join(x.get("platforms",[])))
-elif k=="protocol": print(x.get("protocolVersion",""))' "$CATALOG" "$1"; }
+elif k=="protocol": print(x.get("protocolVersion",""))' "$CATALOG" "\$1"; }
 IDS=$(read_json components) || { echo "PARITY: FAIL (catalog is not valid JSON)"; exit 1; }
 ACTIONS=$(read_json actions); DECLARED=$(read_json platforms); PROTO=$(read_json protocol)
 [ -n "$IDS" ] || { echo "PARITY: FAIL (catalog has no components)"; exit 1; }
 case "$PROTO" in 1.0|v0.9) echo "PROTOCOL catalog: PASS ($PROTO)" ;; *) echo "PROTOCOL catalog: FAIL (policy protocolVersion='$PROTO', expected 1.0 or v0.9)"; FAILED=1 ;; esac
-genui_files() { # $1 root, $2 extension regex -> GenUI source files, tests excluded
-  find "$1" \( -name node_modules -o -name dist -o -name build -o -name .dart_tool -o -name .angular \) -prune -o -type f -print 2>/dev/null \
-    | grep -E "$2" | grep -Ei '(/a2ui/|/genui/|a2ui|genui|catalog)' | grep -Ev '(\.spec\.|\.test\.|_test\.dart|/e2e/|/test/|/__tests__/)'
+genui_files() { # \$1 root, \$2 extension regex -> GenUI source files, tests excluded
+  find "\$1" \( -name node_modules -o -name dist -o -name build -o -name .dart_tool -o -name .angular \) -prune -o -type f -print 2>/dev/null \
+    | grep -E "\$2" | grep -Ei '(/a2ui/|/genui/|a2ui|genui|catalog)' | grep -Ev '(\.spec\.|\.test\.|_test\.dart|/e2e/|/test/|/__tests__/)'
 }
-platform_root() { # $1 platform -> first root dir
-  case "$1" in
+platform_root() { # \$1 platform -> first root dir
+  case "\$1" in
     angular) find . -maxdepth 4 -name angular.json -not -path '*/node_modules/*' 2>/dev/null | head -1 | xargs -I{} dirname {} ;;
     react) for p in $(find . -maxdepth 4 -name package.json -not -path '*/node_modules/*' 2>/dev/null); do
              if grep -qE '"react"[[:space:]]*:' "$p" && ! grep -qE '"(react-native|@angular/core)"[[:space:]]*:' "$p"; then dirname "$p"; break; fi; done ;;
@@ -90,12 +89,21 @@ for plat in angular react flutter; do
   if [ -z "$missing" ]; then echo "PARITY $plat: PASS ($n IDs/actions mapped under $root)"
   else echo "PARITY $plat: FAIL (unmapped:$missing)"; FAILED=1; fi
   # protocol drift in the same files
-  # deprecated entry points anywhere, and files that import both the 1.0 and the v0.9 entry points (mixed versions)
+  # deprecated entry points anywhere, and catalog parts of both versions registered without a version branch.
+  # The renderer package root is the 1.0 entry; web_core /v0_9 + /v1_0 schema imports (dual adapter) are allowed.
   drift=$(printf '%s\n' "$files" | while IFS= read -r f; do
     grep -nE "@a2ui/[a-z_]+/v0_8|package:genui/" "$f" /dev/null 2>/dev/null
-    if grep -qE "@a2ui/[a-z_]+/v1_0" "$f" && grep -qE "@a2ui/[a-z_]+/v0_9" "$f"; then echo "$f: imports both /v1_0 and /v0_9"; fi
+    python3 -I -c 'import re,sys
+s=open(sys.argv[1],encoding="utf-8",errors="replace").read()
+parts={"BASIC_COMPONENTS","BASIC_FUNCTIONS","BasicCatalog"}
+def names(module):
+    found=re.finditer(r"import\s*\{([^}]*)\}\s*from\s*[\x22\x27]" + module + r"[\x22\x27]", s)
+    return {n.split(" as ")[0].strip() for m in found for n in m.group(1).split(",")}
+branches=re.search(r"[\x22\x27]1\.0[\x22\x27]",s) and re.search(r"[\x22\x27]v?0\.9[\x22\x27]",s)
+if names(r"@a2ui/(?:angular|react)") & parts and names(r"@a2ui/(?:angular|react)/v0_9") & parts and not branches:
+    print(sys.argv[1] + ": mixes 1.0 (package root) and /v0_9 catalog parts without a wire-version branch")' "$f" || echo "$f: version check could not run"
   done)
-  if [ -z "$drift" ]; then echo "PROTOCOL $plat: PASS (no v0.8 entry points, no mixed 1.0/v0.9 files)"; else echo "PROTOCOL $plat: FAIL"; printf '%s\n' "$drift" | head -10; FAILED=1; fi
+  if [ -z "$drift" ]; then echo "PROTOCOL $plat: PASS (no v0.8 entry points, no unbranched 1.0/v0.9 catalog mix; per-file static check)"; else echo "PROTOCOL $plat: FAIL"; printf '%s\n' "$drift" | head -10; FAILED=1; fi
 done
 echo "PARITY VERDICT: $([ "$FAILED" -eq 0 ] && echo PASS || echo FAIL)"; exit "$FAILED"
 PARITY

@@ -1,7 +1,6 @@
 ---
-description: "Run a 6-role PR review covering comment accuracy, test coverage, error handling, type design, code quality, and simplification. Dispatches specialized agents by concern — not by tech stack. Use before creating a PR or reviewing someone else's changes. Optional topic filter: comments, tests, errors, types, code, simplify (default: all 6 roles)."
-allowed-tools: Bash, Read, Glob, Grep, Agent
-disable-model-invocation: true
+description: "PR review by concern: comments, tests, error handling, types, quality, simplification (/review-pr)."
+argument-hint: "[path] [topic]"
 ---
 
 # PR Review — 6 Roles
@@ -29,9 +28,10 @@ Score the whole branch, not its last commit: diff against the merge-base with th
 
 ```bash
 BASE_REF=${BASE_REF:-develop}
-MERGE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
+MERGE_BASE=$(git merge-base "origin/$BASE_REF" HEAD || git merge-base "$BASE_REF" HEAD) || echo "REVIEW: NOT RUN (no merge-base with $BASE_REF)"
 git diff --shortstat "$MERGE_BASE"
-git diff --name-status "$MERGE_BASE"
+git diff --name-status "$MERGE_BASE"        # committed on the branch, staged and unstaged
+git ls-files --others --exclude-standard    # untracked files: part of the scope, count them too
 ```
 
 Apply the Size Risk factor from `/pr-risk`:
@@ -52,9 +52,9 @@ If security-sensitive files changed: also dispatch the `security-reviewer` agent
 
 Print the risk tier before dispatching agents so the user sees it.
 
-**Re-review rounds (enforcement kit ON, `.git/claude-state/review/<branch>/ledger.json` exists):** a follow-up run after fixes dispatches only the reviewers `python3 .claude/scripts/review_state.py findings rereview` names (owners of open or newly closed findings), not the whole set again, plus a reviewer for a stack or concern that newly appears in the diff. Every reviewer report counts as a round (from round 3, MEDIUM/LOW findings stop blocking), and `/review-code` and `/review-pr` both dispatch `code-reviewer`: run one of them per round, never both, or the round count doubles.
+**Re-review rounds (a findings ledger exists for the branch):** a follow-up run after fixes dispatches only the reviewers `python3 .claude/scripts/review_state.py findings rereview` names (owners of open or newly closed findings), not the whole set again, plus a reviewer for a stack or concern that newly appears in the diff. Every reviewer report counts as a round (from round 3, MEDIUM/LOW findings stop blocking), and `/review-code` and `/review-pr` both dispatch `code-reviewer`: run one of them per round, never both, or the round count doubles.
 
-1. **Determine scope** — From `$ARGUMENTS`; if not specified use `git diff HEAD~1`
+1. **Determine scope** — From `$ARGUMENTS`; if not specified use the whole Step 0 scope (diff against `$MERGE_BASE` plus untracked files) and pass that file list to every agent. An empty scope is NOT RUN, never a pass
 2. **Determine roles** — Parse topic filter from `$ARGUMENTS` (see Topic Filters below); default: all 6 (adjusted by risk tier from Step 0)
 3. **Dispatch agents** — Run each selected agent against the scope; collect findings
 4. **Aggregate** — Group all findings by severity across all roles
@@ -81,7 +81,7 @@ If `$ARGUMENTS` contains one of these words, run only that role:
 ### CRITICAL — must fix before merge
 - [role] [file:line] [description]
 
-### IMPORTANT — should fix
+### IMPORTANT (HIGH) — fix, or justify in the PR
 - [role] [file:line] [description]
 
 ### SUGGESTIONS — nice to have
@@ -102,8 +102,10 @@ If `$ARGUMENTS` contains one of these words, run only that role:
 | code-simplifier | N | X |
 | **Total** | **N** | **X** |
 
-Status: READY FOR PR / NEEDS FIXES (N critical issues)
+Verdict: APPROVE / NEEDS_REVIEW / BLOCK (N critical, M high; checks BLOCKED or NOT RUN: ...)
 ```
+
+Verdict (`.claude/rules/verification-and-reporting.md`): any CRITICAL → BLOCK; else any open HIGH, or a selected role or required check BLOCKED / NOT RUN → NEEDS_REVIEW; else APPROVE with advisories. Gap scores from `pr-test-analyzer` map 9-10 → CRITICAL, 7-8 → HIGH.
 
 > For quantitative risk scoring (size, complexity, test coverage, dependencies, security) before this review: run `/pr-risk`.
 > For two-stage PR review (internal analysis -> human approval -> posting to GitHub): load the `pr-review` skill.

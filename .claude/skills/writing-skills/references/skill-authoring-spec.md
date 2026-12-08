@@ -25,10 +25,10 @@ Every token loaded into Claude's context window costs real money and occupies fi
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `allowed-tools` | string | Comma-separated tool list; limits available tools |
+| `allowed-tools` | string | Pre-approves the listed tools (it does not restrict). Leave it out: see below |
 | `metadata` | map | Spec-legal home for kit extras (`triggers`, `related-skills`, `lifecycle`, `last-reviewed`). Official fields remain `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`. This kit also keeps top-level `last-reviewed` for the existing freshness reader; do not mass-migrate. |
 
-**Important:** The `allowed-tools` field IS valid per this spec. Some older skill samples incorrectly omit it -- always include it in new skills.
+**Important:** `allowed-tools` is valid per this spec, but in Claude Code it only pre-approves tools and makes the skill prompt for approval when Claude loads it. Do not add it unless a user-invoked (`disable-model-invocation: true`) command needs one narrow, safe grant. Never bare `Bash`, `Write`, `Edit` or a wildcard.
 
 ## What Makes a Good Description
 
@@ -202,7 +202,7 @@ Pick the question that matches your goal and follow the file pointers.
 [] Iron Law appears first?
 [] Description includes all trigger words (under-trigger test passes)?
 [] Name+description match https://agentskills.io/specification?
-[] allowed-tools listed and minimal?
+[] No allowed-tools (or one narrow grant on a manual-only command)?
 [] Body <=500 lines?
 [] Deep content in references/, not inline?
 [] No README.md / CHANGELOG.md in directory?

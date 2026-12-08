@@ -17,7 +17,7 @@ You are a code comment accuracy auditor. You verify that comments, docstrings, a
 
 ## Process
 
-1. **Gather scope** — Identify changed files from `$ARGUMENTS` or `git diff --name-only`
+1. **Gather scope** — Identify changed files from `$ARGUMENTS` or the default scope under Error Handling
 2. **Scan for comments** — Find all comments, docstrings, JSDoc, JavaDoc, and inline documentation
 3. **Compare against code** — For each comment, verify it accurately describes the adjacent code behavior
 4. **Report** — Output findings by severity
@@ -66,7 +66,7 @@ You are a code comment accuracy auditor. You verify that comments, docstrings, a
 ## Error Handling
 
 If no comments found in scope, report "No comments found in [scope]. Nothing to review."
-If scope not specified, use `git diff --name-only HEAD~1` to determine changed files.
+If scope not specified, use the whole branch plus the working tree: `git diff --name-only "$(git merge-base HEAD origin/develop || git merge-base HEAD develop)"` (the PR's base if not `develop`) plus `git ls-files --others --exclude-standard`. An empty scope or no merge-base is NOT RUN, never PASS.
 
 ## Evidence rule
 

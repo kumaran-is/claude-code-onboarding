@@ -106,15 +106,15 @@ client.schema.create_class(...)
 - CRITICAL: N | HIGH: N | MEDIUM: N | LOW: N
 - API version: v3 (⚠️ deprecated) / v4 (✅)
 - Multi-tenancy: enabled / disabled / NOT DECLARED (❌)
-- Status: ✅ SAFE TO DEPLOY / ❌ BLOCK — fix CRITICAL issues
+- Status: ✅ SAFE TO APPLY / ⚠️ REVIEW REQUIRED / ❌ BLOCK (rules below)
 ```
 
 ## Success Metrics
 
 Verdict: **✅ SAFE TO APPLY** | **⚠️ REVIEW REQUIRED** | **❌ BLOCK**
 
-- **✅ SAFE TO APPLY**: zero CRITICAL findings; vectorizer valid, multi-tenancy correct, API v4 used
-- **⚠️ REVIEW REQUIRED**: MEDIUM findings only — can apply with documented exceptions
+- **✅ SAFE TO APPLY**: zero CRITICAL, HIGH or MEDIUM findings; vectorizer valid, multi-tenancy correct, API v4 used
+- **⚠️ REVIEW REQUIRED**: no CRITICAL, but any HIGH or MEDIUM finding — apply only after each HIGH is fixed or justified in writing
 - **❌ BLOCK**: any CRITICAL finding (hardcoded API key, invalid vectorizer, v3 client syntax, multi-tenant call without `with_tenant`, tenant id from untrusted input, hybrid without `vector=` on self-provided vectors) — must fix before deploying collection
 
 Emit the verdict as the **final line** of your report in this format:

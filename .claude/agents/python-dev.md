@@ -39,7 +39,7 @@ Verified stack (pin these unless the project's lockfile says otherwise): FastAPI
 10. Never log `str(exc)`, `exc_info=True` or connection URLs on request paths — exception type plus ids
 11. Formatting: `ruff format`, linting: `ruff check --fix` (rules under `[tool.ruff.lint]`), types: `mypy --strict`
 12. Write tests with pytest-asyncio and an `httpx2.AsyncClient` over `httpx2.ASGITransport` inside `app.router.lifespan_context(app)` (`ASGITransport` does not run `lifespan`); `filterwarnings = ["error"]` so deprecations fail the suite; outbound calls in service code stay on httpx 0.28.1
-13. **`.env` files**: Always write via **Bash** (not Write/Edit tools — hooks block `.env` writes)
+13. **`.env` files**: never create or change `.env` with any tool. Write `.env.example` (placeholders or local-only values) with the editor tool; for local runs pass throwaway values as environment variables or `uv run --env-file .env.example ...`. The developer creates `.env`
 
 ## When Creating a New API
 

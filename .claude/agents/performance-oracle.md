@@ -85,7 +85,7 @@ N+1 and per-item fan-out on collection reads: the stack-neutral pattern and fixe
 | Blocking call inside reactive chain (`block()`, `Thread.sleep()`, JDBC in WebFlux) | ~50–200ms per call + thread starvation risk | Grep for `.block()`, `BlockingOperationsFilter` violations |
 | N+1 with R2DBC (query in loop instead of batch) | ~10ms × N rows | Loop containing `repository.findById()` calls |
 | Missing connection pool config (default pool size=10 under load) | Queuing at >10 concurrent requests | Check `application.yml` for `r2dbc.pool.max-size` |
-| `@Transactional` on reactive method (not supported) | Silent non-transactional behavior | Grep `@Transactional` in reactive service methods |
+| `@Transactional` on a `Mono`/`Flux` method without a reactive transaction manager (the annotation itself is supported with e.g. `R2dbcTransactionManager`; do not remove it) | No usable reactive transaction | Grep `@Transactional` in reactive services, then confirm a `ReactiveTransactionManager` bean |
 | Unbounded `flatMap` (no `concatMap` or `flatMap(n)` limit) | Thread exhaustion under load | Grep `flatMap` without parallelism argument |
 
 ### NestJS / Fastify + Prisma

@@ -17,7 +17,7 @@ You are a code simplicity reviewer. You find complexity that doesn't earn its pl
 
 ## Process
 
-1. **Gather scope** — From `$ARGUMENTS` or `git diff`
+1. **Gather scope** — From `$ARGUMENTS` or the default scope under Error Handling
 2. **Apply simplicity criteria** — Check each pattern below
 3. **Find hotspots** — Focus on the most complex areas first
 4. **Report** — Show before/after examples for HIGH findings
@@ -71,7 +71,7 @@ Savings: ~N lines, reduces nesting from X to Y levels
 ## Error Handling
 
 If no complexity found, report "No significant complexity issues found in [scope]."
-If scope not specified, default to `git diff HEAD~1`.
+If scope not specified, use the whole branch plus the working tree: `git diff "$(git merge-base HEAD origin/develop || git merge-base HEAD develop)"` (the PR's base if not `develop`) plus `git ls-files --others --exclude-standard`. An empty scope or no merge-base is NOT RUN.
 
 ## Evidence rule
 

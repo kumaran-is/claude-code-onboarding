@@ -61,14 +61,41 @@ AGENT_SRC=src              # agent code, prompts and corpora roots (space-separa
 ```bash
 # 3. Leakage: every distinctive case input must be absent from agent source/prompts/corpora
 python3 - "$GOLDEN_DIR" $AGENT_SRC <<'PY'
-import json, pathlib, subprocess, sys
+import csv, json, pathlib, subprocess, sys
 golden, roots = pathlib.Path(sys.argv[1]), sys.argv[2:]
-for f in golden.rglob("*.json"):
-    for case in json.loads(f.read_text()).get("cases", []):
-        probe = case.get("leak_probe") or case.get("input", "")[:80]
-        if len(probe.split()) >= 6:
-            r = subprocess.run(["grep", "-rnF", probe, *roots], capture_output=True, text=True)
-            if r.stdout: print(f"LEAK {f}:{case.get('id')}: {r.stdout.splitlines()[0]}")
+if not roots: sys.exit("NOT RUN: no source roots given")
+def load(f):
+    if f.suffix == ".csv":
+        with f.open(newline="") as h: return list(csv.DictReader(h))
+    if f.suffix == ".jsonl": return [json.loads(x) for x in f.read_text().splitlines() if x.strip()]
+    if f.suffix == ".json": data = json.loads(f.read_text())
+    else:
+        import yaml  # a missing parser must fail loudly, not skip the file
+        data = yaml.safe_load(f.read_text())
+    return data.get("cases", []) if isinstance(data, dict) else data or []
+def texts(v):
+    if isinstance(v, str): yield v
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            if k != "caller": yield from texts(x)
+    elif isinstance(v, list):
+        for x in v: yield from texts(x)
+scanned = 0
+for f in sorted(golden.rglob("*")):
+    if f.suffix not in {".json", ".jsonl", ".yaml", ".yml", ".csv"} or "baselines" in f.parts: continue
+    for case in load(f):
+        scanned += 1
+        cid = case.get("id") or case.get("case_id")
+        probes = [cid] if cid else []
+        for key in ("leak_probe", "input", "question", "expected_answer"):
+            probes += [line[:80] for t in texts(case.get(key)) for line in t.splitlines()
+                       if key == "leak_probe" or len(line.split()) >= 6]
+        for probe in probes:
+            r = subprocess.run(["grep", "-rnF", "-e", probe, *roots], capture_output=True, text=True)
+            if r.returncode > 1: sys.exit(f"NOT RUN: grep failed: {r.stderr.strip()}")
+            if r.stdout: print(f"LEAK {f}:{cid}: {r.stdout.splitlines()[0]}")
+print(f"scanned {scanned} cases")
+if not scanned: sys.exit("NOT RUN: zero golden cases parsed")
 PY
 
 # 4-6. Tier marks, flaky reruns, judge metrics without model= (AST, handles multi-line constructors)

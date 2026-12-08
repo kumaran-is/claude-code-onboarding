@@ -97,7 +97,7 @@ QA signs off → merge develop to main
 ### Firebase Deployments
 - Firestore security rules deploy (`firebase deploy --only firestore:rules`)
 - Firestore indexes deploy (`firebase deploy --only firestore:indexes`)
-- Firebase Hosting deploy for Angular with the pinned CLI (`npx -y firebase-tools@15.37.0 deploy --only hosting`) — see Static Web Hosting below
+- Firebase Hosting deploy for Angular with the pinned CLI (`npx -y firebase-tools@15.37.0 deploy --only hosting`) — see Static Web Hosting below; a person runs it (the shell guard blocks the usual Hosting deploy commands for Claude), CI runs it in pipelines
 - Firebase Functions deploy when applicable
 - Multi-project setup: staging Firebase project on `develop`, prod on `main`
 - Firebase CLI authenticated through Workload Identity Federation (`google-github-actions/auth`); no `FIREBASE_TOKEN` / `login:ci` tokens and no service-account key files

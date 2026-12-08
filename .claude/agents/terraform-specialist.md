@@ -84,13 +84,13 @@ terraform {
 - Outputs wired for cross-module dependencies (e.g., Cloud SQL connection name → Cloud Run env var)
 
 ### Multi-Environment Strategy
-- **Option A (recommended for small teams)**: Single GCP project, workspace per environment
+- **Recommended**: a directory per environment (`environments/staging`, `environments/production`), each with its own state backend and GCP project — stronger isolation, separate billing
+- **If an existing repo uses workspaces**: `workspace new` also switches to the new workspace, so never assume which one is active. Select explicitly and check it in the same command as the apply:
   ```bash
-  terraform workspace new staging
-  terraform workspace new production
-  terraform apply -var-file=staging.tfvars
+  terraform workspace select staging &&
+    test "$(terraform workspace show)" = staging &&
+    terraform apply -var-file=staging.tfvars
   ```
-- **Option B (larger teams)**: Separate GCP projects per environment — stronger isolation, separate billing
 - Environment promotion: `staging.tfvars` → validate → copy to `production.tfvars` → PR → apply
 
 ### Security & Compliance
@@ -195,7 +195,7 @@ resource "google_cloud_run_v2_service" "ai_agent" {
 <example>
 Context: Team needs to provision Cloud Run service, Artifact Registry, and IAM for a new NestJS service.
 User: "Provision the GCP infrastructure for our NestJS payments service."
-Assistant: "I'll use the terraform-specialist agent to create Terraform modules for Cloud Run, Artifact Registry, Workload Identity, and Secret Manager — with separate staging and production workspaces."
+Assistant: "I'll use the terraform-specialist agent to create Terraform modules for Cloud Run, Artifact Registry, Workload Identity, and Secret Manager — with separate staging and production environments."
 </example>
 
 <example>

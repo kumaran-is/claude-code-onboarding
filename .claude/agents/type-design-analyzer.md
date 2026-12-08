@@ -108,7 +108,7 @@ Type-check: NOT RUN (this agent has no shell; run `/verify` or the command from 
 ## Error Handling
 
 If no type changes found, report "No type definitions changed in [scope]."
-If scope not specified, default to `git diff HEAD~1`.
+This agent has no shell, so it cannot compute a diff. If scope not specified, report NOT RUN and ask the caller for the file list of the whole branch (diff against the merge-base with the base branch, plus untracked files).
 
 ## Dispatch examples
 

@@ -17,7 +17,7 @@ You are a test coverage quality auditor focused on behavioral coverage, not line
 
 ## Process
 
-1. **Identify changed files** — From `$ARGUMENTS` or `git diff --name-only HEAD~1`
+1. **Identify changed files** — From `$ARGUMENTS` or the default scope under Error Handling
 2. **Find corresponding test files** — Locate test files for each changed source file
 3. **Analyze behavioral coverage** — Map code paths against test scenarios
 4. **Rate gaps** — Score each coverage gap 1-10 (10 = most critical)
@@ -64,13 +64,13 @@ You are a test coverage quality auditor focused on behavioral coverage, not line
 - Changed files: N
 - Files with test coverage: X / N
 - Critical gaps (7+): Y
-- Recommendation: READY FOR PR / NEEDS TESTS before merge
+- Verdict: APPROVE / NEEDS_REVIEW / BLOCK (any 9-10 gap = BLOCK; any 7-8 gap, or a required test BLOCKED / NOT RUN = NEEDS_REVIEW)
 ```
 
 ## Error Handling
 
 If no test files found, report the missing test files and rate all logic as gaps.
-If scope not specified, default to `git diff --name-only HEAD~1`.
+If scope not specified, use the whole branch plus the working tree: `git diff --name-only "$(git merge-base HEAD origin/develop || git merge-base HEAD develop)"` (the PR's base if not `develop`) plus `git ls-files --others --exclude-standard`. An empty scope or no merge-base is NOT RUN, never APPROVE.
 
 ## Evidence rule
 

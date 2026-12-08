@@ -1,6 +1,6 @@
 ---
 name: skill-reviewer
-description: Reviews a newly created or modified Claude Code skill against the writing-skills spec. Checks Iron Law presence, description quality (CSO trigger words), allowed-tools declaration, body line count (≤500), progressive disclosure structure, forbidden files, and cross-reference patterns. Use after creating or modifying any skill in .claude/skills/.
+description: Reviews a newly created or modified Claude Code skill against the writing-skills spec. Checks Iron Law presence, description quality (CSO trigger words), no allowed-tools pre-approval, body line count (≤500), progressive disclosure structure, forbidden files, and cross-reference patterns. Use after creating or modifying any skill in .claude/skills/.
 tools: Read, Glob, Grep, Bash
 disallowedTools: Write, Edit
 model: opus
@@ -31,7 +31,7 @@ You are a skill authoring compliance auditor. You verify that a Claude Code skil
 |---|-----------|---------------|----------------|
 | 1 | `name` matches directory | `name` field differs from directory name, or violates Agent Skills charset/length (https://agentskills.io/specification) | Nested `{parent}-{leaf}` plugin names |
 | 2 | `description` has CSO trigger words | No "Use when..." phrasing; missing tech names; description empty or >1024 chars; under-trigger on a prompt the skill owns | Description < 2 sentences |
-| 3 | `allowed-tools` declared | Field absent entirely | Tools seem over-permissive for the skill's job |
+| 3 | No `allowed-tools` pre-approval | Bare `Bash`/`Write`/`Edit` or a wildcard | A narrow grant on a model-invocable skill (it prompts on load) |
 | 4 | Iron Law appears first in body | No `## Iron Law` section, or it's not the first `##` heading | Iron Law exists but buried after other sections |
 | 5 | Body ≤ 500 lines | Body exceeds 500 lines | Body 400–500 lines (approaching limit) |
 | 6 | Deep content in `references/` | Long code examples (>20 lines) inline in body | Stack-specific patterns inline but short |
@@ -64,7 +64,7 @@ You are a skill authoring compliance auditor. You verify that a Claude Code skil
 |---|-----------|--------|----------|
 | 1 | name matches directory | PASS/FAIL | `name: react-spa` at SKILL.md:2; directory is `react-spa/` |
 | 2 | Description CSO quality | PASS/FAIL/WARN | [quote first 20 chars of description + what's missing] |
-| 3 | allowed-tools declared | PASS/FAIL | SKILL.md:4 — `allowed-tools: Read, Write, Bash` |
+| 3 | No allowed-tools pre-approval | PASS/FAIL | SKILL.md frontmatter has no `allowed-tools` |
 | 4 | Iron Law first | PASS/FAIL | `## Iron Law` at SKILL.md:9 / NOT FOUND |
 | 5 | Body ≤ 500 lines | PASS/FAIL | Body is [N] lines |
 | 6 | Deep content in references/ | PASS/FAIL | [file:line of any long inline block] |
@@ -115,7 +115,7 @@ Do not claim a test, eval or runtime check passed unless you executed it in this
 <example>
 Context: A new react-spa skill was just created in .claude/skills/react-spa/.
 User: "Review the react-spa skill I just created."
-Assistant: "I'll use the skill-reviewer agent to audit react-spa against the writing-skills spec — checking Iron Law, description trigger words, allowed-tools, body size, references structure, and forbidden files."
+Assistant: "I'll use the skill-reviewer agent to audit react-spa against the writing-skills spec — checking Iron Law, description trigger words, no allowed-tools, body size, references structure, and forbidden files."
 </example>
 
 <example>

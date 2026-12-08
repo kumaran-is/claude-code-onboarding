@@ -2,8 +2,20 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "model": "sonnet",
   "permissions": {
-    "defaultMode": "default",
+    "ask": [
+      "Bash(gh pr merge *)",
+      "Bash(env gh pr merge *)",
+      "Bash(gh api *merge*)",
+      "Bash(gh api *git/refs*)",
+      "Bash(git reset --hard*)",
+      "Bash(git -C * reset --hard*)",
+      "Bash(git checkout * -- *)",
+      "Bash(git restore *--source*)",
+      "mcp__firebase__firebase_deploy",
+      "mcp__firebase-emulator__firebase_deploy"
+    ],
     "deny": [
+      "Bash(git * --output*)",
       "Read(./**/.env)",
       "Read(./**/.env.*)",
       "Read(./**/*.pem)",
@@ -33,12 +45,7 @@
       "mcp__maestro__get_cloud_run_status",
       "mcp__maestro__describe_cloud_run"
     ],
-    "allow": [
-      "Bash(git status)",
-      "Bash(git diff *)",
-      "Bash(git log *)",
-      "Bash(git rev-parse *)"
-    ]
+    "allow": []
   },
   "enableAllProjectMcpServers": false,
   "enabledPlugins": {
@@ -52,12 +59,13 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Agent|Task",
+        "matcher": "Bash|Agent|Task|Write|Edit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/enforcement-kit.py",
-            "timeout": 30
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       },
@@ -77,7 +85,8 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-bash-guard.sh",
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       },
@@ -97,7 +106,8 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-bash-destructive-restore-guard.sh",
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       },
@@ -107,7 +117,8 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-edit-protect-sensitive.sh",
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       },
@@ -117,7 +128,8 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-unicode-injection.sh",
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       },
@@ -204,6 +216,34 @@
         ]
       },
       {
+        "matcher": "NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-edit-protect-sensitive.sh",
+            "timeout": 10,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-unicode-injection.sh",
+            "timeout": 10,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-prompt-injection.sh",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/scripts/check-control-plane-edit.py",
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
         "matcher": "mcp__.*",
         "hooks": [
           {
@@ -216,6 +256,17 @@
       }
     ],
     "PostToolUse": [
+      {
+        "matcher": "SubagentHandback",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/enforcement-kit.py",
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      },
       {
         "matcher": "Write|Edit",
         "hooks": [
@@ -502,6 +553,16 @@
         "hooks": [
           {
             "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/enforcement-kit.py",
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prompt-correction-detector.sh",
             "timeout": 5
           }
@@ -512,7 +573,8 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/prompt-secret-scan.sh",
-            "timeout": 5
+            "timeout": 5,
+            "onFailure": "block"
           }
         ]
       },
@@ -609,6 +671,7 @@
       }
     ]
   },
+  "skillListingBudgetFraction": 0.015,
   "skillOverrides": {
     "asc-cli-usage": "name-only",
     "asc-crash-triage": "name-only",
@@ -623,11 +686,11 @@
     "gpd-id-resolver": "name-only",
     "gpd-release-flow": "name-only",
     "gpd-submission-health": "name-only",
-    "three-dart-animation": "name-only",
-    "three-dart-fundamentals": "name-only",
-    "three-dart-geometry": "name-only",
-    "three-dart-loaders": "name-only",
-    "three-dart-materials": "name-only",
+    "three-dart-animation": "user-invocable-only",
+    "three-dart-fundamentals": "user-invocable-only",
+    "three-dart-geometry": "user-invocable-only",
+    "three-dart-loaders": "user-invocable-only",
+    "three-dart-materials": "user-invocable-only",
     "threejs-animation": "name-only",
     "threejs-fundamentals": "name-only",
     "threejs-geometry": "name-only",
@@ -637,6 +700,50 @@
     "threejs-materials": "name-only",
     "threejs-postprocessing": "name-only",
     "threejs-shaders": "name-only",
-    "threejs-textures": "name-only"
+    "threejs-textures": "name-only",
+    "a2ui-angular": "name-only",
+    "adk-deploy-guide": "name-only",
+    "adk-eval-guide": "name-only",
+    "adk-observability-guide": "name-only",
+    "angular": "name-only",
+    "angular-best-practices": "name-only",
+    "angular-developer": "name-only",
+    "clean-code": "name-only",
+    "code-simplifier": "name-only",
+    "comment-analyzer": "name-only",
+    "daisyui": "name-only",
+    "ddd-architect": "name-only",
+    "dedup-code-agent": "name-only",
+    "error-detective": "name-only",
+    "firebase-hosting-basics": "name-only",
+    "fixing-accessibility": "name-only",
+    "fixing-motion-performance": "name-only",
+    "flutter-animations": "name-only",
+    "flutter-genui": "name-only",
+    "llm-evaluation": "name-only",
+    "mobilewright-cli": "name-only",
+    "mobilewright-write-tests": "name-only",
+    "multi-agent-patterns": "name-only",
+    "openapi-spec-generation": "name-only",
+    "postgresql": "name-only",
+    "pydantic-models-py": "name-only",
+    "python-patterns": "name-only",
+    "python-testing-patterns": "name-only",
+    "rag-evaluator": "name-only",
+    "riverpod-patterns": "name-only",
+    "shadcn": "name-only",
+    "silent-failure-hunter": "name-only",
+    "skill-reviewer": "name-only",
+    "spartan": "name-only",
+    "sql-optimization-patterns": "name-only",
+    "sql-pro": "name-only",
+    "tailwind-patterns": "name-only",
+    "terraform-module-library": "name-only",
+    "titan-methodology": "name-only",
+    "typescript-advanced-types": "name-only",
+    "ui-standards-tokens": "name-only",
+    "uv-package-manager": "name-only",
+    "web-design-guidelines": "name-only",
+    "workflow-orchestration-patterns": "name-only"
   }
 }

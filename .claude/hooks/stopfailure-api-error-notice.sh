@@ -8,10 +8,10 @@
 # LLM provider in a test/eval) is a different thing — handled by output-llm-quota-guard.sh
 # (PostToolUse Bash). The two are complementary.
 #
-# StopFailure is notification-only (the turn already ended) — it cannot block or inject
-# conversation context, so this writes a clear stderr notice + an audit-log line. Wired with
-# no matcher (fires on every StopFailure); the error class is read from stdin and classified
-# here (the stdin field name varies by version, so we read both `error_type` and `error`).
+# Claude Code ignores a StopFailure hook's output and exit code (hooks reference), so the stderr
+# text is not shown. This writes an audit-log line plus api-error-pending.log, which
+# session-start.sh shows to the user once at the next session start. Wired with no matcher; the
+# error class is `error` and the detail `error_details` (older names are still read).
 set -uo pipefail
 
 if [ "${1:-}" = "--selftest" ]; then
@@ -23,8 +23,12 @@ if [ "${1:-}" = "--selftest" ]; then
   case "$err" in *"rate limit hit"*) r=0 ;; *) r=1 ;; esac; check $r "positive: rate_limit gets specific advice" "$err"
   grep -q "StopFailure: rate_limit | 429 too many" "$tmp/.claude/api-error-detected.log" 2>/dev/null
   check $? "positive: the audit line is written" "$(cat "$tmp/.claude/api-error-detected.log" 2>/dev/null)"
-  rm -f "$tmp/.claude/api-error-detected.log"
-  err=$(printf '' | CLAUDE_PROJECT_DIR="$tmp" "$BASH" "$self" 2>&1)
+  rm -f "$tmp/.claude/api-error-detected.log" "$tmp/.claude/api-error-pending.log"
+  printf '{"error":"server_error","error_details":"529 overloaded"}' | CLAUDE_PROJECT_DIR="$tmp" "$BASH" "$self" >/dev/null 2>&1
+  grep -q "StopFailure: server_error | 529 overloaded" "$tmp/.claude/api-error-detected.log" && grep -qx "server_error" "$tmp/.claude/api-error-pending.log"
+  check $? "positive: documented fields are logged and queued for the next session" "$(cat "$tmp/.claude/api-error-detected.log" 2>/dev/null)"
+  rm -f "$tmp/.claude/api-error-detected.log" "$tmp/.claude/api-error-pending.log"
+  err=$(printf ''| CLAUDE_PROJECT_DIR="$tmp" "$BASH" "$self" 2>&1)
   [ -z "$err" ] && [ ! -f "$tmp/.claude/api-error-detected.log" ]; check $? "negative: an empty payload writes nothing" "$err"
   rm -rf "$tmp"
   if [ "$fail" -eq 0 ]; then echo "selftest PASS"; else echo "selftest FAIL"; fi
@@ -35,7 +39,7 @@ input=$(cat 2>/dev/null || true)
 [ -z "$input" ] && exit 0
 
 etype=$(echo "$input" | jq -r '.error_type // .error // "unknown"' 2>/dev/null) || etype="unknown"
-emsg=$(echo "$input" | jq -r '.error_message // ""' 2>/dev/null | head -c 200) || emsg=""
+emsg=$(echo "$input" | jq -r '.error_details // .error_message // ""' 2>/dev/null | head -c 200) || emsg=""
 
 case "$etype" in
   rate_limit)
@@ -65,5 +69,6 @@ esac
 LOGFILE="${CLAUDE_PROJECT_DIR:-.}/.claude/api-error-detected.log"
 ts=$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || echo "?")
 printf '[%s] StopFailure: %s | %s\n' "$ts" "$etype" "$emsg" >> "$LOGFILE" 2>/dev/null || true
+printf '%s\n' "$etype" > "${CLAUDE_PROJECT_DIR:-.}/.claude/api-error-pending.log" 2>/dev/null || true
 
 exit 0

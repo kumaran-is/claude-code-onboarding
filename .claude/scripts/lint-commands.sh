@@ -23,6 +23,9 @@ try:
     import yaml
 except ImportError:
     print("PYYAML_MISSING"); sys.exit(0)
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import allowed_tools_policy  # a missing helper leaves no PARSED line, which fails the lint
 n = 0
 for path in sys.stdin.read().splitlines():
     n += 1
@@ -47,8 +50,11 @@ for path in sys.stdin.read().splitlines():
         print(f"{path}\tname is not valid on command files (filename is the command)")
     if "paths" in data:
         print(f"{path}\tpaths is not valid on command files")
+    grant_error = allowed_tools_policy.error(data)
+    if grant_error:
+        print(f"{path}\t{grant_error}")
 print(f"PARSED {n}")
-'
+' "$SCRIPT_DIR"
 }
 
 # Known-broken shell shapes in command instructions. Prints "LINE<TAB>LABEL" per hit.
@@ -84,7 +90,7 @@ selftest() {
   self="$SCRIPT_DIR/$(basename "$0")"
   if bash -n "$self" 2>/dev/null; then echo "  ok   parses (bash -n)"; else echo "  FAIL does not parse"; return 1; fi
   tmp=$(mktemp -d) || return 1
-  hdr='---\ndescription: Fixture command for the lint selftest only.\nallowed-tools: Bash\n---\n\nThis body is long enough to pass the body length check for a command file.\n\n'
+  hdr='---\ndescription: Fixture command for the lint selftest only.\n---\n\nThis body is long enough to pass the body length check for a command file.\n\n'
   run_case() { # $1 label, $2 body, $3 expected rc, $4 needle ("" = no broken-shape ERROR)
     rm -f "$tmp"/*.md; printf '%b%s\n' "$hdr" "$2" > "$tmp/case.md"
     out=$(bash "$self" --dir "$tmp" 2>&1); rc=$?
@@ -103,9 +109,17 @@ selftest() {
     if [ "$rc" -eq "$3" ] && printf '%s' "$out" | grep -qF -- "$4"; then echo "  ok   $1"
     else echo "  FAIL $1 (rc=$rc: $out)"; fail=1; fi
   }
-  run_fm "positive: unquoted colon in description" $'---\ndescription: Use when: the lint selftest runs a planted invalid YAML command.\nallowed-tools: Bash\n---\n\nThis body is long enough to pass the body length check for a command file.\n' 1 'invalid YAML'
-  run_fm "positive: frontmatter name:" $'---\nname: case\ndescription: Fixture command for the lint selftest only.\nallowed-tools: Bash\n---\n\nThis body is long enough to pass the body length check for a command file.\n' 1 'filename is the command'
-  run_fm "positive: frontmatter paths:" $'---\ndescription: Fixture command for the lint selftest only.\npaths:\n  - "**/*.ts"\nallowed-tools: Bash\n---\n\nThis body is long enough to pass the body length check for a command file.\n' 1 'paths is not valid on command files'
+  run_fm "positive: unquoted colon in description" $'---\ndescription: Use when: the lint selftest runs a planted invalid YAML command.\n---\n\nThis body is long enough to pass the body length check for a command file.\n' 1 'invalid YAML'
+  run_fm "positive: frontmatter name:" $'---\nname: case\ndescription: Fixture command for the lint selftest only.\n---\n\nThis body is long enough to pass the body length check for a command file.\n' 1 'filename is the command'
+  run_fm "positive: frontmatter paths:" $'---\ndescription: Fixture command for the lint selftest only.\npaths:\n  - "**/*.ts"\n---\n\nThis body is long enough to pass the body length check for a command file.\n' 1 'paths is not valid on command files'
+  body=$'\n---\n\nThis body is long enough to pass the body length check for a command file.\n'
+  head=$'---\ndescription: Fixture command for the lint selftest only.\n'
+  manual=$'disable-model-invocation: true\nallowed-tools: '
+  for g in 'Bash' '"Bash(python3 *)"' '"Bash(npx:*)"' '"Bash(*)"'; do
+    run_fm "positive: manual-only $g" "$head$manual$g$body" 1 'bare or wildcard grant'
+  done
+  run_fm "positive: narrow grant on a model-invocable command" "${head}allowed-tools: Read$body" 1 'model-invocable'
+  run_fm "negative: narrow grant on a manual-only command" "$head$manual\"Bash(python3 .claude/scripts/a.py *)\"$body" 0 '1 passed, 0 warned'
   rm -rf "$tmp"
   if [ "$fail" -eq 0 ]; then echo "selftest PASS"; else echo "selftest FAIL"; fi
   return "$fail"
@@ -186,7 +200,6 @@ lint_file() {
   local fm_end_line=0   # line number (1-based) of closing ---
   local description_value=""
   local has_description=0
-  local has_allowed_tools=0
 
   if [[ "$first_line" == "---" ]]; then
     # Find second --- (must be on its own line, after line 1)
@@ -234,10 +247,6 @@ lint_file() {
           has_description=1
           description_value="$(trim "${BASH_REMATCH[1]}")"
         fi
-        # allowed-tools:
-        if [[ "$line" =~ ^allowed-tools: ]]; then
-          has_allowed_tools=1
-        fi
       fi
     done < "$abs_path"
 
@@ -255,14 +264,6 @@ lint_file() {
         # Record for duplicate detection
         desc_values+=("$description_value")
         desc_files+=("$rel_path")
-      fi
-    fi
-
-    # allowed-tools warning
-    if [[ $has_allowed_tools -eq 0 ]]; then
-      messages+=("WARN: missing allowed-tools field")
-      if [[ "$status" == "ok" ]]; then
-        status="warn"
       fi
     fi
 
@@ -340,6 +341,10 @@ if [[ ${#md_files_abs[@]} -gt 0 ]]; then
   yaml_report=$(printf '%s\n' "${md_files_abs[@]}" | yaml_frontmatter_errors)
   if [[ "$yaml_report" == *PYYAML_MISSING* ]]; then
     echo "ERROR: python3 with PyYAML is required for the strict frontmatter parse (pip install pyyaml); nothing was parsed." >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "$yaml_report" | grep -q '^PARSED '; then
+    echo "ERROR: the frontmatter check did not finish (incomplete; not PASS)" >&2
     exit 1
   fi
 fi

@@ -42,7 +42,10 @@ def deny_reason(rel: str, enforcement: bool) -> str:
 
 def run(payload: dict, root: str) -> int:
     tool = payload.get("tool_name") or ""
-    if tool not in {"Write", "Edit", "MultiEdit", "Delete", "StrReplace"}:
+    if not tool:
+        print("BLOCKED: PreToolUse payload has no tool_name (fail-closed).", file=sys.stderr)
+        return 2
+    if tool not in {"Write", "Edit", "MultiEdit", "Delete", "StrReplace", "NotebookEdit"}:
         return 0
     inp = payload.get("tool_input") or {}
     if not isinstance(inp, dict):
@@ -91,22 +94,29 @@ def selftest() -> int:
         {"tool_name": "StrReplace", "tool_input": {"path": "/repo/claude.md"}},
         {"tool_name": "Write", "tool_input": {"file_path": "/repo/docs/approvals/.claude/state/review/w.md"}},
         {"tool_name": "Write", "tool_input": {"file_path": "/repo/.claude/state/review/../../settings.json"}},
-        {"tool_name": "Edit", "tool_input": {"file_path": "/repo/package-lock.json"}},
+        {"tool_name": "Write", "tool_input": {"file_path": "/repo/.git/config"}},
+        {"tool_name": "Edit", "tool_input": {"file_path": "/repo/tools/mobile-testing/mcp/package.json"}},
+        {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": "/repo/.claude/hooks/x.ipynb"}},
+        {},
     ]
     allow_cases = [
+        {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": "/repo/notebooks/eda.ipynb"}},
         {"tool_name": "Write", "tool_input": {"file_path": "/repo/apps/api/src/main.ts"}},
         {"tool_name": "Edit", "tool_input": {"file_path": "/repo/README.md"}},
         {"tool_name": "Bash", "tool_input": {"command": "echo hi"}},
         {"tool_name": "Write", "tool_input": {"file_path": "/repo/docs/plans/note.md"}},
+        {"tool_name": "Edit", "tool_input": {"file_path": "/repo/package.json"}},
+        {"tool_name": "Edit", "tool_input": {"file_path": "/repo/apps/api/pyproject.toml"}},
+        {"tool_name": "Edit", "tool_input": {"file_path": "/repo/apps/mobile/pubspec.yaml"}},
     ]
     for p in deny_cases:
         rc = probe(p)
+        inp = p.get("tool_input", {})
+        loc = inp.get("file_path") or inp.get("path") or inp.get("notebook_path") or "empty payload"
         if rc != 2:
-            loc = p["tool_input"].get("file_path") or p["tool_input"].get("path")
             print(f"  FAIL should deny {loc}: rc={rc}")
             fail += 1
         else:
-            loc = p["tool_input"].get("file_path") or p["tool_input"].get("path")
             print(f"  ok   deny {loc}")
     for p in allow_cases:
         rc = probe(p)

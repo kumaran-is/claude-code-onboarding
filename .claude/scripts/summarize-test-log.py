@@ -9,7 +9,7 @@ Unknown, truncated, or malformed output is status=UNKNOWN, never PASS.
 Stdlib only. Used by `/verify`; do not pipe the runner into this script.
 
 Usage:
-  summarize-test-log.py --log PATH --exit-code N [--framework auto|pytest|surefire|flutter|vitest|jest|playwright|junit]
+  summarize-test-log.py --log PATH --exit-code N [--framework auto|pytest|surefire|flutter|vitest|jest|playwright|node|junit]
                         [--junit PATH] [--json PATH] [--max-failures N] [--max-tail N]
   summarize-test-log.py --selftest
 
@@ -45,6 +45,7 @@ FRAMEWORKS = (
     "vitest",
     "jest",
     "playwright",
+    "node",
     "junit",
 )
 
@@ -347,6 +348,35 @@ def parse_playwright_log(text: str) -> Parse | None:
     )
 
 
+NODE_TEST_LINE = re.compile(r"^(?:\u2139|#) (tests|pass|fail|cancelled|skipped|todo) (\d+)\s*$", re.M)
+
+# A result line named after a test FILE means node saw no tests inside it, e.g. the file
+# called process.exit(0): the "pass" counts the file, and its tests never ran.
+NODE_FILE_RESULT = re.compile(r"^(?:✔|ok \d+ -) \S.*\.[cm]?[jt]sx?(?: \([\d.]+ms\))?\s*$", re.M)
+
+
+def parse_node_test(text: str) -> Parse | None:
+    """`node --test` (spec or TAP reporter). Several runs in one log are summed."""
+    seen: dict[str, list[int]] = {}
+    for match in NODE_TEST_LINE.finditer(text):
+        seen.setdefault(match.group(1), []).append(int(match.group(2)))
+    if "tests" not in seen or "pass" not in seen:
+        return None
+    runs = len(seen["tests"])
+    total = {key: sum(values) for key, values in seen.items()}
+    parts = ("pass", "fail", "cancelled", "skipped", "todo")
+    complete = all(len(seen.get(key, [])) == runs for key in parts) and total["tests"] == sum(total.get(k, 0) for k in parts)
+    complete = complete and not NODE_FILE_RESULT.search(text)
+    return Parse(
+        framework="node",
+        passed=total["pass"],
+        failed=total.get("fail", 0) + total.get("cancelled", 0),
+        skipped=total.get("skipped", 0) + total.get("todo", 0),
+        failures=[Failure(name=_clip(m.group(1))) for m in re.finditer(r"^\s*(?:\u2716|not ok \d+ -) (.+?)(?: \([\d.]+ms\))?$", text, re.M)],
+        complete=complete,
+    )
+
+
 def load_junit(path: Path) -> Parse | None:
     files: list[Path]
     if path.is_dir():
@@ -509,6 +539,8 @@ def parse_log(text: str, framework: str) -> Parse | None:
         order = [("jest", parse_jest)]
     elif framework == "playwright":
         order = [("playwright", parse_playwright_log)]
+    elif framework == "node":
+        order = [("node", parse_node_test)]
     elif framework == "junit":
         return None
     else:
@@ -519,6 +551,7 @@ def parse_log(text: str, framework: str) -> Parse | None:
             ("vitest", parse_vitest),
             ("jest", parse_jest),
             ("playwright", parse_playwright_log),
+            ("node", parse_node_test),
         ]
     for name, fn in order:
         got = fn(text)
@@ -641,6 +674,18 @@ def selftest() -> int:
             "tests/test_ok.py .....                                                  [100%]\n"
             "============================== 5 passed in 0.04s ===============================\n"
         )
+        node_ok = "\u2714 a (1ms)\n\u2139 tests 2\n\u2139 suites 0\n\u2139 pass 2\n\u2139 fail 0\n\u2139 cancelled 0\n\u2139 skipped 0\n\u2139 todo 0\n"
+        r = run(node_ok, 0, tmp=tmp, framework="auto")
+        check("node:test pass → PASS executed=2", "framework=node" in r and "status=PASS" in r and "executed=2" in r, r)
+        node_bad = node_ok.replace("pass 2", "pass 1").replace("fail 0", "fail 1")
+        check("node:test failure → FAIL", "status=FAIL" in run(node_bad, 1, tmp=tmp, framework="auto"))
+        node_none = node_ok.replace("tests 2", "tests 0").replace("pass 2", "pass 0")
+        check("node:test nothing executed → FAIL", "status=FAIL" in run(node_none, 0, tmp=tmp, framework="auto"))
+        check("node:test truncated → UNKNOWN", "status=UNKNOWN" in run("# tests 2\n# pass 2\n", 0, tmp=tmp, framework="auto"))
+
+        for early in ("\u2714 test/cli.test.mjs (37.3ms)\n", "ok 1 - test/cli.test.ts\n"):
+            check("node:test file exited before its tests → UNKNOWN", "status=UNKNOWN" in run(early + node_ok, 0, tmp=tmp, framework="auto"))
+
         r = run(pytest_pass, 0, tmp=tmp, framework="pytest")
         check("pytest pass → PASS executed=5", "status=PASS" in r and "executed=5" in r and "passed=5" in r, r)
 

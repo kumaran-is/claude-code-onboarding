@@ -37,6 +37,10 @@ Thumbs.db
 # Runtime state and retired logging systems — never commit prompt logs or generated state
 # legacy location of hook state (now .git/claude-state/, outside the working tree)
 .claude/state/
+
+# Agent-written session files (outside the control plane)
+.qa-sessions/
+.checkpoints.log
 blackbox/
 .claude/smart-suggest.jsonl
 .claude/skill-telemetry.jsonl

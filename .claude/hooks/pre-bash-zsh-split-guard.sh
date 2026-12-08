@@ -36,7 +36,11 @@ check() { # $1 = command text; prints the advisory JSON, exits 2 to block
   # A script file run by bash/sh word-splits normally.
   grep -qE '^[[:space:]]*(bash|sh)[[:space:]]+[^-[:space:]]' <<<"$cmd" && return 0
 
-  if grep -qE -- '--(include|exclude)(-dir)?=[^"'"'"'[:space:]]*[*?[]' <<<"$cmd"; then
+  # zsh globs only unquoted text: drop escapes and quoted strings (a double-quoted $( ) or backtick
+  # still runs, so those stay). Without perl the raw command is checked.
+  local bare
+  bare=$(printf '%s' "$cmd" | perl -0pe 's/\\.|\x27[^\x27]*\x27|"(?:[^"\\`\$]|\\.|\$(?!\())*"/Q/gs' 2>/dev/null) || bare="$cmd"
+  if grep -qE -- '--(include|exclude)(-dir)?=[^"'"'"'[:space:]]*[*?[]' <<<"$bare"; then
     {
       printf 'BLOCKED: unquoted --include/--exclude glob. zsh expands it before grep sees it:\n'
       printf '  no match in the current directory -> the command aborts ("no matches found") and never runs;\n'
@@ -94,6 +98,11 @@ selftest() {
   probe block 'grep -rln x --exclude-dir=node_* src'
   probe block 'grep -rn x --include=v?.md .'
   probe block 'docker compose build $SVCS'
+  probe block 'echo "$(grep -r x --include=*.md .)"'
+  probe block 'git commit -m "notes" && grep -r x --include=*.md .'
+  probe pass  'git commit -m "use --include=*.md"'
+  probe pass  "echo '--include=*.md'"
+  probe pass  'grep -r x --include=\*.md .'
   probe block 'docker-compose up -d $SERVICES'
   probe warn  'for f in $FILES; do wc -l "$f"; done'
   probe warn  'grep -n TODO $PATHS | wc -l'

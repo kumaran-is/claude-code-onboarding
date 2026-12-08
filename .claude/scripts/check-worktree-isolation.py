@@ -94,17 +94,18 @@ def parse_worktrees(cwd: Path) -> list[dict[str, str]]:
 
 
 def porcelain_files(cwd: Path) -> set[str]:
-    r = git(["status", "--porcelain", "-uall"], cwd, check=False)
+    # -z gives raw paths: without it a name with a space is quoted and never matches --files.
+    r = git(["status", "--porcelain", "-z", "-uall"], cwd, check=False)
     out: set[str] = set()
     if r.returncode != 0:
         return out
-    for line in r.stdout.splitlines():
-        if len(line) < 4:
+    records = iter(r.stdout.split("\0"))
+    for record in records:
+        if len(record) < 4:
             continue
-        path = line[3:]
-        if " -> " in path:
-            path = path.split(" -> ", 1)[1]
-        out.add(path.strip())
+        out.add(record[3:])
+        if record[0] in "RC":
+            next(records, None)  # a rename or copy is followed by its original path
     return out
 
 
@@ -324,7 +325,7 @@ def selftest() -> int:
 
     docs = scan_docs()
     check("scan-docs clean", docs == [], str(docs))
-    print("PASS" if fail == 0 else f"FAIL {fail}")
+    print("selftest PASS" if fail == 0 else f"selftest FAIL {fail}")
     return 0 if fail == 0 else 2
 
 

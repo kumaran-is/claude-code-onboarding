@@ -1,18 +1,26 @@
 #!/usr/bin/env python3
 """Enforcement kit hook: findings ledger, fresh-evidence PR gate and UI-evidence reminder.
 
-One script, registered for five events; it dispatches on hook_event_name. Opt-in parts act only when
-the kit is ON for the branch (`python3 .claude/scripts/review_state.py init`, or CLAUDE_ENFORCEMENT_KIT=1):
+One script, registered for seven events; it dispatches on hook_event_name. Reviewer reports are ALWAYS recorded,
+so PR-readiness evidence does not depend on the kit. Blocking is opt-in: it acts when the kit is ON for the branch
+(`python3 .claude/scripts/review_state.py init`, or CLAUDE_ENFORCEMENT_KIT=1), and for PR evidence also in a
+session where the user typed `/next --auto`.
 
+  UserPromptSubmit  `/next --auto` -> mark the session as unattended
   SubagentStart  reviewer agent -> inject the FINDING-line contract (additionalContext)
+  PostToolUse    SubagentHandback: record the report from the tool input (SubagentStop then has no message)
   SubagentStop   reviewer agent -> record its FINDING lines in the ledger; no contract line -> block once
                  (bounded by stop_hook_active), then record a MEDIUM "report unparsed" finding instead
-  PreToolUse     Agent: block re-dispatching a reviewer that still owns open findings; before the first review
-                        round with no recorded `verify` run on this tree -> one notice (additionalContext)
-                 Bash:  `gh pr create|merge` / `gh api .../pulls` need a VALID `verify` stamp from a
-                        `full` or `pre-pr` run (a quick run executes no tests); a merge also needs a VALID
-                        `lessons` stamp (the end-of-PR lessons review ran on this tree, "no lesson" allowed)
-                        (kit OFF: advisory only; kit ON: deny, unless REVIEW_GATE_OVERRIDE="<reason>")
+                 plan-challenger -> record that the session's plan was independently reviewed
+  PreToolUse     Agent: kit ON: block re-dispatching a reviewer that still owns open findings; before the first
+                        review round with no recorded `verify` run on this tree -> one notice (additionalContext)
+                 Write|Edit, `git commit|push`: unattended session with no plan review yet -> deny (edits under
+                        docs/ and outside the project stay allowed so the plan can be written)
+                 Bash:  `gh pr create|merge` / `gh api .../pulls` need a VALID `verify` stamp from a `pre-pr` run
+                        (full skips the dependency audit and security scan) and VALID review evidence; a merge also
+                        needs a VALID `lessons` stamp (the end-of-PR lessons review, "no lesson" allowed)
+                        (otherwise advisory only; blocking: deny, unless a human launched the session with
+                        REVIEW_GATE_OVERRIDE="<reason>" set; text in the command is never an override)
   Stop           kit ON: block while findings block (bounded by stop_hook_active)
                  always: UI files changed without a VALID ui-web / ui-mobile stamp -> one reminder per
                          tree state (systemMessage; kit ON: one bounded block)
@@ -21,6 +29,10 @@ the kit is ON for the branch (`python3 .claude/scripts/review_state.py init`, or
 Reviewer = a project agent whose frontmatter disallows Write and Edit (read-only analysis agents), so the
 set follows .claude/agents/ instead of a hard-coded list. Delivery follows the hooks reference: PreToolUse
 permissionDecision, Stop/SubagentStop decision+reason, additionalContext, systemMessage.
+
+Failure posture: the PreToolUse gate is security enforcement and fails CLOSED (unreadable payload -> exit 2;
+missing review_state.py, git timeout or internal error on a gated PR/evidence command -> blocked). Stop and
+Subagent events never block on their own failure.
 
 Test: python3 .claude/hooks/enforcement-kit.py --selftest
 """
@@ -45,7 +57,10 @@ def load_state():
     return mod
 
 
-rs = load_state()
+try:
+    rs = load_state()
+except Exception:  # noqa: BLE001 - main() blocks the gated commands and names the cause
+    rs = None
 WEB_RE = re.compile(r"(\.(tsx|jsx)$|\.component\.(ts|html|scss|css)$|(^|/)src/app/.+\.(ts|html|scss|css)$)")
 SKIP_RE = re.compile(r"(^|/)(\.claude|docs|e2e|test|tests|__tests__|node_modules)/|\.(spec|test)\.[jt]sx?$|_test\.dart$")
 
@@ -132,21 +147,17 @@ PULLS_WRITE_RE = re.compile(r"(^|/)pulls/?$|/pulls/\d+/merge/?$")
 GRAPHQL_RE = re.compile(r"\b(createPullRequest|mergePullRequest|enablePullRequestAutoMerge)\b")
 
 
-def gh_args(toks: list[str]) -> tuple[list[str] | None, str]:
-    """(arguments after `gh`, REVIEW_GATE_OVERRIDE assigned in front of it) when the simple command runs gh.
-    Wrappers, shell keywords, env assignments and gh global flags are skipped; the override counts only as an
-    assignment prefix of this very command, never as text elsewhere (a PR body may mention it)."""
-    override = ""
+def gh_args(toks: list[str]) -> list[str] | None:
+    """Arguments after `gh` when the simple command runs gh; wrappers, shell keywords, env assignments and gh
+    global flags are skipped."""
     while toks and (toks[0] in WRAPPERS or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", toks[0]) or toks[0].startswith("-") and toks[0] != "--"):
-        if toks[0].startswith("REVIEW_GATE_OVERRIDE="):
-            override = toks[0].split("=", 1)[1]
         toks = toks[1:]  # `env -i`, `time -p`, `sudo -u x` flags are skipped crudely; good enough for a reminder gate
     if not toks or os.path.basename(toks[0]) != "gh":
-        return None, ""
+        return None
     args = toks[1:]
     while args and (args[0] in GH_GLOBAL_FLAGS or args[0].split("=")[0] in GH_GLOBAL_FLAGS):
         args = args[2:] if "=" not in args[0] else args[1:]
-    return args, override
+    return args
 
 
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
@@ -217,35 +228,26 @@ def inner_commands(seg: str, toks: list[str]) -> list[str]:
     return out
 
 
-def pr_segments(cmd: str) -> tuple[list[str], str]:
-    """Return (gated gh invocations, override reason) for a Bash command, anchored at command position.
+def pr_segments(cmd: str, depth: int = 0) -> list[str]:
+    """Return the gated gh invocations of a Bash command, anchored at command position.
 
     Covers `gh pr create|merge`, `gh api` writes to .../pulls or .../pulls/N/merge, and GraphQL create/merge
     mutations, behind `command`/`env`/`time`/`sudo`, env assignments, `-R owner/repo` and an absolute gh path, and
     inside `bash -c` / `sh -c` strings, `eval`, `env -S`, runners (`xargs gh`, `timeout 30 gh`, `nice gh`), quoted
     `$(...)` / backticks and a computed gh name (`$(which gh) pr merge`). Out of scope (defense in depth; CI and
     branch protection are the real gate): script files, interpreter one-liners (`python -c`), aliases."""
-    found = scan_pr(cmd, "", 0)
-    hits = [h for h, _ in found]
-    overrides = [o for _, o in found]
-    # every gated invocation needs its own override; one unprefixed gh means no override at all
-    return hits, (overrides[0] if overrides and all(o == overrides[0] for o in overrides) and overrides[0] else "")
-
-
-def scan_pr(cmd: str, inherited: str, depth: int) -> list[tuple[str, str]]:
     if depth > 6:
-        return [("gh (command nesting too deep to analyse)", "")]
-    found = [(f"gh pr {m.group(1)} (computed command name)", inherited) for m in DYNAMIC_GH_RE.finditer(drop_heredocs(cmd))]
+        return ["gh (command nesting too deep to analyse)"]
+    found = [f"gh pr {m.group(1)} (computed command name)" for m in DYNAMIC_GH_RE.finditer(drop_heredocs(cmd))]
     for seg in split_commands(cmd):
         try:
             toks = shlex.split(seg)
         except ValueError:
             toks = seg.split()  # unbalanced quoting: fall back to whitespace so a gh command is still seen
-        args, seg_override = gh_args(toks)
+        args = gh_args(toks)
         if not args:
-            prefix = next((t.split("=", 1)[1] for t in toks if t.startswith("REVIEW_GATE_OVERRIDE=")), "") if toks and ASSIGN_RE.fullmatch(toks[0]) else ""
             for inner in inner_commands(seg, toks):
-                found += scan_pr(inner, prefix or inherited, depth + 1)
+                found += pr_segments(inner, depth + 1)
             continue
         hits = []
         if args[0] == "pr" and len(args) > 1 and args[1] in ("create", "merge"):
@@ -262,17 +264,17 @@ def scan_pr(cmd: str, inherited: str, depth: int) -> list[tuple[str, str]]:
             elif "graphql" in args and GRAPHQL_RE.search(seg):
                 merges = re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge)\b", seg)
                 hits.append("gh api graphql (merge a PR)" if merges else "gh api graphql (create a PR)")
-        found += [(h, seg_override or inherited) for h in hits]
+        found += hits
         for inner in substitutions(seg):  # `gh pr create --body "$(gh pr merge 7)"` runs both
-            found += scan_pr(inner, inherited, depth + 1)
+            found += pr_segments(inner, depth + 1)
     return found
 
 
-VERIFY_MODES = ("full", "pre-pr")  # /verify quick and pre-commit run no tests: never PR evidence
+VERIFY_MODES = ("pre-pr",)  # full skips dependency audits and the security scan; quick and pre-commit run no tests
 FIXES = {
-    "verify": "run `/verify full` or `/verify pre-pr` on the current tree (it writes the stamp with "
-              "`python3 .claude/scripts/review_state.py stamp write verify --mode <full|pre-pr> --note \"<checks and counts>\"` after every check PASSES)",
-    "review": rs.REVIEW_FIX,
+    "verify": "run `/verify pre-pr` on the current tree (it writes the stamp with "
+              "`python3 .claude/scripts/review_state.py stamp write verify --mode pre-pr --note \"<checks and counts>\"` after every check PASSES)",
+    "review": getattr(rs, "REVIEW_FIX", ""),
     "lessons": "run the end-of-PR lessons review (/create-pr Step 2.3 or /ship-check) and record it with "
                "`python3 .claude/scripts/review_state.py stamp write lessons --note \"<N routed | no new lesson>\"`",
 }
@@ -294,9 +296,24 @@ def _normalise(cmd: str) -> str:
     return re.sub(r"/(?:\./)+", "/", s)
 
 
+HARMLESS_REDIRECT_RE = re.compile(r"(?:\d|&)?>+\s*(?:/dev/null\b|&\d)")
+# `cd`, `pushd` or a variable holding the evidence path splits the path from the write: judge the whole command then.
+INDIRECT_STATE_RE = re.compile(r"\b(?:cd|pushd)\b|(?<![\w-])[A-Za-z_]\w*=\S*(?:claude-state|\.claude/state)", re.I)
+
+
 def state_tamper(root: Path, cmd: str) -> bool:
-    """A Bash command that would write the kit's own evidence (ledger, stamps) in THIS project by hand."""
-    if REVIEW_CLI_RE.match(cmd) or not STATE_WRITE_RE.search(cmd):
+    """A Bash command that would write the kit's own evidence (ledger, stamps) in THIS project by hand.
+    Judged per simple command, so reading the evidence next to an unrelated interpreter call is not a write."""
+    if REVIEW_CLI_RE.match(cmd):
+        return False
+    cleaned = HARMLESS_REDIRECT_RE.sub(" ", cmd)
+    if INDIRECT_STATE_RE.search(cleaned) or "<<" in cleaned:
+        return _writes_state(root, cleaned)
+    return any(_writes_state(root, seg) for seg in split_commands(cleaned))
+
+
+def _writes_state(root: Path, cmd: str) -> bool:
+    if not STATE_WRITE_RE.search(cmd):
         return False
     s = _normalise(cmd)
     # both spellings of this root (macOS: /var -> /private/var), so a resolved absolute path still counts as ours
@@ -305,6 +322,8 @@ def state_tamper(root: Path, cmd: str) -> bool:
     if ".claude" in s and re.search(r"(?:^|[\s'\"=(<>,/])state/(?:review|stamps)\b", s):
         return True
     # The evidence lives in <git dir>/claude-state (review_state.state_base); `.claude/state` is the legacy spelling.
+    if "next-auto-sessions" in s:
+        return True
     for m in re.finditer(r"(\S*?)(?:\.claude/state|claude-state)\b", s):
         prefix = re.split(r"[\s'\"=(<>,]", m.group(1))[-1]  # the path part only: `open(".claude/...` -> ''
         # An absolute path into ANOTHER project is not ours; everything else (relative, ~, $PWD, $VAR, this root) is.
@@ -314,19 +333,99 @@ def state_tamper(root: Path, cmd: str) -> bool:
     return False
 
 
+PLAN_REVIEWER = "plan-challenger"
+AUTO_PROMPT_RE = re.compile(r"^\s*/(?:next|next-issue)(?=\s|$)(?=.*(?<!\S)--auto(?!\S))(?!.*(?<!\S)--cancel(?!\S))", re.S)
+PLAN_FIX = ("This is an unattended `/next --auto` session and its plan has not been independently reviewed. Save the plan under "
+            "docs/plans/, dispatch the `plan-challenger` agent on it, resolve its blockers, then continue. If the user is no longer "
+            "running `/next --auto`, ask them to type `/next --auto --cancel`.")
+
+
+GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
+GIT_HISTORY_WRITES = {"commit", "push", "merge", "cherry-pick", "rebase", "am", "revert", "commit-tree", "update-ref"}
+
+
+def git_writes(cmd: str, depth: int = 0) -> bool:
+    """True when a simple command creates or publishes commits (global options, wrappers, `xargs`, `-c` shells,
+    `$GIT`-style names and one-off aliases seen). A text check: scripts and configured aliases are not."""
+    if depth > 6:
+        return True
+    for seg in split_commands(cmd):
+        try:
+            toks = shlex.split(seg)
+        except ValueError:
+            toks = seg.split()
+        rest = toks
+        while rest and (os.path.basename(rest[0]) in WRAPPERS or ASSIGN_RE.fullmatch(rest[0])):
+            rest = rest[1:]
+        if rest and os.path.basename(rest[0]) == "xargs":
+            at = next((i for i, x in enumerate(rest) if os.path.basename(x) == "git"), None)
+            rest = rest[at:] if at is not None else rest
+        if rest and (os.path.basename(rest[0]) == "git" or rest[0].startswith("$") and "git" in rest[0].lower() + cmd.lower()):
+            args = rest[1:]
+            while args and args[0].startswith("-"):
+                if args[0] == "-c" and len(args) > 1 and args[1].startswith("alias."):
+                    return True
+                args = args[2:] if args[0] in GIT_VALUE_OPTS else args[1:]
+            if args and args[0] in GIT_HISTORY_WRITES:
+                return True
+        elif any(git_writes(inner, depth + 1) for inner in inner_commands(seg, toks)):
+            return True
+    return False
+
+
+NEXT_PROMPT_RE = re.compile(r"^\s*/(?:next|next-issue)(?=\s|$)")
+
+
+def on_prompt(root: Path, payload: dict) -> int:
+    session = payload.get("session_id", "")
+    prompt = payload.get("prompt") or ""
+    if not session or not NEXT_PROMPT_RE.search(prompt):
+        return 0
+    if AUTO_PROMPT_RE.search(prompt):
+        rs.mark_auto(root, session, "requested")
+    else:  # `/next --auto --cancel`, or a human-in-the-loop `/next`: the session is no longer unattended
+        for kind in ("requested", "planned"):
+            rs.auto_marker(root, session, kind).unlink(missing_ok=True)
+    return 0
+
+
+MANUAL_PR = ("This is an unattended `/next --auto` session: a person opens (and merges) the pull request, because the review "
+             "and verification evidence is produced by the model. Do not retry or reroute: put the exact command in the hand-off, "
+             "list every dismissed CRITICAL/HIGH finding with its reason, record `pr_manual` and continue.")
+
+
+def deny_tool(reason: str) -> int:
+    return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}})
+
+
+def on_edit(root: Path, payload: dict) -> int:
+    if not rs.plan_pending(root, payload.get("session_id", "")):
+        return 0
+    tool_input = payload.get("tool_input") or {}
+    target = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+    try:
+        relative = (root / target).resolve().relative_to(root.resolve())
+    except ValueError:
+        return 0  # outside the project (scratch, temp): not implementation
+    return 0 if relative.parts[:1] == ("docs",) else deny_tool(PLAN_FIX)
+
+
 def on_bash(root: Path, payload: dict) -> int:
     cmd = (payload.get("tool_input") or {}).get("command", "")
-    enabled = rs.is_enabled(root)
+    session = payload.get("session_id", "")
+    if git_writes(cmd) and rs.plan_pending(root, session):
+        return deny_tool(PLAN_FIX)
+    enabled = rs.is_enabled(root) or rs.is_auto(root, session)
     if enabled and state_tamper(root, cmd):
         return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                      "permissionDecisionReason": "Enforcement kit: .git/claude-state holds the review evidence; only review_state.py and the "
                                                  "kit's hooks write it. Use `review_state.py` (findings close/dismiss, stamp write, disable)."}})
-    hits, override = pr_segments(cmd)
+    hits = pr_segments(cmd)
     if not hits:
         return 0
-    needs = [("verify", VERIFY_MODES)]
-    if enabled:  # reviews are recorded only while the kit is on, so off it would always read MISSING
-        needs.append(("review", ()))
+    if rs.is_auto(root, session):
+        return deny_tool(MANUAL_PR)
+    needs = [("verify", VERIFY_MODES), ("review", ())]
     if any("merge" in h for h in hits):  # the lessons review is the backstop before the branch context is gone
         needs.append(("lessons", ()))
     missing = []
@@ -338,25 +437,55 @@ def on_bash(root: Path, payload: dict) -> int:
         return 0
     what = "; ".join(f"`{n}` {'evidence' if n == 'review' else 'stamp'} is {s} ({w})" for n, s, w in missing)
     fix = "; ".join(FIXES[n] for n, _, _ in missing)
-    if enabled and len(override.strip()) < 10:
+    # Only the hook's own environment, set by a human before launch: the agent controls the command text.
+    override = os.environ.get("REVIEW_GATE_OVERRIDE", "").strip()
+    if enabled and len(override) < 10:
         return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                      "permissionDecisionReason": f"Enforcement kit: {hits[0]} needs fresh evidence: {what}. To fix: {fix}. "
-                                                 "A deliberate exception: prefix REVIEW_GATE_OVERRIDE=\"<reason, 10+ chars>\" and state the reason in the PR."}})
-    note = f"override: {override.strip()}" if enabled else "advisory (kit off)"
+                                                 "If that is not possible, stop and report the missing evidence to the user; any exception is theirs to make."}})
+    note = f"override: {override}" if enabled else "advisory (not blocking in this session)"
     return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
                  f"Evidence for {hits[0]}: {what}; {note}. Stale or missing evidence is not evidence: say so in the PR, or {fix}."}})
 
 
 # ── reviewer contract, recording and dispatch gate ────────────────────────────────────────────────
 def on_subagent_start(root: Path, payload: dict) -> int:
-    if rs.is_enabled(root) and is_reviewer(root, payload.get("agent_type", "")):
+    agent = payload.get("agent_type", "")
+    if agent != PLAN_REVIEWER and is_reviewer(root, agent):
         return emit({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": rs.CONTRACT}})
+    return 0
+
+
+def on_handback(root: Path, payload: dict) -> int:
+    """A subagent may deliver its report through the SubagentHandback tool; SubagentStop then has no final message.
+    Record it from the tool input. A report without contract lines is left for SubagentStop to send back."""
+    if payload.get("tool_name") != "SubagentHandback":
+        return 0
+    agent, agent_id = payload.get("agent_type", ""), payload.get("agent_id", "")
+    text = str((payload.get("tool_input") or {}).get("message") or "")
+    if agent == PLAN_REVIEWER:
+        if payload.get("session_id") and text.strip():
+            rs.mark_auto(root, payload["session_id"], "planned", agent_id)
+        return 0
+    if not (agent_id and is_reviewer(root, agent)):
+        return 0
+    try:
+        tree = rs.fingerprint(root)
+    except (RuntimeError, OSError, rs.subprocess.TimeoutExpired) as exc:
+        return emit({"systemMessage": f"enforcement-kit: {agent} report recorded without a tree fingerprint ({type(exc).__name__}); re-run the reviewer."})
+    with rs.ledger(root, write=True) as data:
+        rs.record_report(data, agent, agent_id, text, tree)
     return 0
 
 
 def on_subagent_stop(root: Path, payload: dict) -> int:
     agent, agent_id = payload.get("agent_type", ""), payload.get("agent_id", "")
-    if not (rs.is_enabled(root) and is_reviewer(root, agent)):
+    if agent == PLAN_REVIEWER:  # a plan review is not code-review evidence: it never enters the findings ledger
+        session = payload.get("session_id", "")
+        if session and (payload.get("last_assistant_message") or "").strip():
+            rs.mark_auto(root, session, "planned", agent_id)
+        return 0
+    if not is_reviewer(root, agent):
         return 0
     text = payload.get("last_assistant_message") or ""
     try:
@@ -522,33 +651,83 @@ def on_stop(root: Path, payload: dict) -> int:
     return 0
 
 
+def unattended_write_blocked(root: Path, payload: dict, bash_cmd: str | None) -> bool:
+    """Failure paths only: a source edit or history command in a `/next --auto` session whose plan has no review.
+    Reads the markers without review_state.py, which may be the thing that is broken."""
+    if payload.get("hook_event_name") != "PreToolUse":
+        return False
+    if bash_cmd is not None:
+        if not git_writes(bash_cmd):
+            return False
+    elif payload.get("tool_name") not in ("Write", "Edit", "NotebookEdit") or "/docs/" in str(payload.get("tool_input")):
+        return False
+    session = re.sub(r"[^A-Za-z0-9._-]", "_", str(payload.get("session_id") or ""))
+    if not session:
+        return False
+    try:
+        out = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=root, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"enforcement-kit: cannot locate the plan-gate markers ({type(exc).__name__})", file=sys.stderr)
+        return True
+    marks = root / out.stdout.strip() / "claude-state" / "next-auto-sessions"
+    return out.returncode == 0 and (marks / f"{session}.requested").is_file() and not (marks / f"{session}.planned").is_file()
+
+
 def main() -> int:
     raw = sys.stdin.read()
     try:
-        payload = json.loads(raw or "{}")
-    except ValueError:
-        return 0
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or not payload.get("hook_event_name"):
+            raise ValueError("no hook_event_name")
+        bash_cmd = payload["tool_input"]["command"] if payload.get("tool_name") == "Bash" else None
+        if bash_cmd is not None and not isinstance(bash_cmd, str):
+            raise ValueError("command is not a string")
+    except (ValueError, KeyError, TypeError):
+        if re.search(r'"hook_event_name"\s*:\s*"(Stop|SubagentStart|SubagentStop|UserPromptSubmit|PostToolUse)"', raw):
+            return emit({"systemMessage": "enforcement-kit: unreadable hook payload; review gates were NOT checked."})
+        print("BLOCKED: enforcement-kit cannot read the hook payload; the PR/merge gate fails closed.", file=sys.stderr)
+        return 2
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or os.getcwd())
-    bash_cmd = (payload.get("tool_input") or {}).get("command", "") if payload.get("tool_name") == "Bash" else None
-    if bash_cmd is not None and not pr_segments(bash_cmd)[0] and not re.search(r"\.claude|claude-state", bash_cmd.lower()):
+    if payload["hook_event_name"] == "UserPromptSubmit" and not NEXT_PROMPT_RE.search(str(payload.get("prompt") or "")):
+        return 0
+    if bash_cmd is not None and not pr_segments(bash_cmd) and not git_writes(bash_cmd) and not re.search(r"\.claude|claude-state|next-auto-sessions", bash_cmd.lower()):
         return 0  # the common case costs no git call
+    if rs is None:
+        if unattended_write_blocked(root, payload, bash_cmd):
+            print("BLOCKED: enforcement-kit cannot load review_state.py, so the unattended plan gate stays closed.", file=sys.stderr)
+            return 2
+        gated = bash_cmd is not None and (pr_segments(bash_cmd) or "claude-state" in bash_cmd.lower() or ".claude/state" in bash_cmd.lower())
+        if payload["hook_event_name"] == "PreToolUse" and gated:
+            print("BLOCKED: enforcement-kit cannot load .claude/scripts/review_state.py; restore it, then retry.", file=sys.stderr)
+            return 2
+        if bash_cmd is not None:
+            return 0
+        return emit({"systemMessage": "enforcement-kit: .claude/scripts/review_state.py is missing or broken; review gates were NOT checked."})
     try:
         rs.git("rev-parse", "--git-dir", cwd=root)
     except (RuntimeError, OSError):
         return 0  # not a git work tree: nothing to fingerprint or diff
     except subprocess.TimeoutExpired:  # loud, never a silent skip
+        if payload["hook_event_name"] == "PreToolUse" and bash_cmd is not None and pr_segments(bash_cmd):
+            print("BLOCKED: enforcement-kit: git did not answer in time, so the PR/merge evidence is unchecked. Retry.", file=sys.stderr)
+            return 2
         return emit({"systemMessage": "enforcement-kit: git did not answer in time; review/PR gates were NOT checked for this call."})
     event = payload.get("hook_event_name", "")
     try:
         if event == "PreToolUse":
             tool = payload.get("tool_name", "")
+            if tool in ("Write", "Edit", "NotebookEdit"):
+                return on_edit(root, payload)
             return on_bash(root, payload) if tool == "Bash" else on_agent(root, payload) if tool in ("Agent", "Task") else 0
-        handler = {"SubagentStart": on_subagent_start, "SubagentStop": on_subagent_stop, "Stop": on_stop}.get(event)
+        handler = {"SubagentStart": on_subagent_start, "SubagentStop": on_subagent_stop, "Stop": on_stop,
+                   "UserPromptSubmit": on_prompt, "PostToolUse": on_handback}.get(event)
         return handler(root, payload) if handler else 0
     except Exception as exc:  # noqa: BLE001 - a hook must not crash the session; report it instead of failing silently
-        gated = bash_cmd is not None and (pr_segments(bash_cmd)[0] or ".claude/state" in _normalise(bash_cmd) or "claude-state" in _normalise(bash_cmd))
+        if unattended_write_blocked(root, payload, bash_cmd):
+            return deny_tool(f"Enforcement kit failed ({type(exc).__name__}: {exc}), so the unattended plan gate stays closed.")
+        gated = bash_cmd is not None and (pr_segments(bash_cmd) or ".claude/state" in _normalise(bash_cmd) or "claude-state" in _normalise(bash_cmd))
         try:
-            enabled = rs.is_enabled(root)
+            enabled = rs.is_enabled(root) or rs.is_auto(root, payload.get("session_id", ""))
         except Exception:  # noqa: BLE001 - cannot tell: treat as enabled (fail closed)
             enabled = True
         if event == "PreToolUse" and gated and enabled:  # fail CLOSED: an error must never wave a PR/merge through
@@ -565,6 +744,8 @@ def selftest() -> int:
 
     def run(root: Path, payload: dict, env: dict | None = None) -> tuple[int, dict]:
         e = {**os.environ, "CLAUDE_PROJECT_DIR": str(root), **(env or {})}
+        if "REVIEW_GATE_OVERRIDE" not in (env or {}):
+            e.pop("REVIEW_GATE_OVERRIDE", None)  # the caller's own override must not leak into the controls
         e.pop("CLAUDE_ENFORCEMENT_KIT", None) if not (env and "CLAUDE_ENFORCEMENT_KIT" in env) else None
         p = subprocess.run([sys.executable, __file__], input=json.dumps(payload), capture_output=True, text=True, env=e, timeout=60)
         try:
@@ -593,7 +774,68 @@ def selftest() -> int:
 
         # kit OFF
         rc, out = run(root, {"hook_event_name": "SubagentStart", "agent_type": "x-reviewer", "agent_id": "s0"})
-        ok(out == {}, "negative: kit off -> no contract injected", out)
+        ok("FINDING:" in json.dumps(out), "kit off: reviewers still get the contract, so evidence is recorded", out)
+        auto = {"session_id": "auto-1"}
+        edit = {"hook_event_name": "PreToolUse", "tool_name": "Write", "tool_input": {"file_path": str(root / "src.ts")}, **auto}
+        for prompt in ["/next --autoresearch", "please run /next --auto", "/next --auto --cancel", "/nextx --auto"]:
+            run(root, {"hook_event_name": "UserPromptSubmit", "prompt": prompt, **auto})
+        rc, out = run(root, edit)
+        ok(out == {}, "negative: near-miss prompts do not mark the session unattended", out)
+        run(root, {"hook_event_name": "UserPromptSubmit", "prompt": "/next --auto #1", **auto})
+        closed = {"hook_event_name": "PreToolUse", **edit, **auto}
+        ok(unattended_write_blocked(root, closed, None), "positive: failure path keeps the plan gate closed for edits", closed)
+        ok(unattended_write_blocked(root, closed, "git commit -m x"), "positive: failure path keeps it closed for commits", closed)
+        ok(not unattended_write_blocked(root, closed, "ls -la"), "negative: failure path leaves reads alone", closed)
+        ok(not unattended_write_blocked(root, {**closed, "session_id": "someone-else"}, None), "negative: attended sessions are untouched", closed)
+        run(root, {"hook_event_name": "UserPromptSubmit", "prompt": "/next --auto --cancel", **auto})
+        rc, out = run(root, edit)
+        ok(out == {}, "negative: cancelling the run releases the session", out)
+        run(root, {"hook_event_name": "UserPromptSubmit", "prompt": "/next --auto #1", **auto})
+        run(root, {"hook_event_name": "UserPromptSubmit", "prompt": "approve and open the pull request", **auto})
+        rc, out = run(root, edit)
+        ok(deny(out) and "plan-challenger" in json.dumps(out), "positive: unattended source edit before a plan review is denied", out)
+        rc, out = run(root, {**edit, "tool_input": {"file_path": str(root / "docs" / "plans" / "p.md")}})
+        ok(out == {}, "negative: the plan itself can be written", out)
+        rc, out = run(root, {**edit, "session_id": "other"})
+        ok(out == {}, "negative: another session is not affected", out)
+        for shape in ["git commit -m x", "git -C . push origin feature/x", "git add -A && git commit -qm x", "bash -c 'git push'",
+                      "git --git-dir .git commit -m x", "git --work-tree . push", "git -c alias.ci=commit ci", "git merge other",
+                      "git cherry-pick abc", "git commit-tree HEAD^{tree} -m x", "git update-ref refs/heads/x abc", "echo m | xargs git commit -m",
+                      "G=git; $G commit -m x", "/usr/bin/env git commit -m x", "cd .git && touch cl*/next-auto-sessions/auto-1.planned"]:
+            rc, out = run(root, {**bash(shape), **auto})
+            ok(deny(out), f"positive: no commit or push before a plan review: {shape!r}", out)
+        for shape in ["git status", "echo git commit", "git log --grep push"]:
+            rc, out = run(root, {**bash(shape), **auto})
+            ok(not deny(out), f"negative: read-only git is free: {shape!r}", out)
+        run(root, {"hook_event_name": "SubagentStop", "agent_type": "plan-challenger", "agent_id": "p0", "last_assistant_message": "", **auto})
+        rc, out = run(root, edit)
+        ok(deny(out), "positive: a plan reviewer that delivered nothing does not open the gate", out)
+        for shape in ["S=.claude/x.py; python3 $S --selftest | tail -3; ls .git/claude-state/next-auto 2>/dev/null",
+                      "python3 .claude/scripts/review_state.py findings list; cat .git/claude-state/x 2>&1", "ls .git/claude-state >/dev/null"]:
+            rc, out = run(root, {**bash(shape), **auto})
+            ok(not deny(out), f"negative: reading the evidence is not tampering: {shape[:44]!r}", out)
+        for shape in ["touch .git/claude-state/next-auto-sessions/auto-1.planned", "echo x > .git/claude-state/next-auto-sessions/auto-1.planned"]:
+            rc, out = run(root, {**bash(shape), **auto})
+            ok(deny(out), f"positive: writing the plan marker by hand is denied: {shape[:44]!r}", out)
+        run(root, {"hook_event_name": "PostToolUse", "tool_name": "SubagentHandback", "agent_type": "plan-challenger", "agent_id": "p1",
+                   "tool_input": {"message": "Plan is solid."}, **auto})
+        rc, out = run(root, edit)
+        ok(out == {}, "negative: after the plan review the session edits freely", out)
+        rc, out = run(root, {**bash("git commit -m x"), **auto})
+        ok(out == {}, "negative: and commits", out)
+        rc, out = run(root, {**bash("gh pr create --fill"), **auto})
+        ok(deny(out) and "person opens" in json.dumps(out), "positive: a person opens the PR of an unattended session", out)
+        with rs.ledger(root) as data:
+            ok(not data["reports"], "negative: a plan review is not code-review evidence", data)
+        hand = {"hook_event_name": "PostToolUse", "tool_name": "SubagentHandback", "agent_type": "x-reviewer", "agent_id": "h1",
+                "tool_input": {"message": "Report.\nFINDINGS: none"}}
+        run(root, hand)
+        ok(rs.review_check(root)[0] == "VALID", "positive: a report delivered by SubagentHandback is review evidence", rs.review_check(root))
+        rc, out = run(root, {"hook_event_name": "SubagentStop", "agent_type": "x-reviewer", "agent_id": "h1", "last_assistant_message": ""})
+        ok(out == {}, "negative: the later SubagentStop with no message is not sent back", out)
+        rc, out = run(root, {**bash("gh pr create --fill"), **auto})
+        ok(deny(out) and "person opens" in json.dumps(out), "positive: valid evidence does not open the PR unattended", out)
+        (rs.state_dir(root) / "ledger.json").unlink()
         rc, out = run(root, bash("gh pr create --fill"))
         ok(not deny(out) and "MISSING" in json.dumps(out), "kit off: gh pr create with no stamp -> advisory, not a deny", out)
         rc, out = run(root, bash('echo "gh pr create" && git status'))
@@ -688,7 +930,12 @@ def selftest() -> int:
         stamp("verify", "--note", "no mode")
         rc, out = run(root, bash("gh pr create --fill"), on)
         ok(deny(out) and "INSUFFICIENT" in json.dumps(out), "positive: a mode-less verify stamp fails closed", out)
-        stamp("verify", "--mode", "full", "--note", "selftest")
+        for weaker in ["full", "pre-commit", "ralph"]:
+            stamp("verify", "--mode", weaker, "--note", "selftest")
+            for command in ["gh pr create --fill", "gh pr merge 7 --squash"]:
+                rc, out = run(root, bash(command), on)
+                ok(deny(out) and "INSUFFICIENT" in json.dumps(out), f"positive (CP1-09): a {weaker} stamp never authorizes `{command}`", out)
+        stamp("verify", "--mode", "pre-pr", "--note", "selftest")
         rc, out = run(root, bash("cd sub && gh pr create --fill"), on)
         ok(deny(out) and "`review` evidence is CHANGED" in json.dumps(out), "positive (G2): verify VALID but no review of the current tree -> denied", out)
         rs_cli = [sys.executable, str(HERE.parent / "scripts" / "review_state.py")]
@@ -718,7 +965,7 @@ def selftest() -> int:
         rc, out = run(root, {"hook_event_name": "SubagentStop", "agent_type": "x-reviewer", "agent_id": "ok1", "stop_hook_active": False,
                              "last_assistant_message": "Re-review done.\nFINDINGS: none"}, on)
         rc, out = run(root, bash("cd sub && gh pr create --fill"), on)
-        ok(out == {}, "negative: VALID full-mode stamp -> gh pr create passes (no lessons stamp needed to open a PR)", out)
+        ok(out == {}, "negative: VALID pre-pr stamp -> gh pr create passes (no lessons stamp needed to open a PR)", out)
         rc, out = run(root, bash("gh pr merge 7 --squash"), on)
         ok(deny(out) and "lessons" in json.dumps(out) and "verify" not in json.dumps(out).split("To fix")[0].replace("`lessons`", ""),
            "positive: merge with verify VALID but no lessons review -> denied, naming only the lessons stamp", out)
@@ -730,7 +977,7 @@ def selftest() -> int:
         ok(deny(out) and "lessons" in json.dumps(out), "positive: a GraphQL merge needs the lessons stamp", out)
         stamp("lessons", "--note", "no new lesson")
         rc, out = run(root, bash("gh pr merge 7 --squash"), on)
-        ok(out == {}, "negative: verify (full) + lessons VALID -> merge passes", out)
+        ok(out == {}, "negative: verify (pre-pr) + lessons VALID -> merge passes", out)
         ledger_path = rs.state_dir(root) / "ledger.json"
         good_ledger = ledger_path.read_text()
         ledger_path.write_text("{not json")
@@ -740,15 +987,18 @@ def selftest() -> int:
         (root / "src").mkdir(); (root / "src" / "app.component.ts").write_text("export class A {}\n")
         rc, out = run(root, bash("gh pr merge 7 --squash"), on)
         ok(deny(out) and "CHANGED" in json.dumps(out), "positive: an edit after the stamp -> CHANGED -> merge denied", out)
-        rc, out = run(root, bash('REVIEW_GATE_OVERRIDE="hotfix approved by owner" gh pr merge 7 --squash'), on)
-        ok(not deny(out) and "override" in json.dumps(out), "override with a reason is allowed and noted", out)
-        for shape in ['gh pr create --body "set REVIEW_GATE_OVERRIDE=bypassbypassbypass to skip"',
-                      "cat <<'EOF'\nREVIEW_GATE_OVERRIDE=bypassbypassbypass\nEOF\ngh pr merge 7",
-                      'REVIEW_GATE_OVERRIDE="hotfix approved by owner" gh pr view 1 && gh pr merge 7']:
+        rc, out = run(root, bash("gh pr merge 7 --squash"), {**on, "REVIEW_GATE_OVERRIDE": "hotfix approved by owner"})
+        ok(not deny(out) and "override: hotfix" in json.dumps(out), "override from the hook environment is allowed and noted", out)
+        rc, out = run(root, bash("gh pr merge 7 --squash"), {**on, "REVIEW_GATE_OVERRIDE": "short"})
+        ok(deny(out), "negative: an environment reason under 10 characters is not an override", out)
+        for shape in ['REVIEW_GATE_OVERRIDE="hotfix approved by owner" gh pr merge 7 --squash',
+                      'env REVIEW_GATE_OVERRIDE="hotfix approved by owner" gh pr merge 7',
+                      'export REVIEW_GATE_OVERRIDE="hotfix approved by owner"; gh pr merge 7',
+                      "REVIEW_GATE_OVERRIDE=bypassbypassbypass bash -c 'gh pr merge 7'",
+                      'gh pr create --body "set REVIEW_GATE_OVERRIDE=bypassbypassbypass to skip"']:
             rc, out = run(root, bash(shape), on)
-            ok(deny(out), f"negative: override text not prefixing the gated gh is ignored: {shape[:40]!r}", out)
-        rc, out = run(root, bash('cd sub && REVIEW_GATE_OVERRIDE="hotfix approved by owner" gh pr merge 7'), on)
-        ok(not deny(out), "override prefixing the gated gh after cd && is honoured", out)
+            ok(deny(out), f"negative: override written in the command is ignored: {shape[:40]!r}", out)
+        ok("REVIEW_GATE_OVERRIDE" not in json.dumps(out), "negative: the denial does not name the override variable", out)
         for shape in ["if gh pr create --fill; then echo ok; fi", "x=`gh pr merge 7`", "while true; do gh pr merge 7; done"]:
             rc, out = run(root, bash(shape), on)
             ok(deny(out), f"positive: gated gh after a shell keyword or backtick: {shape[:40]!r}", out)
@@ -785,8 +1035,19 @@ def selftest() -> int:
         rc, out = run(root, {"hook_event_name": "Stop", "stop_hook_active": False}, on)
         ok(out.get("decision") == "block" and "Scope check" in out.get("reason", ""),
            "positive: crossing again after dropping under re-notifies, carried inside a Stop block", out)
-    rc = subprocess.run([sys.executable, __file__], input="not json", capture_output=True, text=True).returncode
-    ok(rc == 0, "malformed stdin exits 0 (never wedges the session)", rc)
+    for label, raw, want in (("malformed", "not json", 2), ("empty", "", 2), ("empty object", "{}", 2),
+                             ("Bash without a command", '{"hook_event_name":"PreToolUse","tool_name":"Bash"}', 2),
+                             ("malformed Stop never blocks", '{"hook_event_name":"Stop",', 0)):
+        rc = subprocess.run([sys.executable, __file__], input=raw, capture_output=True, text=True, timeout=60).returncode
+        ok(rc == want, f"fail posture: {label} -> exit {want}", rc)
+    with tempfile.TemporaryDirectory() as tmp:  # missing helper: a copy of the hook with no ../scripts beside it
+        lone = Path(tmp) / "hooks" / "enforcement-kit.py"
+        lone.parent.mkdir()
+        lone.write_bytes(Path(__file__).read_bytes())
+        for command, want in (("gh pr merge 7", 2), ("ls", 0)):
+            payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command}})
+            rc = subprocess.run([sys.executable, str(lone)], input=payload, capture_output=True, text=True, timeout=60).returncode
+            ok(rc == want, f"missing review_state.py: {command!r} -> exit {want}", rc)
     print("selftest PASS" if fails == 0 else "selftest FAIL")
     return 1 if fails else 0
 

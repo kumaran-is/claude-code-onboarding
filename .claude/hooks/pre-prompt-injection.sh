@@ -11,7 +11,8 @@
 #     legitimate, so they never block.
 #   Write / Edit content is checked for escape sequences only: writing a detector, an eval case or a
 #     security doc that quotes injection phrases is normal work.
-#   Fail open when jq is missing, and say so once per day (marker file in $TMPDIR).
+#   Failure posture: supplementary (not an authorization boundary). Fails open when jq is missing,
+#   and says so once per day (marker file in $TMPDIR).
 #
 # Why the rework: the previous version hard-blocked any command containing "SYSTEM:", "jailbreak",
 # "developer mode", "override:" (so `grep "SYSTEM:" log`, `pytest -k "developer mode"` and commit
@@ -40,6 +41,7 @@ JQ_PROG='
      elif $tool == "WebFetch" then (.tool_input.url // "")
      elif $tool == "Write"    then (.tool_input.content // "")
      elif $tool == "Edit"     then (.tool_input.new_string // "")
+     elif $tool == "NotebookEdit" then (.tool_input.new_source // "")
      else "" end) as $c
   | if ($c | type) != "string" or $c == "" then empty
     elif ($c | test("\u001b[\\[\\]()]")) then "BLOCK\tterminal escape sequence (ESC [, ESC ] or ESC ( ) in \($tool) input - terminal injection"
@@ -109,6 +111,7 @@ selftest() {
   # Positives: deterministic shapes block, with the cause named.
   probe Bash command "echo ${esc}[31mred"; expect_block "ESC [ in Bash command blocks" "terminal escape"
   probe Write content "title ${esc}]0;x"; expect_block "ESC ] in a file write blocks" "terminal escape"
+  probe NotebookEdit new_source "x ${esc}[2J"; expect_block "ESC [ in a notebook cell blocks" "terminal escape"
   printf '{"tool_name":"Bash","tool_input":{"command":"cat a\\u0000.txt"}}' | /bin/bash "$self" >"$tmp/out" 2>"$tmp/err"
   rc=$?; out=$(cat "$tmp/out"); err=$(cat "$tmp/err"); expect_block "NUL byte in Bash command blocks" "NUL byte"
   # Advisories: phrases never block.

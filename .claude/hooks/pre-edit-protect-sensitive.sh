@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# PreToolUse (Write|Edit): block modifications to sensitive files.
+# PreToolUse (Write|Edit|NotebookEdit): block modifications to sensitive files.
 # Exit 0 = allow, Exit 2 = block (reason sent to Claude via stderr).
+# Failure posture: security enforcement, fails CLOSED (no jq or python3, unreadable payload, no path).
+# Both the given path and its symlink target are checked, ignoring case (APFS: .ENV is .env).
 # Env templates (.env.example/.sample/.template/.dist) are allowed: scaffold commands write them with
 # placeholder values; post-edit-secrets-scan.sh still flags a real token written into one.
 # Test: bash .claude/hooks/pre-edit-protect-sensitive.sh --selftest
@@ -23,6 +25,14 @@ selftest() {
 /repo/.env|2|.env files
 /repo/apps/api/.env.local|2|.env files
 /repo/.env.production|2|.env files
+/repo/.ENV|2|.env files
+/repo/.Env.Local|2|.env files
+/repo/.GIT/config|2|.git/ internals
+/repo/keys/Server.PEM|2|key/certificate
+/repo/infra/PROD.TFVARS|2|Terraform
+/repo/Package-Lock.json|2|lock files
+/repo/.env.EXAMPLE|0|
+/repo/.github/CODEOWNERS|0|
 /repo/.git/hooks/pre-commit|2|.git/ internals
 /repo/config/secrets.yaml|2|credential/secret
 /repo/keys/server.pem|2|key/certificate
@@ -91,57 +101,89 @@ EOF_CASES
     echo "  ok   regression: .env still blocked"
   else echo "  FAIL .env regression: exit $qrc $qout"; fail=1; fi
 
+  # symlinks, NotebookEdit and fail-closed controls
+  ln -s "$tmp/.env" "$tmp/src/settings.txt"
+  mkdir -p "$tmp/.git"; ln -s "$tmp/.git" "$tmp/gitdir"
+  ln -s "$tmp/.env" "$tmp/.env.example"
+  ln -s "$tmp/src/app.ts" "$tmp/src/link.ts"
+  expect() { # $1 label, $2 payload, $3 exit, $4 message fragment ("" = silent), $5 PATH
+    qout=$(printf '%s' "$2" | PATH="${5:-$PATH}" CLAUDE_PROJECT_DIR="$tmp" "$BASH" "$self" 2>&1); qrc=$?
+    local ok=0
+    if [ -z "$4" ]; then [ -z "$qout" ] && ok=1; else case "$qout" in *"$4"*) ok=1 ;; esac; fi
+    if [ "$qrc" -eq "$3" ] && [ "$ok" -eq 1 ]; then echo "  ok   $1"; else echo "  FAIL $1 (exit $qrc: $qout)"; fail=1; fi
+  }
+  w() { jq -n --arg f "$1" '{tool_name:"Write",tool_input:{file_path:$f,content:"x"}}'; }
+  nb() { jq -n --arg f "$1" '{tool_name:"NotebookEdit",tool_input:{notebook_path:$f,new_source:"x"}}'; }
+  expect "positive: symlink to .env"                 "$(w "$tmp/src/settings.txt")"  2 ".env files"
+  expect "positive: symlinked .git directory"        "$(w "$tmp/gitdir/config")"     2 ".git/ internals"
+  expect "positive: template name linking to .env"   "$(w "$tmp/.env.example")"      2 ".env files"
+  expect "positive: NotebookEdit under .git"         "$(nb "$tmp/.git/x.ipynb")"     2 ".git/ internals"
+  expect "negative: symlink to ordinary source"      "$(w "$tmp/src/link.ts")"       0 ""
+  expect "negative: ordinary notebook"               "$(nb "$tmp/src/eda.ipynb")"    0 ""
+  expect "fail closed: empty payload"                ""                              2 "fails closed"
+  expect "fail closed: malformed payload"            "not json"                      2 "fails closed"
+  expect "fail closed: no path"                      '{"tool_name":"Write","tool_input":{}}' 2 "fails closed"
+  expect "fail closed: missing jq"                   "$(w "$tmp/src/app.ts")"        2 "needs jq" /nonexistent
+
   rm -rf "$tmp"
   if [ "$fail" -eq 0 ]; then echo "selftest PASS"; else echo "selftest FAIL"; fi
   return "$fail"
 }
 if [ "${1:-}" = "--selftest" ]; then selftest; exit $?; fi
 
+closed() { echo "BLOCKED: pre-edit-protect-sensitive $1; it fails closed." >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || closed "needs jq (install it, e.g. brew install jq)"
+command -v python3 >/dev/null 2>&1 || closed "needs python3 to resolve symlinks (install it)"
+
 # Read the tool input JSON from stdin
 input=$(cat)
-file=$(echo "$input" | jq -r '.tool_input.file_path // .tool_input.path // ""' 2>/dev/null) || file=""
+file=$(printf '%s' "$input" | jq -r '.tool_input | .file_path // .path // .notebook_path // ""' 2>/dev/null) \
+  || closed "cannot parse the hook payload"
+[ -n "$file" ] || closed "got a write with no file path"
 
-# Skip if no file path detected
-[ -z "$file" ] && exit 0
+real=$(python3 -c 'import os,sys; print(os.path.realpath(os.path.join(sys.argv[2], sys.argv[1])))' \
+  "$file" "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null) || closed "cannot resolve the path"
+paths=$(printf '%s\n%s\n' "$file" "$real")
 
 # --- Git internals: hooks, config and objects must change through git, never through file edits ---
-if echo "$file" | grep -qE '(^|/)\.git/'; then
+if echo "$paths" | grep -qiE '(^|/)\.git/'; then
   echo "BLOCKED: Cannot modify .git/ internals via Write/Edit (hooks, config, objects). Use git commands." >&2
   exit 2
 fi
 
 # --- Enforcement-kit evidence: the ledger and stamps are written only by review_state.py and the kit's hooks ---
 # Case-insensitive (APFS) and with // and /./ collapsed, so path spellings do not dodge it.
-if printf '%s\n' "$file" | sed -e 's#//*#/#g' -e 's#/\./#/#g' | grep -qiE '(^|/)(\.claude/state|\.git/claude-state)/'; then
+if printf '%s\n' "$paths" | sed -e 's#//*#/#g' -e 's#/\./#/#g' | grep -qiE '(^|/)(\.claude/state|\.git/claude-state)/'; then
   echo "BLOCKED: .git/claude-state (legacy .claude/state) holds review evidence (ledger, stamps); only review_state.py and the enforcement kit write it." >&2
   exit 2
 fi
 
 # --- Environment and secret files (templates with placeholder values are allowed) ---
-if echo "$file" | grep -qE '(^|/)\.env($|\..+)' && ! echo "$file" | grep -qE '(^|/)\.env\.(example|sample|template|dist)$'; then
+# Per path line, so a template name that links to a real .env is still caught.
+if echo "$paths" | grep -iE '(^|/)\.env($|\..+)' | grep -qivE '(^|/)\.env\.(example|sample|template|dist)$'; then
   echo "BLOCKED: Cannot modify .env files. Edit environment files manually to prevent accidental secret exposure." >&2
   exit 2
 fi
 
-if echo "$file" | grep -qiE '(secrets\.ya?ml|credentials\.json|service[-_]?account.*\.json)'; then
+if echo "$paths" | grep -qiE '(secrets\.ya?ml|credentials\.json|service[-_]?account.*\.json)'; then
   echo "BLOCKED: Cannot modify credential/secret files. Edit these manually." >&2
   exit 2
 fi
 
 # --- Private keys and certificates ---
-if echo "$file" | grep -qE '\.(pem|key|p12|pfx|jks|keystore)$'; then
+if echo "$paths" | grep -qiE '\.(pem|key|p12|pfx|jks|keystore)$'; then
   echo "BLOCKED: Cannot modify key/certificate files. Handle these manually." >&2
   exit 2
 fi
 
 # --- Terraform state and variable files ---
-if echo "$file" | grep -qE '(terraform\.tfvars(\.json)?|terraform\.tfstate(\.backup)?|\.tfvars(\.json)?)$'; then
+if echo "$paths" | grep -qiE '(terraform\.tfvars(\.json)?|terraform\.tfstate(\.backup)?|\.tfvars(\.json)?)$'; then
   echo "BLOCKED: Cannot modify Terraform state/vars files. Edit these manually." >&2
   exit 2
 fi
 
 # --- Cloud provider credential directories ---
-if echo "$file" | grep -qE '(\.aws/credentials|\.kube/config|\.gcloud/)'; then
+if echo "$paths" | grep -qiE '(\.aws/credentials|\.kube/config|\.gcloud/)'; then
   echo "BLOCKED: Cannot modify cloud provider credential files. Edit these manually." >&2
   exit 2
 fi
@@ -150,7 +192,7 @@ fi
 # NOTE: This hook only fires on Write/Edit tools, NOT on Bash.
 # Running package managers via Bash (npm install, flutter pub get, pip install, etc.)
 # correctly updates lock files without triggering this guard.
-if echo "$file" | grep -qE '(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|pubspec\.lock|poetry\.lock|uv\.lock)$'; then
+if echo "$paths" | grep -qiE '(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|pubspec\.lock|poetry\.lock|uv\.lock)$'; then
   echo "BLOCKED: Cannot directly edit lock files via Write/Edit. Use the package manager through Bash instead (e.g., npm install, flutter pub get, pip install, uv sync)." >&2
   exit 2
 fi

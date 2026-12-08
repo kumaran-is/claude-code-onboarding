@@ -37,8 +37,8 @@ if [[ "${1:-}" == "--selftest" ]]; then
   else
     echo "  FAIL settings.json does not register Stop -> stop-next-auto.sh"; FAIL=1
   fi
-  if command -v jq >/dev/null 2>&1 && jq -e '.permissions.defaultMode == "default" and (.permissions.deny | type == "array")' "$SETTINGS" >/dev/null 2>&1; then
-    echo "  ok   regression: settings.json permissions defaultMode default with deny list"
+  if command -v jq >/dev/null 2>&1 && jq -e '(.permissions.defaultMode | . == null or . == "default") and (.permissions.deny | type == "array")' "$SETTINGS" >/dev/null 2>&1; then
+    echo "  ok   regression: settings.json defaultMode unset or default, with deny list"
   else
     echo "  FAIL permissions drifted"; FAIL=1
   fi

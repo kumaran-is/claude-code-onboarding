@@ -357,6 +357,41 @@ p = pathlib.Path("'"$T"'")
   OUT=$(pay | CLAUDE_PROJECT_DIR="$T" bash "$SELF" 2>/dev/null) || true
   if printf '%s' "$OUT" | grep -q '"decision": *"block"' && [[ -f "$T/.claude/ralph-loop.local.md" ]]; then echo "  ok   integrity: mutated verify_cmd hash rejects completion"; else echo "  FAIL mutated verifier completed (out: $OUT)"; FAIL=1; fi
   rm -rf "$T"
+  # End to end: the real /ralph-loop setup block, then this hook, then the real /cancel-ralph block.
+  E=$(cd "$(mktemp -d)" && pwd -P)
+  mkdir -p "$E/project/.claude" "$E/elsewhere"
+  CMDS="$(dirname "$SELF")/../commands"
+  fill() { # $1 = command file; prints its first bash block filled in the way Claude fills it
+    python3 - "$1" "$E/project" <<'PY'
+import re, sys
+text, root = open(sys.argv[1], encoding="utf-8").read(), sys.argv[2]
+block = re.search(r"^```bash\n(.*?)^```$", text, re.S | re.M).group(1).replace("${CLAUDE_PROJECT_DIR}", root)
+for name, value in {"PROMPT": "'fix the thing'", "COMPLETION_PROMISE": "'DONE'",
+                    "VERIFY_CMD": "'test -f fixed.txt'"}.items():
+    block = re.sub(rf"^{name}=.*$", lambda _m: f"{name}={value}", block, flags=re.M)
+sys.stdout.write(block)
+PY
+  }
+  fill "$CMDS/ralph-loop.md" > "$E/setup.sh"
+  fill "$CMDS/cancel-ralph.md" > "$E/cancel.sh"
+  say() { printf '{"role":"assistant","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$1" > "$E/t.jsonl"; }
+  stop() { printf '{"session_id":"e2e-1","transcript_path":"%s"}' "$E/t.jsonl" | CLAUDE_PROJECT_DIR="$E/project" bash "$SELF" 2>/dev/null; }
+  e2e() { if [[ "$1" == 0 ]]; then echo "  ok   e2e: $2"; else echo "  FAIL e2e: $2 (out: $OUT)"; FAIL=1; fi; }
+  # Run from a different directory: only the substituted project root can make the paths agree.
+  OUT=$(cd "$E/elsewhere" && CLAUDE_CODE_SESSION_ID=e2e-1 bash "$E/setup.sh" 2>&1) || true
+  [[ -f "$E/project/.claude/ralph-loop.local.md" ]] && grep -q '^session_id: "e2e-1"$' "$E/project/.claude/ralph-loop.local.md"; e2e $? "setup writes the loop file the hook reads, bound to the session id"
+  say "working"; OUT=$(stop) || true
+  printf '%s' "$OUT" | grep -q '"decision": *"block"' && printf '%s' "$OUT" | grep -q 'update only the notes file'; e2e $? "the loop continues and points at the notes file"
+  OUT=$(cd "$E/elsewhere" && bash "$E/cancel.sh" 2>&1) || true
+  printf '%s' "$OUT" | grep -q 'Active Ralph loop at iteration 2'; e2e $? "/cancel-ralph sees the same loop"
+  say "<promise>DONE</promise>"; OUT=$(stop) || true
+  printf '%s' "$OUT" | grep -q 'DETERMINISTIC VERIFIER FAILED'; e2e $? "a promise before the verifier passes is rejected"
+  : > "$E/project/fixed.txt"; OUT=$(stop) || true
+  [[ ! -f "$E/project/.claude/ralph-loop.local.md" ]] && grep -q 'exit=0' "$E/project/.claude/ralph-state.local.md"; e2e $? "promise plus passing verifier ends the loop and records evidence"
+  sed 's/^SESSION_ID=.*/SESSION_ID="<unfilled>"/' "$E/setup.sh" > "$E/unfilled.sh"
+  OUT=$(cd "$E/elsewhere" && bash "$E/unfilled.sh" 2>&1) || true
+  [[ ! -f "$E/project/.claude/ralph-loop.local.md" ]]; e2e $? "an unfilled SESSION_ID starts no loop"
+  rm -rf "$E"
   if [[ "$FAIL" -eq 0 ]]; then echo "selftest PASS"; else echo "selftest FAIL"; fi
   exit "$FAIL"
 fi
@@ -578,7 +613,7 @@ sed "s/^iteration: .*/iteration: $NEXT_ITERATION/" "$RALPH_STATE_FILE" > "$TEMP_
 mv "$TEMP_FILE" "$RALPH_STATE_FILE"
 
 # Build system message
-STATE_REMINDER="Read .claude/ralph-state.local.md first; update it before ending this iteration. 3 failed attempts on a sub-task = escalate, never retry."
+STATE_REMINDER="Read .claude/ralph-state.local.md (hook-written, do not edit) and your notes file \${TMPDIR:-/tmp}/ralph-notes.md first; update only the notes file before ending this iteration. 3 failed attempts on a sub-task = escalate, never retry."
 if [[ "$COMPLETION_PROMISE" != "null" ]] && [[ -n "$COMPLETION_PROMISE" ]]; then
   SYSTEM_MSG="🔄 Ralph iteration $NEXT_ITERATION / $(if [[ $MAX_ITERATIONS -gt 0 ]]; then echo $MAX_ITERATIONS; else echo '∞'; fi) | Output <promise>$COMPLETION_PROMISE</promise> ONLY when genuinely true | $STATE_REMINDER"
 else

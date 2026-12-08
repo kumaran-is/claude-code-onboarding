@@ -265,7 +265,21 @@ def main() -> int:
         print(f"  FAIL load_rules() from a foreign cwd found {loaded}, expected {enabled}")
         failures += 1
 
-    print("hookify rule selftest " + ("PASS" if failures == 0 else f"FAIL ({failures})"))
+    # Event-field controls: the prompt arrives as `prompt`; a continuing Stop is never blocked again.
+    prompt_rule = Rule(name="prompt-probe", enabled=True, event="prompt", action="block",
+                       conditions=[Condition(field="user_prompt", operator="contains", pattern="ship it")], message="probe")
+    for event, extra, blocks in [("UserPromptSubmit", {"prompt": "ship it"}, True),
+                                 ("UserPromptSubmit", {"prompt": "hello"}, False),
+                                 ("Stop", {"prompt": "ship it", "stop_hook_active": False}, True),
+                                 ("Stop", {"prompt": "ship it", "stop_hook_active": True}, False)]:
+        result = engine.evaluate_rules([prompt_rule], {"hook_event_name": event, **extra})
+        if (result.get("decision") == "block") != blocks:
+            print(f"  FAIL {event} {extra}: expected block={blocks}, got {result}")
+            failures += 1
+        else:
+            print(f"  ok   {event} {extra}: block={blocks}")
+
+    print("hookify rule selftest " +("PASS" if failures == 0 else f"FAIL ({failures})"))
     return 0 if failures == 0 else 1
 
 

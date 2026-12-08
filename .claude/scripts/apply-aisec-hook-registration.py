@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""Idempotent installer: register AISEC PreToolUse hooks and merge a safe permission posture.
+"""Idempotent installer: register the security-enforcement hooks and merge a safe permission posture.
 
 Write/Edit of settings.json is blocked from the agent control plane; this script is the
 authorized installer. Never writes ~/.claude or settings.local.json.
 
   --dry-run   preview material changes; write nothing
-  --check     exit 1 when required matchers, onFailure=block, a safe posture, or local
-              unsafe keys (bypassPermissions, enableAllProjectMcpServers=true) are missing
+  --check     exit 1 when a required hook registration, onFailure=block or a safe posture is
+              missing, or unsafe keys are present (bypassPermissions, unsafe allow rules,
+              enableAllProjectMcpServers=true)
   --apply     merge hooks + permission posture (preserves stronger existing settings)
-  --profile low-risk   optional extra allow rules; never bypassPermissions / never auto
+  --profile low-risk   optional allow rules for exact selftest commands; no wildcards
   --root DIR  project root (default: cwd)
 
-Fresh onboarding: project defaultMode auto is ineffective (Claude Code ≥ 2.1.257) and is
-migrated to default. enableAllProjectMcpServers is set false. bypassPermissions and
-blanket MCP auto-start are conflicts and are not overwritten. --check does not claim
-secure installation readiness while those local keys remain.
+Fresh onboarding leaves permissions.defaultMode unset, so the developer's own mode applies.
+A project value of auto is ineffective (Claude Code ≥ 2.1.257) and is removed; default is
+preserved. enableAllProjectMcpServers is set false. bypassPermissions, unsafe allow rules and
+blanket MCP auto-start are conflicts: reported, not overwritten, nothing written. --check does
+not claim secure installation readiness while those local keys remain.
 Test: python3 .claude/scripts/apply-aisec-hook-registration.py --selftest
 """
 from __future__ import annotations
@@ -27,22 +29,32 @@ import sys
 import tempfile
 from pathlib import Path
 
+
+def _spec(matcher: str | None, suffix: str, *, event: str = "PreToolUse", timeout: int = 10) -> dict:
+    prefix = 'python3 "$CLAUDE_PROJECT_DIR"/' if suffix.endswith(".py") else '"$CLAUDE_PROJECT_DIR"/'
+    return {"event": event, "matcher": matcher, "command_suffix": suffix, "command": prefix + suffix, "timeout": timeout}
+
+
+# Security-enforcement hooks (hook-and-gate-authoring.md): each must be registered with onFailure=block.
 REQUIRED = [
-    {
-        "matcher": "Write|Edit|MultiEdit|Delete|StrReplace",
-        "command_suffix": ".claude/scripts/check-control-plane-edit.py",
-    },
-    {
-        "matcher": "Bash|Shell",
-        "command_suffix": ".claude/scripts/check-control-plane-bash.py",
-    },
-    {
-        "matcher": "mcp__.*",
-        "command_suffix": ".claude/scripts/pre-mcp-failclosed.sh",
-    },
+    _spec("Write|Edit|MultiEdit|Delete|StrReplace", ".claude/scripts/check-control-plane-edit.py"),
+    _spec("Bash|Shell", ".claude/scripts/check-control-plane-bash.py"),
+    _spec("mcp__.*", ".claude/scripts/pre-mcp-failclosed.sh"),
+    _spec("Bash|Agent|Task|Write|Edit|NotebookEdit", ".claude/hooks/enforcement-kit.py", timeout=30),
+    _spec(None, ".claude/hooks/enforcement-kit.py", event="UserPromptSubmit", timeout=30),
+    _spec("SubagentHandback", ".claude/hooks/enforcement-kit.py", event="PostToolUse", timeout=30),
+    _spec("Bash", ".claude/hooks/pre-bash-guard.sh"),
+    _spec("Bash", ".claude/hooks/pre-bash-destructive-restore-guard.sh"),
+    _spec("Write|Edit", ".claude/hooks/pre-edit-protect-sensitive.sh"),
+    _spec("Edit|Write", ".claude/hooks/pre-unicode-injection.sh"),
+    _spec("NotebookEdit", ".claude/hooks/pre-edit-protect-sensitive.sh"),
+    _spec("NotebookEdit", ".claude/hooks/pre-unicode-injection.sh"),
+    _spec("NotebookEdit", ".claude/scripts/check-control-plane-edit.py"),
+    _spec(None, ".claude/hooks/prompt-secret-scan.sh", event="UserPromptSubmit", timeout=5),
 ]
 
 FRESH_DENY = [
+    "Bash(git * --output*)",
     "Read(./**/.env)",
     "Read(./**/.env.*)",
     "Read(./**/*.pem)",
@@ -54,107 +66,97 @@ FRESH_DENY = [
     "Read(./**/*.p12)",
     "Read(./**/*.p8)",
 ]
-FRESH_ALLOW = [
-    "Bash(git status)",
-    "Bash(git diff *)",
-    "Bash(git log *)",
-    "Bash(git rev-parse *)",
-]
+# No git allow rules: Claude Code already runs read-only git without a prompt, and a wildcard
+# such as "git log *" also approves --output=<file>, which writes anywhere in the project.
+FRESH_ALLOW: list[str] = []
 LOW_RISK_ALLOW = [
-    "Bash(python3 .claude/scripts/* --selftest)",
-    "Bash(python3 .claude/scripts/* --check)",
-    "Bash(bash .claude/hooks/* --selftest)",
-    "Bash(bash .claude/scripts/* --selftest)",
+    "Bash(python3 .claude/scripts/control_plane_paths.py --selftest)",
+    "Bash(python3 .claude/scripts/check-control-plane-edit.py --selftest)",
+    "Bash(python3 .claude/scripts/check-control-plane-bash.py --selftest)",
+    "Bash(bash .claude/hooks/pre-bash-guard.sh --selftest)",
+    "Bash(bash .claude/scripts/pre-mcp-failclosed.sh --selftest)",
 ]
 UNSAFE_MODES = {"bypassPermissions"}
 INEFFECTIVE_PROJECT_MODES = {"auto"}
-FRESH_MODE = "default"
 
 
-def entries() -> list[dict]:
-    return [
-        {
-            "matcher": "Write|Edit|MultiEdit|Delete|StrReplace",
-            "hooks": [{
-                "type": "command",
-                "command": 'python3 "$CLAUDE_PROJECT_DIR"/.claude/scripts/check-control-plane-edit.py',
-                "timeout": 10,
-                "onFailure": "block",
-            }],
-        },
-        {
-            "matcher": "Bash|Shell",
-            "hooks": [{
-                "type": "command",
-                "command": 'python3 "$CLAUDE_PROJECT_DIR"/.claude/scripts/check-control-plane-bash.py',
-                "timeout": 10,
-                "onFailure": "block",
-            }],
-        },
-        {
-            "matcher": "mcp__.*",
-            "hooks": [{
-                "type": "command",
-                "command": '"$CLAUDE_PROJECT_DIR"/.claude/scripts/pre-mcp-failclosed.sh',
-                "timeout": 10,
-                "onFailure": "block",
-            }],
-        },
-    ]
+def entry(spec: dict) -> dict:
+    hook = {"type": "command", "command": spec["command"], "timeout": spec["timeout"], "onFailure": "block"}
+    if spec["matcher"] is None:
+        return {"hooks": [hook]}
+    return {"matcher": spec["matcher"], "hooks": [hook]}
 
 
-def command_of(block: dict) -> str:
-    hooks = block.get("hooks") or []
-    if not hooks:
-        return ""
-    return str(hooks[0].get("command") or "")
+def tools_of(matcher: str | None) -> set[str] | None:
+    """Tool names a matcher lists; None means every tool."""
+    if matcher in (None, "", "*"):
+        return None
+    return set(str(matcher).split("|"))
 
 
-def hook0(block: dict) -> dict:
-    hooks = block.get("hooks") or []
-    if not hooks or not isinstance(hooks[0], dict):
-        return {}
-    return hooks[0]
+def hooks_of(block: dict, suffix: str) -> list[dict]:
+    return [h for h in block.get("hooks") or [] if isinstance(h, dict) and suffix in str(h.get("command") or "")]
 
 
-def has_registration(pre: list, spec: dict) -> bool:
-    for block in pre:
-        if block.get("matcher") != spec["matcher"]:
+def enforced(hook: dict) -> bool:
+    return hook.get("onFailure") == "block" and int(hook.get("timeout") or 0) >= 1
+
+
+def has_registration(settings: dict, spec: dict) -> bool:
+    """Every tool the spec names is covered by an enforced hook; a wider existing matcher counts."""
+    want = tools_of(spec["matcher"])
+    have: set[str] = set()
+    for block in (settings.get("hooks") or {}).get(spec["event"]) or []:
+        if not any(enforced(h) for h in hooks_of(block, spec["command_suffix"])):
             continue
-        if spec["command_suffix"] not in command_of(block):
-            continue
-        h0 = hook0(block)
-        return h0.get("onFailure") == "block" and int(h0.get("timeout") or 0) >= 1
-    return False
+        got = tools_of(block.get("matcher"))
+        if got is None:
+            return True
+        have |= got
+    return want is not None and want <= have
+
+
+def label_of(spec: dict) -> str:
+    return f"{spec['command_suffix']} [{spec['matcher'] or spec['event']}]"
 
 
 def missing_hooks(settings: dict) -> list[str]:
-    pre = ((settings.get("hooks") or {}).get("PreToolUse") or [])
-    return [s["command_suffix"] for s in REQUIRED if not has_registration(pre, s)]
+    return [label_of(s) for s in REQUIRED if not has_registration(settings, s)]
+
+
+def enforce(block: dict, spec: dict) -> None:
+    for hook in hooks_of(block, spec["command_suffix"]):
+        hook["onFailure"] = "block"
+        if int(hook.get("timeout") or 0) < 1:
+            hook["timeout"] = spec["timeout"]
 
 
 def apply_hooks(settings: dict) -> list[str]:
-    pre = settings.setdefault("hooks", {}).setdefault("PreToolUse", [])
     added: list[str] = []
-    for spec, block in zip(REQUIRED, entries()):
-        found = False
-        for existing in pre:
-            if spec["command_suffix"] not in command_of(existing):
+    for spec in REQUIRED:
+        if has_registration(settings, spec):
+            continue
+        blocks = settings.setdefault("hooks", {}).setdefault(spec["event"], [])
+        want = tools_of(spec["matcher"])
+        same = narrower = None
+        for block in blocks:
+            if not hooks_of(block, spec["command_suffix"]):
                 continue
-            found = True
-            h0 = hook0(existing)
-            if existing.get("matcher") != spec["matcher"]:
-                existing["matcher"] = spec["matcher"]
-                added.append(spec["command_suffix"] + " matcher->" + spec["matcher"])
-            if h0.get("onFailure") != "block" or "timeout" not in h0:
-                if existing.get("hooks"):
-                    existing["hooks"][0]["onFailure"] = "block"
-                    existing["hooks"][0].setdefault("timeout", 10)
-                added.append(spec["command_suffix"] + " onFailure->block")
-            break
-        if not found:
-            pre.append(block)
-            added.append(spec["command_suffix"])
+            got = tools_of(block.get("matcher"))
+            if got is None or (want is not None and want <= got):
+                same = block
+            elif want is not None and got < want and len(block.get("hooks") or []) == 1:
+                narrower = block
+        if same is not None:
+            enforce(same, spec)
+            added.append(label_of(spec) + " onFailure->block")
+        elif narrower is not None:
+            narrower["matcher"] = spec["matcher"]
+            enforce(narrower, spec)
+            added.append(label_of(spec) + " matcher widened")
+        else:
+            blocks.append(entry(spec))
+            added.append(label_of(spec))
     return added
 
 
@@ -171,17 +173,18 @@ def merge_permissions(settings: dict, *, profile: str | None) -> tuple[list[dict
         reports.append({
             "severity": "conflict",
             "msg": "permissions.defaultMode is bypassPermissions: unsafe and not overwritten. "
-                   "Remediate to default in a human-edited settings.json. Project-level "
+                   "Remove it in a human-edited settings.json. Project-level "
                    "bypassPermissions does not take effect on Claude Code ≥ 2.1.257.",
         })
         conflict = True
-    elif mode in INEFFECTIVE_PROJECT_MODES or mode is None:
+    elif mode in INEFFECTIVE_PROJECT_MODES:
         reports.append({
             "severity": "change",
-            "msg": f"defaultMode {mode!r} → {FRESH_MODE} "
-                   "(project auto/bypassPermissions do not take effect ≥ 2.1.257; default does)",
+            "msg": f"defaultMode {mode!r} removed (no effect at project scope ≥ 2.1.257)",
         })
-        perm["defaultMode"] = FRESH_MODE
+        del perm["defaultMode"]
+    elif mode is None:
+        reports.append({"severity": "keep", "msg": "defaultMode unset (the developer's own permission mode applies)"})
     else:
         reports.append({"severity": "keep", "msg": f"defaultMode {mode!r} preserved"})
 
@@ -193,6 +196,10 @@ def merge_permissions(settings: dict, *, profile: str | None) -> tuple[list[dict
     perm["deny"] = deny
 
     allow = list(perm.get("allow") or [])
+    for rule in allow:
+        if unsafe_allow(str(rule)):
+            reports.append({"severity": "conflict", "msg": f"unsafe allow {rule!r}: not removed; delete it by hand"})
+            conflict = True
     migrating_fresh = (not allow) and (mode in INEFFECTIVE_PROJECT_MODES or mode is None)
     if migrating_fresh:
         for rule in FRESH_ALLOW:
@@ -238,15 +245,47 @@ def merge_mcp_startup(settings: dict) -> tuple[list[dict], bool]:
     return reports, False
 
 
+RUNS_ANY_CODE = {"bash", "sh", "zsh", "dash", "fish", "python", "python3", "node", "nodejs", "deno", "bun", "perl",
+                 "ruby", "php", "npx", "uvx", "eval", "xargs", "sudo"}
+
+
+def unsafe_allow(rule: str) -> bool:
+    """Bare shell approval, a wildcard git rule (also behind env or a path), an interpreter followed
+    only by a wildcard, or a wildcard kit-script rule."""
+    text = rule.strip()
+    if text.replace(" ", "") in {"Bash", "Bash(*)"}:
+        return True
+    if not (text.startswith("Bash(") and text.endswith(")")) or "*" not in text:
+        return False
+    inner = text[len("Bash("):-1]
+    if ".claude/scripts/*" in inner or ".claude/hooks/*" in inner:
+        return True
+    words = inner.split()
+    if words and os.path.basename(words[0]) == "env":
+        words = words[1:]
+        while words and (words[0].startswith("-") or "=" in words[0]):
+            words = words[1:]
+    if not words or not words[0].strip("*:"):
+        return True  # the command itself is a wildcard: **, * *, *:*, env *
+    head, _, tail = os.path.basename(words[0]).partition(":")
+    name = head.split("*")[0]
+    if name == "git":
+        return True
+    rest = ([tail] if tail else []) + words[1:]
+    return name in RUNS_ANY_CODE and all(word.strip("*:") in {"", "-c", "-e"} for word in rest)
+
+
 def check_posture(settings: dict) -> list[str]:
     fails: list[str] = []
+    allow_rules = (settings.get("permissions") or {}).get("allow") or []
+    fails.extend("unsafe allow " + rule for rule in allow_rules if unsafe_allow(str(rule)))
     fails.extend("missing " + m for m in missing_hooks(settings))
     perm = settings.get("permissions") or {}
     mode = perm.get("defaultMode")
     if mode in UNSAFE_MODES:
         fails.append("unsafe defaultMode bypassPermissions")
     if mode in INEFFECTIVE_PROJECT_MODES:
-        fails.append("ineffective project defaultMode auto (migrate to default)")
+        fails.append("ineffective project defaultMode auto (remove it)")
     deny = perm.get("deny") or []
     for rule in FRESH_DENY:
         if rule not in deny:
@@ -279,10 +318,15 @@ def local_conflicts(root: Path) -> list[str]:
     out: list[str] = []
     perm = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
     mode = perm.get("defaultMode")
+    out.extend(
+        f"CONFLICT .claude/settings.local.json unsafe allow {rule}; not overwritten; remove it by hand"
+        for rule in (perm.get("allow") or [])
+        if unsafe_allow(str(rule))
+    )
     if mode in UNSAFE_MODES:
         out.append(
             "CONFLICT .claude/settings.local.json defaultMode bypassPermissions; "
-            "not overwritten; remediate to default before claiming secure installation"
+            "not overwritten; remove it before claiming secure installation"
         )
     if data.get("enableAllProjectMcpServers") is True:
         out.append(
@@ -372,10 +416,30 @@ def selftest() -> int:
     added, reports, conflict = apply_to(live, profile=None)
     dump_settings(fixture, live)
     data = load_settings(fixture)
-    check("positive: apply registers all three matchers", not missing_hooks(data), str(missing_hooks(data)))
-    check("positive: defaultMode migrated auto→default", data["permissions"]["defaultMode"] == "default")
+    check("positive: apply registers every required hook", not missing_hooks(data), str(missing_hooks(data)))
+    check("positive: ineffective project auto removed", "defaultMode" not in data["permissions"])
+    for spec in REQUIRED:
+        planted = json.loads(json.dumps(data))
+        for block in planted["hooks"][spec["event"]]:
+            if tools_of(block.get("matcher")) == tools_of(spec["matcher"]):
+                for hook in hooks_of(block, spec["command_suffix"]):
+                    del hook["onFailure"]
+        check(f"check fails without onFailure on {label_of(spec)}", any(label_of(spec) in f for f in check_posture(planted)))
     check("positive: secret Read denies present", all(r in data["permissions"]["deny"] for r in FRESH_DENY))
-    check("positive: narrow git allow on fresh auto", "Bash(git status)" in data["permissions"]["allow"])
+    check("negative: fresh apply adds no allow rules", not data["permissions"].get("allow"))
+    check("positive: git --output deny present", "Bash(git * --output*)" in data["permissions"]["deny"])
+    for bad in ("Bash", "Bash(*)", "Bash(git log *)", "Bash(git diff *)", "Bash(git:*)", "Bash(git*)", "Bash(git log:*)",
+                " Bash(git log *)", "Bash( git log *)", "Bash(env git log *)", "Bash(env GIT_PAGER=cat git log *)",
+                "Bash(/usr/bin/git log *)", "Bash(bash .claude/scripts/* --selftest)",
+                "Bash(**)", "Bash(* *)", "Bash(*:*)", "Bash(env *)", "Bash(python3 *)", "Bash(python3:*)",
+                "Bash(python3 -c *)", "Bash(node *)", "Bash(bash:*)", "Bash(sudo *)"):
+        planted = json.loads(json.dumps(data))
+        planted["permissions"]["allow"] = [bad]
+        check(f"check fails on allow {bad}", any(bad in f for f in check_posture(planted)), str(check_posture(planted)))
+    clean = json.loads(json.dumps(data))
+    clean["permissions"]["allow"] = ["Bash(git status)", "Bash(npm test)", "Bash(gitleaks detect *)",
+                                     "Bash(python3 -m pytest *)", "Bash(npm run *)"]
+    check("check accepts exact allow rules", check_posture(clean) == [], str(check_posture(clean)))
     check("positive: fresh apply sets enableAllProjectMcpServers false", data.get("enableAllProjectMcpServers") is False)
     check("no conflict on fresh auto", conflict is False)
     added2, _, _ = apply_to(data, profile=None)
@@ -392,7 +456,11 @@ def selftest() -> int:
     dump_settings(migrate, mdata)
     migrated = load_settings(migrate)
     check("migrate Bash→Bash|Shell and Write matcher to include Delete|StrReplace", not missing_hooks(migrated), str(missing_hooks(migrated)))
-    check("onFailure block after migrate", all(has_registration(migrated["hooks"]["PreToolUse"], s) for s in REQUIRED))
+    check("onFailure block after migrate", all(has_registration(migrated, s) for s in REQUIRED))
+    check(
+        "migrate widens the old Bash registration instead of adding a second one",
+        sum(1 for b in migrated["hooks"]["PreToolUse"] if hooks_of(b, "check-control-plane-bash.py")) == 1,
+    )
 
     existing = tmp / "existing.json"
     existing.write_text(json.dumps({
@@ -406,6 +474,7 @@ def selftest() -> int:
     edata = load_settings(existing)
     _, ereports, _ = apply_to(edata, profile=None)
     check("existing default preserved", edata["permissions"]["defaultMode"] == "default")
+    check("existing default reported", any("'default' preserved" in r["msg"] for r in ereports), str(ereports))
     check("existing extra deny preserved", "Bash(rm -rf *)" in edata["permissions"]["deny"])
     check("existing allow not expanded", edata["permissions"]["allow"] == ["Bash(git status)"])
 
@@ -442,12 +511,11 @@ def selftest() -> int:
 
     profiled = json.loads(original)
     apply_to(profiled, profile="low-risk")
-    check(
-        "low-risk profile adds bounded selftest allow",
-        "Bash(python3 .claude/scripts/* --selftest)" in profiled["permissions"]["allow"],
-    )
-    check("low-risk never sets bypassPermissions", profiled["permissions"]["defaultMode"] != "bypassPermissions")
-    check("low-risk never sets auto", profiled["permissions"]["defaultMode"] != "auto")
+    added_rules = profiled["permissions"]["allow"]
+    check("low-risk profile adds the exact selftest commands", added_rules == LOW_RISK_ALLOW, str(added_rules))
+    check("low-risk rules hold no wildcard", not any("*" in r for r in added_rules))
+    check("low-risk never sets bypassPermissions", profiled["permissions"].get("defaultMode") != "bypassPermissions")
+    check("low-risk never sets auto", profiled["permissions"].get("defaultMode") != "auto")
     check("low-risk never sets enableAllProjectMcpServers true", profiled.get("enableAllProjectMcpServers") is not True)
     try:
         parse_args(["--check", "--apply"])
@@ -477,7 +545,7 @@ def selftest() -> int:
         rc, out = invoke(["--apply", "--root", str(root)])
         applied = load_settings(root / ".claude" / "settings.json")
         check("fixture fresh --apply exit 0", rc == 0, out)
-        check("fixture fresh --apply writes defaultMode default", applied["permissions"]["defaultMode"] == "default")
+        check("fixture --apply removes project auto", "defaultMode" not in applied["permissions"])
         check("fixture fresh --apply writes enableAllProjectMcpServers false", applied.get("enableAllProjectMcpServers") is False)
         check("fixture fresh --apply registers hooks", not missing_hooks(applied), str(missing_hooks(applied)))
         before = (root / ".claude" / "settings.json").read_text(encoding="utf-8")
@@ -486,6 +554,22 @@ def selftest() -> int:
         check("fixture idempotent --apply does not rewrite", before == after and rc2 == 0, out2)
         rc3, out3 = invoke(["--check", "--root", str(root)])
         check("fixture --check passes after fresh apply", rc3 == 0, out3)
+
+        unset_root = root / "unset"
+        write_project(unset_root, {"hooks": {}})
+        rc, out = invoke(["--apply", "--root", str(unset_root)])
+        unset = load_settings(unset_root / ".claude" / "settings.json")
+        check("fixture fresh --apply leaves defaultMode absent", rc == 0 and "defaultMode" not in unset["permissions"], out)
+        rc, out = invoke(["--check", "--root", str(unset_root)])
+        check("fixture --check accepts an absent defaultMode", rc == 0, out)
+
+        allow_root = root / "conflict-allow"
+        write_project(allow_root, {"permissions": {"allow": ["Bash(env git log *)"]}, "hooks": {}})
+        original_allow = (allow_root / ".claude" / "settings.json").read_text(encoding="utf-8")
+        rc, out = invoke(["--apply", "--root", str(allow_root)])
+        check("fixture --apply unsafe allow exits 1", rc == 1 and "unsafe allow" in out, out)
+        check("fixture --apply unsafe allow writes nothing",
+              (allow_root / ".claude" / "settings.json").read_text(encoding="utf-8") == original_allow)
 
         merge_root = root / "merge"
         write_project(merge_root, {
@@ -501,6 +585,7 @@ def selftest() -> int:
         merged = load_settings(merge_root / ".claude" / "settings.json")
         check("fixture merge extra deny preserved", "Bash(rm -rf *)" in merged["permissions"]["deny"], out)
         check("fixture merge allow not expanded", merged["permissions"]["allow"] == ["Bash(git status)"], out)
+        check("fixture merge default preserved", merged["permissions"]["defaultMode"] == "default", out)
         check("fixture merge MCP false preserved", merged.get("enableAllProjectMcpServers") is False)
 
         conflict_root = root / "conflict-bypass"
@@ -561,6 +646,11 @@ def selftest() -> int:
         check("fixture --check local bypassPermissions exits 1", rc == 1 and "bypassPermissions" in out, out)
         check("fixture --check does not write local bypassPermissions", (local_bypass / ".claude" / "settings.local.json").read_text(encoding="utf-8") == local_bypass_before)
 
+        local_allow = root / "local-allow"
+        write_project(local_allow, applied, {"permissions": {"allow": ["Bash(git log:*)"]}})
+        rc, out = invoke(["--check", "--root", str(local_allow)])
+        check("fixture --check local unsafe allow exits 1", rc == 1 and "unsafe allow" in out, out)
+
     print("selftest PASS" if fail == 0 else "selftest FAIL")
     return 1 if fail else 0
 
@@ -614,8 +704,8 @@ def main(argv: list[str]) -> int:
                 print(w)
             return 1
         print(
-            "ok AISEC PreToolUse matchers registered; permission posture is default "
-            "(not auto/bypassPermissions); no blanket MCP auto-start in local or committed settings"
+            "ok security hooks registered with onFailure=block; no bypassPermissions, project auto or "
+            "unsafe allow; no blanket MCP auto-start in local or committed settings"
         )
         for w in warns:
             print(w)

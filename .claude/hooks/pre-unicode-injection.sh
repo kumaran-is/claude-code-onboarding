@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# PreToolUse (Edit|Write): block invisible or control characters that can hide instructions in
-# written content. Exit 2 = block (reason on stderr), exit 0 = allow.
+# PreToolUse (Edit|Write|NotebookEdit): block invisible or control characters that can hide
+# instructions in written content. Exit 2 = block (reason on stderr), exit 0 = allow.
+# Failure posture: security enforcement, fails CLOSED (no jq, unreadable or empty payload).
 #
 # Blocks: zero-width chars (U+200B-U+200D, U+FEFF), bidi overrides/isolates (U+202A-U+202E,
 # U+2066-U+2069), NUL, Unicode tag chars (U+E0000-U+E007F), ANSI escape sequences (ESC [ ] or ().
@@ -16,9 +17,12 @@ set -uo pipefail
 
 # Prints the first finding (category) for the tool input on stdin, or nothing.
 CLASSIFY='
-(.tool_name // "") as $t
+if length != 1 or (.[0].tool_name | type) != "string" or (.[0].tool_input | type) != "object"
+then error("bad payload") else .[0] end
+| .tool_name as $t
 | (if $t == "Write" then (.tool_input.content // "")
    elif $t == "Edit" then (.tool_input.new_string // "")
+   elif $t == "NotebookEdit" then (.tool_input.new_source // "")
    else "" end) as $c
 | ($c | explode) as $cp
 | if any($cp[]; (. >= 8203 and . <= 8205) or . == 65279) then "zero-width"
@@ -31,18 +35,16 @@ CLASSIFY='
   else empty end'
 
 run_hook() {
-  local input finding marker
-  input=$(cat)
+  local input finding
   if ! command -v jq >/dev/null 2>&1; then
-    marker="${TMPDIR:-/tmp}/claude-unicode-hook-nojq"
-    if [ ! -f "$marker" ]; then
-      : > "$marker" 2>/dev/null
-      echo "pre-unicode-injection: jq not found; Unicode injection checks are DISABLED until jq is installed." >&2
-      return 1 # non-blocking error: shown once, the edit proceeds
-    fi
-    return 0
+    echo "BLOCKED: pre-unicode-injection needs jq and fails closed. Install jq (e.g. brew install jq)." >&2
+    return 2
   fi
-  finding=$(printf '%s' "$input" | jq -r "$CLASSIFY" 2>/dev/null) || finding=""
+  input=$(cat)
+  if ! finding=$(printf '%s' "$input" | jq -rs "$CLASSIFY" 2>/dev/null); then
+    echo "BLOCKED: pre-unicode-injection cannot parse the hook payload; it fails closed." >&2
+    return 2
+  fi
   case "$finding" in
     zero-width) echo "BLOCKED: zero-width character (U+200B-U+200D or U+FEFF) in the written content. It can hide instructions." >&2; return 2 ;;
     bidi) echo "BLOCKED: bidirectional override/isolate character (U+202A-U+202E or U+2066-U+2069). It can disguise code or commands." >&2; return 2 ;;
@@ -86,6 +88,16 @@ selftest() {
   check "negative: plain ASCII and accented Latin pass silently" Write "$(printf 'caf\303\251 r\303\251sum\303\251 \\033[ text')" 0 ""
   check "negative: CJK and emoji pass silently" Write "$(printf '\346\227\245\346\234\254 \360\237\230\200')" 0 ""
   check "negative: other tools ignored" Read "$(printf 'a\342\200\213b')" 0 ""
+  out=$(jq -n --arg c "$(printf 'a\342\200\213b')" '{tool_name:"NotebookEdit",tool_input:{notebook_path:"/x/a.ipynb",new_source:$c}}' | "$BASH" "$self" 2>&1); rc=$?
+  if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -qF "zero-width"; then echo "  ok   positive: NotebookEdit source is checked"; else echo "  FAIL notebook (exit $rc: $out)"; fail=1; fi
+  closed() { # $1 label, $2 payload, $3 PATH
+    out=$(printf '%s' "$2" | PATH="$3" /bin/bash "$self" 2>&1); rc=$?
+    if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -qF "fails closed"; then echo "  ok   $1"; else echo "  FAIL $1 (exit $rc: $out)"; fail=1; fi
+  }
+  closed "fail closed: empty payload" '' "$PATH"
+  closed "fail closed: malformed payload" 'not json' "$PATH"
+  closed "fail closed: object without tool_name" '{}' "$PATH"
+  closed "fail closed: missing jq" '{"tool_name":"Write","tool_input":{"content":"a"}}' /nonexistent
   if [ "$fail" -eq 0 ]; then echo "selftest PASS"; else echo "selftest FAIL"; fi
   return "$fail"
 }

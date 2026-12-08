@@ -3,7 +3,7 @@
 # per-command scaffold authorization.
 #
 # Why: new projects must come from the scaffold commands (standard structure, pinned versions, design
-# system). Sub-agents run headlessly, cannot invoke slash commands, and used to fall back to a raw
+# system). Sub-agents used to fall back to a raw
 # `flutter create`, skipping that structure.
 #
 # Authorization (the scaffold commands do this themselves in their first step):
@@ -77,7 +77,7 @@ New projects must come from the scaffold command. In the MAIN session run the Sk
     skill: "$2"   args: "<project-name>"
 The scaffold command itself runs the raw creator with an explicit marker:
     CC_SCAFFOLD=$2 $1 ...
-Sub-agents cannot invoke slash commands: run the scaffold first, then hand them the scaffolded path.
+Do not delegate scaffolding: run it in the main session, then hand sub-agents the scaffolded path.
 See .claude/skills/subagent-driven-development/reference/orchestration-and-context.md (Orchestrator Pre-Flight).
 EOF
   exit 2

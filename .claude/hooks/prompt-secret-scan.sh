@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # UserPromptSubmit: Scan user prompt for secrets before Claude processes it.
 # Exit 0 = allow, Exit 2 = block (stderr shown to user; Claude never sees the message).
+# Failure posture: security enforcement, fails CLOSED (no jq, unreadable payload, broken pattern table).
 # Token shapes come from the shared table (`post-edit-secrets-scan.sh --patterns`), so every scanner agrees.
 # Two classes are skipped here because they are common and harmless in chat: connection strings
 # (local dev database URLs with a sample user and password) and bearer examples. JWT-shaped strings are not in the table.
@@ -36,23 +37,28 @@ if [ "${1:-}" = "--selftest" ]; then
   check "negative: a dev connection string in chat is not blocked" "use postgres""://postgres:postgres@localhost:5432/app" 0 ""
   tmpd=$(mktemp -d); mkdir -p "$tmpd/h"; cp "$self" "$tmpd/h/"
   out=$(jq -n --arg p "AK""IA$(printf 'Q%.0s' $(seq 1 16))" '{prompt:$p}' | /bin/bash "$tmpd/h/$(basename "$self")" 2>/dev/null); rc=$?
-  if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF "NOT checked"; then echo "  ok   missing shared table -> says NOT checked (never silent)"
-  else echo "  FAIL missing table (rc=$rc out=$out)"; fail=1; fi
+  closed() { # $1 label, $2 hook, $3 payload, $4 PATH
+    out=$(printf '%s' "$3" | PATH="$4" /bin/bash "$2" 2>&1); rc=$?
+    if [ "$rc" -eq 2 ] && printf '%s' "$out" | grep -qF "fails closed"; then echo "  ok   $1"
+    else echo "  FAIL $1 (rc=$rc out=$out)"; fail=1; fi
+  }
+  closed "fail closed: missing shared table" "$tmpd/h/$(basename "$self")" '{"prompt":"hello"}' "$PATH"
   printf '#!/usr/bin/env bash\necho "no tabs"\n' > "$tmpd/h/post-edit-secrets-scan.sh"
-  out=$(jq -n --arg p "AK""IA$(printf 'Q%.0s' $(seq 1 16))" '{prompt:$p}' | /bin/bash "$tmpd/h/$(basename "$self")" 2>/dev/null); rc=$?
-  if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -qF "NOT checked"; then echo "  ok   malformed table (no usable rows) -> says NOT checked"
-  else echo "  FAIL malformed table (rc=$rc out=$out)"; fail=1; fi
+  closed "fail closed: table with no usable rows" "$tmpd/h/$(basename "$self")" '{"prompt":"hello"}' "$PATH"
+  closed "fail closed: empty payload" "$self" '' "$PATH"
+  closed "fail closed: malformed payload" "$self" 'not json' "$PATH"
+  closed "fail closed: payload without a prompt" "$self" '{}' "$PATH"
+  closed "fail closed: missing jq" "$self" '{"prompt":"hello"}' /nonexistent
   rm -rf "$tmpd"
   if [ "$fail" -eq 0 ]; then echo "selftest PASS"; else echo "selftest FAIL"; fi
   exit "$fail"
 fi
 
+closed() { echo "BLOCKED: prompt secret scan $1; it fails closed, so the prompt was not sent." >&2; exit 2; }
+command -v jq >/dev/null 2>&1 || closed "needs jq (install it in your terminal, e.g. brew install jq)"
 input=$(cat)
-if ! command -v jq >/dev/null 2>&1; then  # static JSON: never silent when the scan cannot run
-  printf '%s\n' '{"systemMessage": "Prompt secret scan NOT checked: jq not found."}'
-  exit 0
-fi
-prompt=$(echo "$input" | jq -r '.prompt // ""' 2>/dev/null) || prompt=""
+prompt=$(printf '%s' "$input" | jq -rs 'if length == 1 and (.[0].prompt | type) == "string" then .[0].prompt else error("bad payload") end' 2>/dev/null) \
+  || closed "cannot parse the hook payload"
 
 [ -z "$prompt" ] && exit 0
 
@@ -60,8 +66,7 @@ SCANNER="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/post-edit-secrets-scan.sh
 patterns=$("$BASH" "$SCANNER" --patterns 2>/dev/null) || patterns=""
 rows=$(printf '%s\n' "$patterns" | grep -c '	' || true)
 if [ "${rows:-0}" -lt 15 ] || ! printf '%s\n' "$patterns" | grep -q '^AWS Access Key'; then
-  jq -n '{systemMessage: "Prompt secret scan NOT checked: the shared pattern table (.claude/hooks/post-edit-secrets-scan.sh) is missing or broken."}'
-  exit 0
+  closed "cannot load its pattern table (restore .claude/hooks/post-edit-secrets-scan.sh)"
 fi
 while IFS="	" read -r label re; do
   [ -n "$re" ] || continue

@@ -79,6 +79,9 @@ class RuleEngine:
             combined_message = "\n\n".join(messages)
 
             if hook_event == 'Stop':
+                if input_data.get('stop_hook_active'):
+                    # Already continuing because of a stop hook: report, do not block again.
+                    return {"systemMessage": combined_message}
                 return {
                     "decision": "block",
                     "reason": combined_message,
@@ -177,7 +180,7 @@ class RuleEngine:
             if field == 'reason':
                 return input_data.get('reason', '')
             elif field == 'user_prompt':
-                return input_data.get('user_prompt', '')
+                return input_data.get('prompt', '')  # the UserPromptSubmit input field
             elif field == 'transcript':
                 transcript_path = input_data.get('transcript_path')
                 if transcript_path:

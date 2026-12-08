@@ -94,6 +94,27 @@ def is_enabled(root: Path) -> bool:
     return os.environ.get("CLAUDE_ENFORCEMENT_KIT") == "1" or (state_dir(root) / "enabled").is_file()
 
 
+def auto_marker(root: Path, session: str, kind: str) -> Path:
+    """Per-session markers for `/next --auto`: `requested` (the user typed it) and `planned` (plan reviewed).
+    Only hooks write them; they live outside the per-branch folders because the run starts on the base branch."""
+    return state_base(root) / "next-auto-sessions" / f"{re.sub(r'[^A-Za-z0-9._-]', '_', session)}.{kind}"
+
+
+def mark_auto(root: Path, session: str, kind: str, note: str = "") -> None:
+    path = auto_marker(root, session, kind)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"at": time.time(), "note": note}) + "\n")
+
+
+def is_auto(root: Path, session: str) -> bool:
+    return bool(session) and auto_marker(root, session, "requested").is_file()
+
+
+def plan_pending(root: Path, session: str) -> bool:
+    """An unattended run that has not had its independent plan review yet."""
+    return is_auto(root, session) and not auto_marker(root, session, "planned").is_file()
+
+
 @contextlib.contextmanager
 def ledger(root: Path, write: bool = False):
     """Yield the ledger dict under an exclusive lock; persist atomically when write=True."""
@@ -220,7 +241,8 @@ def fingerprint(root: Path, scope: list[str] | None = None) -> str:
     files in scope (.gitignore respected). Hashed in Python from the -z list, so odd file names are exact.
     The index is never written."""
     import hashlib
-    spec = (scope or ["."]) + [":(exclude).claude/state"]
+    # docs/approvals holds the human-saved Security Lock: saving it must not invalidate verify/review evidence.
+    spec = (scope or ["."]) + [":(exclude).claude/state", ":(exclude)docs/approvals"]
     out = subprocess.run(["git", "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", *spec], cwd=root,
                          capture_output=True, timeout=GIT_BUDGET_S)
     if out.returncode != 0:
@@ -539,6 +561,12 @@ def selftest() -> int:
             ok(stamp_check(root, "verify", full)[0] == "VALID", "negative: a pre-pr stamp satisfies the gate")
             stamp_write(root, "verify", "pytest 12 passed")
             ok(stamp_check(root, "verify")[0] == "VALID", "negative: unchanged tree -> VALID")
+            (root / "docs" / "approvals").mkdir(parents=True)
+            (root / "docs" / "approvals" / "security-x.md").write_text("lock\n")
+            ok(stamp_check(root, "verify")[0] == "VALID", "negative: saving the Security Lock does not invalidate")
+            (root / "docs" / "other.md").write_text("x\n")
+            ok(stamp_check(root, "verify")[0] == "CHANGED", "positive: any other new docs file -> CHANGED")
+            (root / "docs" / "other.md").unlink()
             (root / "ignored.log").write_text("noise")
             ok(stamp_check(root, "verify")[0] == "VALID", "negative: a gitignored file does not invalidate")
             (root / "b.txt").write_text("new untracked\n")

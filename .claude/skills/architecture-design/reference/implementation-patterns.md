@@ -248,8 +248,13 @@ class OrderRepositoryPort(ABC):
 
 class PaymentGatewayPort(ABC):
     @abstractmethod
-    async def charge(self, amount: float, customer_id: str) -> PaymentResult:
-        pass
+    async def charge(
+        self, amount_minor: int, customer_id: str, payment_method_id: str, idempotency_key: str
+    ) -> PaymentResult:
+        """amount_minor is an integer in minor units (cents). Money is never a float."""
+
+class PaymentPendingError(Exception):
+    """Not settled yet (e.g. 3-D Secure): the order stays pending."""
 
 class NotificationPort(ABC):
     @abstractmethod
@@ -273,10 +278,19 @@ class OrderService:
         if not order.is_valid():
             return OrderResult(success=False, error="Invalid order")
 
+        # Persist the pending order BEFORE charging: a crash or timeout then leaves a record to
+        # reconcile (webhook or sweep). Retries reuse order.id, so the provider charges once.
+        await self.orders.save(order)
+
         payment = await self.payments.charge(
-            amount=order.total, customer_id=order.customer_id
+            amount_minor=order.total_minor,
+            customer_id=order.customer_id,
+            payment_method_id=order.payment_method_id,
+            idempotency_key=f"order-{order.id}",
         )
         if not payment.success:
+            order.mark_as_payment_failed()
+            await self.orders.save(order)
             return OrderResult(success=False, error="Payment failed")
 
         order.mark_as_paid()
@@ -294,24 +308,37 @@ class OrderService:
 class StripePaymentAdapter(PaymentGatewayPort):
     def __init__(self, api_key: str):
         import stripe
-        stripe.api_key = api_key
         self.stripe = stripe
+        self.client = stripe.StripeClient(api_key)
 
-    async def charge(self, amount: float, customer_id: str) -> PaymentResult:
+    async def charge(
+        self, amount_minor: int, customer_id: str, payment_method_id: str, idempotency_key: str
+    ) -> PaymentResult:
         try:
-            charge = self.stripe.Charge.create(
-                amount=int(amount * 100),  # cents
-                currency="usd",
-                customer=customer_id
+            # *_async needs httpx or aiohttp installed; a sync call here would block the event loop
+            intent = await self.client.v1.payment_intents.create_async(
+                {
+                    "amount": amount_minor,
+                    "currency": "usd",
+                    "customer": customer_id,
+                    "payment_method": payment_method_id,
+                    "payment_method_types": ["card"],
+                    "confirm": True,
+                },
+                {"idempotency_key": idempotency_key},
             )
-            return PaymentResult(success=True, transaction_id=charge.id)
         except self.stripe.CardError as e:  # top-level in stripe 17; stripe.error is only an alias
             return PaymentResult(success=False, error=e.code)  # provider code, not provider message
+        if intent.status != "succeeded":
+            raise PaymentPendingError(intent.status)
+        return PaymentResult(success=True, transaction_id=intent.id)
 
 
 # Test adapter: Mock (no external dependencies — use in unit tests)
 class MockPaymentAdapter(PaymentGatewayPort):
-    async def charge(self, amount: float, customer_id: str) -> PaymentResult:
+    async def charge(
+        self, amount_minor: int, customer_id: str, payment_method_id: str, idempotency_key: str
+    ) -> PaymentResult:
         return PaymentResult(success=True, transaction_id="mock-txn-123")
 ```
 

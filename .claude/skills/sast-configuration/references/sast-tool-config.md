@@ -198,14 +198,15 @@ flutter analyze --fatal-infos --fatal-warnings
 risk_score = min(100, CRITICAL x 10 + HIGH x 7 + MEDIUM x 4 + LOW x 1)
 ```
 
-### Severity Thresholds
+### Verdict (severity decides, not the score)
 
-| Score Range | Risk Level | Required Action |
-|-------------|-----------|-----------------|
-| 0-20 | Low | Review in next sprint |
-| 21-50 | Medium | Fix before next release |
-| 51-80 | High | Fix before merge |
-| 81-100 | Critical | Block merge, fix immediately |
+The score only tracks trend between runs: one CRITICAL scores 10, so score bands would defer it.
+
+| Highest open finding | Verdict | Required Action |
+|----------------------|---------|-----------------|
+| CRITICAL | BLOCK | Fix before merge |
+| HIGH, or a scanner BLOCKED / NOT RUN | NEEDS_REVIEW | Fix, or justify each HIGH in the PR |
+| MEDIUM / LOW only | APPROVE with advisories | Track MEDIUMs as follow-ups |
 
 ### Severity Mapping Across Tools
 

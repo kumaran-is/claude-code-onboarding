@@ -1,7 +1,6 @@
 ---
 name: codebase-onboarding
-description: "Analyse an unfamiliar repository and produce an architecture map, entry points, conventions and a tailored CLAUDE.md. Use when joining a repo or generating/refreshing CLAUDE.md. Not for explaining one file (code-explainer)."
-allowed-tools: Glob, Grep, Read, Bash, Write
+description: "Map an unfamiliar repository: architecture, entry points, conventions, CLAUDE.md. Not for one file."
 metadata:
   triggers: analyze codebase, onboard to project, generate CLAUDE.md, understand project structure, map architecture, new repository, joining new team
   related-skills: architecture-design, java-spring-api, nestjs-api, python-dev, angular-spa, flutter-mobile
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: analysis
   output-format: report
-last-reviewed: "2026-03-29"
+  last-reviewed: "2026-03-29"
 ---
 
 ## Iron Law

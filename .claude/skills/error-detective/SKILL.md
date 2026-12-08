@@ -1,7 +1,6 @@
 ---
 name: error-detective
 description: "Runtime error investigation from logs, stack traces and production errors: extract, cluster, correlate trace IDs and rank root-cause hypotheses with log evidence. Use when a running service fails or a ticket has a stack trace. Not for source review of error handling (silent-failure-hunter) or local test failures (systematic-debugging)."
-allowed-tools: Read, Grep, Glob, Bash
 agent: error-detective
 context: fork
 metadata:
@@ -11,7 +10,7 @@ metadata:
   role: specialist
   scope: investigation
   output-format: report
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law
@@ -24,7 +23,7 @@ Thin entry point: this skill forks into the `error-detective` agent ([`.claude/a
 
 ## Task for the forked agent
 
-1. Scope: `$ARGUMENTS`. If empty, use the working-tree changes: `git diff --name-only HEAD` plus untracked files from `git status --porcelain`. If both are empty, report "No changes detected" and the paths searched.
+1. Scope: `$ARGUMENTS`. If empty, use the whole branch plus the working tree: `git diff --name-only "$(git merge-base HEAD origin/develop || git merge-base HEAD develop)"` (the PR's base if not `develop`) plus untracked files from `git ls-files --others --exclude-standard`. An empty scope or no merge-base is NOT RUN: report it with the paths searched.
 2. Follow the `error-detective` agent instructions end to end on that scope.
 3. Cite file:line for every finding and end with the agent's verdict line. Mark any test or check you did not run in this session as NOT RUN.
 

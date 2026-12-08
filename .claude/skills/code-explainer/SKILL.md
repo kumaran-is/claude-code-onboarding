@@ -2,7 +2,6 @@
 name: code-explainer
 model: haiku
 description: "Explain a piece of code for handoff or onboarding: user-facing and modifier-facing views, the fragile part and the key assumption. Use for \"explain this code\", \"what does this do\", code walkthroughs. Not for whole-repo onboarding (codebase-onboarding)."
-allowed-tools: Read, Grep, Glob, Bash
 metadata:
   triggers: explain code, what does this do, code explanation, onboard, handoff, understand this code, document this function, code walkthrough
   related-skills: systematic-debugging, code-reviewer, codebase-onboarding
@@ -10,7 +9,7 @@ metadata:
   role: specialist
   scope: analysis
   output-format: report
-last-reviewed: "2026-05-26"
+  last-reviewed: "2026-05-26"
 ---
 
 # Code Explainer

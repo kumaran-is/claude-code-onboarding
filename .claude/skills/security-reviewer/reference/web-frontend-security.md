@@ -68,11 +68,17 @@ Angular implementation (allow-listed credential interceptor, single-flight refre
 
 | Rule | Severity |
 |---|---|
-| App code never writes access/refresh tokens to `localStorage`/`sessionStorage` (`grep -rnE "(local\|session)Storage\.setItem\([^)]*(token\|jwt\|auth\|refresh)" src` → 0). XSS can read web storage | HIGH |
+| App code never writes access/refresh tokens to `localStorage`/`sessionStorage` (check below the table). XSS can read web storage | HIGH |
 | Preferred: a backend-for-frontend (BFF) session in a `HttpOnly; Secure; SameSite=Lax` (or `Strict`) cookie, `__Host-` prefix, no `Domain` attribute. Bearer tokens, if used, live in memory (below) and are fetched from the auth SDK per request | — |
 | An auth SDK that persists its own session in IndexedDB/localStorage (common for client SDKs; check yours — UNVERIFIED per SDK) is recorded as accepted residual risk with CSP + Trusted Types in place; consider session-only persistence for staff/admin consoles | MEDIUM if undocumented |
 | Browser tests assert "session established" (UI state, an authorized API call returns 200), never "token present in localStorage" | — |
 | Logout clears in-memory state, revokes the server session and does not rely on deleting client storage alone | MEDIUM |
+
+Web-storage token check (grep exit 1 = clean, 0 = finding, 2 = the check did not run: BLOCKED):
+
+```bash
+grep -rniE "(local|session)Storage\.setItem\([^)]*(token|jwt|auth|refresh)" src; echo "WEB STORAGE GREP EXIT:$?"
+```
 
 **Bearer token only to allow-listed API origins** (framework-neutral rule). Parse the request URL with
 `new URL(url, location.href)` and compare `origin` plus a path boundary against roots that come from validated
@@ -121,7 +127,9 @@ export function safeReturnUrl(raw: string | null | undefined, fallback = '/'): s
   if (!raw || !raw.startsWith('/')) return fallback;
   try {
     const url = new URL(raw, SENTINEL_ORIGIN);
-    return url.origin === SENTINEL_ORIGIN ? `${url.pathname}${url.search}${url.hash}` : fallback;
+    // Dot segments can normalise to a protocol-relative path: '/..//evil.com' -> '//evil.com'.
+    if (url.origin !== SENTINEL_ORIGIN || url.pathname.startsWith('//')) return fallback;
+    return `${url.pathname}${url.search}${url.hash}`;
   } catch {
     return fallback;
   }

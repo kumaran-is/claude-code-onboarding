@@ -1,7 +1,6 @@
 ---
 name: mental-model-applier
 description: "Pick the three mental models that fit a specific problem and apply each to produce a concrete insight. Use when the user is stuck, asks for a framework or a different perspective. Not when they already named a framework (decision-frameworks)."
-allowed-tools: Read
 metadata:
   triggers: apply mental models, mental model, thinking framework, stuck on a problem, perspective shift, need a framework, different angle, been thinking about this too long, reframe this
   related-skills: the-fool, second-order-thinker, multi-agent-brainstorming
@@ -9,7 +8,7 @@ metadata:
   role: expert
   scope: analysis
   output-format: report
-last-reviewed: "2026-05-26"
+  last-reviewed: "2026-05-26"
 ---
 
 ## Iron Law

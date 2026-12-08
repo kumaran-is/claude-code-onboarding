@@ -1,7 +1,6 @@
 ---
 name: dedup-code-agent
 description: "Technical-debt scan for duplicate code, dead/unused code and dependency bloat with file locations and counts (Flutter + Firebase first, any stack). Use when cleaning up, before a refactor, or when duplication is suspected. Not for single-diff code review (code-reviewer)."
-allowed-tools: Read, Glob, Grep, Bash
 agent: dedup-code-agent
 context: fork
 metadata:
@@ -11,7 +10,7 @@ metadata:
   role: specialist
   scope: analysis
   output-format: report
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law
@@ -28,7 +27,7 @@ Thin entry point: this skill forks into the `dedup-code-agent` agent ([`.claude/
 
 ## Task for the forked agent
 
-1. Scope: `$ARGUMENTS`. If empty, use the working-tree changes: `git diff --name-only HEAD` plus untracked files from `git status --porcelain`. If both are empty, report "No changes detected" and the paths searched.
+1. Scope: `$ARGUMENTS`. If empty, use the whole branch plus the working tree: `git diff --name-only "$(git merge-base HEAD origin/develop || git merge-base HEAD develop)"` (the PR's base if not `develop`) plus untracked files from `git ls-files --others --exclude-standard`. An empty scope or no merge-base is NOT RUN: report it with the paths searched.
 2. Follow the `dedup-code-agent` agent instructions end to end on that scope.
 3. Cite file:line for every finding and end with the agent's verdict line. Mark any test or check you did not run in this session as NOT RUN.
 

@@ -11,7 +11,7 @@ Adapted from the AgentShield scan categories (github.com/affaan-m/agentshield).
 
 ---
 
-Fresh onboarding (this kit): `permissions.defaultMode` is **`default`** so unmatched tools ask a human. Project-level `auto` and `bypassPermissions` do **not** take effect on Claude Code ≥ 2.1.257 (`default` does). Do not commit `bypassPermissions`. Secret `Read` denies cover nested `.env` / keys. A narrow git `allow` list is not unrestricted automation. Optional `--profile low-risk` on `apply-aisec-hook-registration.py` adds bounded selftest allows only after explicit human `--apply`; it never auto-approves plans or PRs.
+Fresh onboarding (this kit): `permissions.defaultMode` is **not set**, so the developer's own mode (for example `auto`) applies. Project-level `auto` and `bypassPermissions` do **not** take effect on Claude Code ≥ 2.1.257 (`default` does). `bypassPermissions` is forbidden. Secret `Read` denies cover nested `.env` / keys. The committed `allow` list is empty. Optional `--profile low-risk` on `apply-aisec-hook-registration.py` adds bounded selftest allows only after explicit human `--apply`; it never auto-approves plans or PRs.
 
 Existing-project upgrades: `python3 .claude/scripts/apply-aisec-hook-registration.py --dry-run` then human `--apply`. Preserve stronger settings. Detect `bypassPermissions` and `enableAllProjectMcpServers=true` as conflicts and do not overwrite them. `--check` exits 1 on those keys in committed or local settings. Never write `~/.claude` or `settings.local.json`. A JSON key is not the effective posture: host + user + managed + project all apply.
 
@@ -182,6 +182,40 @@ Output, clean: `✅ Skill security scan passed — [filename]` + patterns checke
    Risk: [specific risk explanation]
    → Awaiting explicit user approval before proceeding.
 ```
+
+## Native sandbox (optional; this toolkit does not enable it)
+
+**Hooks are command-text checks, not OS isolation.** They do not stop writes made by an interpreter running a script file, by archive extraction (`tar`, `unzip`), or by `git apply` or `patch`. Claude Code's native Bash sandbox is the OS-level control ([sandboxing docs](https://code.claude.com/docs/en/sandboxing), key names checked 2026-12-08). Qualify it per tool before relying on it.
+
+Only npm has been qualified (2026-12-08: macOS 27.0.1, Claude Code 2.1.339, npm 11.21.3, fixture project), with `npm_config_cache="$TMPDIR/npm-cache"`:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "network": { "allowedDomains": ["registry.npmjs.org"] },
+    "filesystem": { "denyWrite": ["./.claude", "./.git/config", "./.git/hooks"] }
+  }
+}
+```
+
+- The qualified config leaves `.git/claude-state` (review evidence) writable. Adding it to `denyWrite` also blocks `review_state.py`, so qualify that separately.
+- `autoAllowBashIfSandboxed` runs sandboxed commands without a permission prompt.
+- By default commands can write to the working directory, the per-user temp directory (`$TMPDIR`) and added directories, and can read most of the machine: this config does not hide secrets.
+- If the sandbox cannot start, commands run unsandboxed unless `sandbox.failIfUnavailable` is `true` (not part of the npm qualification).
+
+**Qualification procedure** (disposable fixture, empty cache): set the tool's cache variable under `$TMPDIR` and allow only the listed hosts; the install and tests must succeed; a write into `./.claude` and a request to an unlisted host must both fail; record tool and OS versions. Review each denied host or path before allowing it.
+
+| Tool | Cache setting to try | Hosts to try | Status |
+|---|---|---|---|
+| uv | `UV_CACHE_DIR`; `UV_PYTHON_INSTALL_DIR` if uv must install Python (expect another host) | `pypi.org`, `files.pythonhosted.org` | NOT QUALIFIED |
+| Maven | `<localRepository>` in a settings file passed with `-s`; wrapper: `MAVEN_USER_HOME`. Check that the JVM uses the sandbox network proxy | `repo.maven.apache.org` | NOT QUALIFIED |
+| Flutter / pub | `PUB_CACHE`. The Flutter SDK may also write inside its own install directory | `pub.dev`; SDK artifacts: `storage.googleapis.com` (unconfirmed) | NOT QUALIFIED |
+| Docker | none | none | NOT QUALIFIED |
+
+**Docker does not work inside the sandbox.** Listing it in `sandbox.excludedCommands` runs it outside, with no filesystem or network restriction, and opening `/var/run/docker.sock` (`network.allowUnixSockets`) amounts to host access. Both remove the isolation: do not present either as a sandboxed setup. Run Docker commands yourself, or run the whole session in a disposable VM.
 
 ## Severity reference
 

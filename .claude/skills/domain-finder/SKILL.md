@@ -2,7 +2,6 @@
 name: domain-finder
 description: "Brainstorm brandable domain names and check real availability via DNS/WHOIS. Use when naming a new project or brand."
 argument-hint: "[project or brand keywords]"
-allowed-tools: Bash, WebFetch, WebSearch
 metadata:
   triggers: domain name, domain availability, brand name, domain registration, DNS check, domain search, check domain
   related-skills: architecture-design, ddd-architect, documentation-generation
@@ -10,7 +9,7 @@ metadata:
   role: specialist
   scope: analysis
   output-format: report
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

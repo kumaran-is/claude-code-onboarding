@@ -1,8 +1,7 @@
 ---
 name: changelog-generator
 model: haiku
-description: "Generate release notes and CHANGELOG.md entries from conventional commits, including store \"What's New\" text. Use when preparing a release or updating a changelog."
-allowed-tools: Bash, Read, Write, Edit
+description: "Release notes, CHANGELOG.md and store \"What's New\" text from conventional commits."
 metadata:
   triggers: changelog, release notes, CHANGELOG.md, git log, release preparation, conventional commits, app store update, version release
   related-skills: pr-review, documentation-generation, verification-before-completion
@@ -10,7 +9,7 @@ metadata:
   role: specialist
   scope: analysis
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

@@ -1,7 +1,6 @@
 ---
 name: the-fool
-description: "Challenge a plan, decision or proposal with structured critical reasoning: devil's advocate, pre-mortem, red team, Socratic questioning, evidence audit. Use when asked to poke holes, stress-test or argue against an idea. Not for code or implementation-plan review (plan-challenger agent, plan-mode-review)."
-allowed-tools: Read
+description: "Poke holes in a plan or decision: devil's advocate, pre-mortem, red team. Not code review."
 metadata:
   triggers: play the fool, devil's advocate, challenge this, stress test, poke holes, what could go wrong, red team, pre-mortem, test my assumptions
   related-skills: plan-mode-review, threat-modeling, architecture-design
@@ -9,7 +8,7 @@ metadata:
   role: expert
   scope: review
   output-format: report
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 ## Iron Law

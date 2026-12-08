@@ -8,7 +8,7 @@ CI/CD tool configs for automated release pipelines. Complements `changelog-workf
 |---|---|
 | NestJS / Angular (npm) | semantic-release (full automation, integrates with npm ecosystem) |
 | All stacks (zero npm deps) | git-cliff (just needs `cliff.toml`, works with any language) |
-| Any stack with manual release | GitHub Actions + `workflow_dispatch` + standard-version or git-cliff |
+| Any stack with manual release | GitHub Actions + `workflow_dispatch` tag-only release, or git-cliff in a PR |
 
 ---
 
@@ -98,14 +98,14 @@ git cliff --unreleased --dry-run
 
 ## Section 2: semantic-release Configuration
 
-Best for NestJS / Angular (npm ecosystem). Fully automates version bump, changelog, GitHub release, and git tag.
+Best for NestJS / Angular (npm ecosystem). Automates version calculation, git tag, and GitHub release with notes. It commits nothing to the branch.
 
 **Branch behaviour (matches `feature/* → develop → main` workflow):**
 
 | Push to | Produces | Purpose |
 |---|---|---|
 | `develop` | `1.2.0-beta.1` pre-release tag | QA / staging validation |
-| `main` | `1.2.0` stable release + CHANGELOG update | Production |
+| `main` | `1.2.0` stable release with notes | Production |
 
 **File:** `release.config.js` (place at repo root)
 
@@ -119,12 +119,6 @@ module.exports = {
     '@semantic-release/commit-analyzer',
     '@semantic-release/release-notes-generator',
     [
-      '@semantic-release/changelog',
-      {
-        changelogFile: 'CHANGELOG.md',
-      },
-    ],
-    [
       '@semantic-release/npm',
       {
         npmPublish: false,   // Internal services — not published to npm registry
@@ -136,13 +130,7 @@ module.exports = {
         assets: ['dist/**/*.js', 'dist/**/*.css'],
       },
     ],
-    [
-      '@semantic-release/git',
-      {
-        assets: ['CHANGELOG.md', 'package.json'],
-        message: 'chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}',
-      },
-    ],
+    // No @semantic-release/git: it commits back to the release branch, bypassing PR review.
   ],
 };
 ```
@@ -206,36 +194,30 @@ jobs:
         run: npx semantic-release
 
   manual-release:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '24'
-          cache: 'npm'
-
-      - run: npm ci
-
-      - name: Configure Git
+      - name: Tag and release (nothing is committed or pushed to a branch)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUMP: ${{ inputs.release_type }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Bump version and generate changelog
-        run: npx standard-version --release-as ${{ inputs.release_type }}
-
-      - name: Push changes
-        run: git push --follow-tags origin main
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          generate_release_notes: true
+          last=$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          IFS=. read -r major minor patch <<< "${last#v}"
+          major=${major:-0}; minor=${minor:-0}; patch=${patch:-0}
+          case "$BUMP" in
+            major) major=$((major+1)); minor=0; patch=0 ;;
+            minor) minor=$((minor+1)); patch=0 ;;
+            *)     patch=$((patch+1)) ;;
+          esac
+          gh release create "v$major.$minor.$patch" --target "$GITHUB_SHA" --generate-notes
 ```
+
+Releases are tag-only because `main` and `develop` accept changes through PRs only. To keep a committed `CHANGELOG.md`, update it in a normal PR (git-cliff, Section 1) or use a release-PR tool such as release-please.
 
 ---
 
@@ -249,11 +231,6 @@ cargo install git-cliff           # any platform with Rust
 # semantic-release (NestJS / Angular projects)
 npm install --save-dev \
   semantic-release \
-  @semantic-release/changelog \
-  @semantic-release/git \
   @semantic-release/github \
   @semantic-release/npm
-
-# standard-version (manual release fallback)
-npm install --save-dev standard-version
 ```

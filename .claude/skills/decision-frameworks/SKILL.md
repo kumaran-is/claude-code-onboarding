@@ -1,7 +1,6 @@
 ---
 name: decision-frameworks
 description: "Apply ONE reasoning framework deeply and interactively to a decision: first principles, inversion, regret minimization or opportunity cost. Use when the user names one of these or asks \"help me think through\" / \"what am I giving up\". Not for picking frameworks (mental-model-applier), consequence chains (second-order-thinker) or attacking a plan (the-fool)."
-allowed-tools: Read
 metadata:
   triggers: first principles, inversion, regret minimization, opportunity cost, challenge my assumptions, think through this decision, work backwards, what am I giving up, what would I regret, break this down to fundamentals
   related-skills: the-fool, second-order-thinker, mental-model-applier
@@ -9,7 +8,7 @@ metadata:
   role: expert
   scope: analysis
   output-format: report
-last-reviewed: "2026-05-26"
+  last-reviewed: "2026-05-26"
 ---
 
 ## Iron Law

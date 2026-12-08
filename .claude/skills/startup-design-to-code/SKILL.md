@@ -1,7 +1,6 @@
 ---
 name: startup-design-to-code
-description: "Use when turning a startup idea or present AWS AI-DLC Ideation/Inception files into Google Stitch screens, DESIGN.md, and a clickable prototype; Flutter/Angular/React only after explicit production approval in standalone mode. Triggers: design my startup app, help me design my startup, startup idea, idea to production, Stitch MCP, Google Stitch, /startup-design, DESIGN.md from Stitch, interactive prototype, product brief then screens, Stitch after AI-DLC inception, bind AI-DLC intent. Not /setup-aidlc, not Construction, not linting an existing app (design-system), not screenshot translation (screenshot-to-flutter / screenshot-to-angular), not lo-fi wireframes (/sketch-wireframe)."
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, WebFetch, Agent
+description: "Startup idea or AI-DLC inception (aidlc requirements) to Google Stitch screens, DESIGN.md and a prototype (/startup-design). Not lo-fi wireframes."
 metadata:
   triggers: design my startup app, startup idea, idea to production, Google Stitch, Stitch MCP, DESIGN.md, interactive prototype, /startup-design, product brief, AI-DLC inception, Stitch after ideation
   related-skills: design-system, flutter-mobile, angular-spa, react-spa, screenshot-to-flutter, screenshot-to-angular, accessibility-audit, architecture-design, feature-forge, mobile-design, frontend-design, aws-aidlc-integration
@@ -10,7 +9,7 @@ metadata:
   scope: design
   output-format: document
   last-reviewed: "2026-11-27"
-last-reviewed: "2026-11-27"
+  last-reviewed: "2026-11-27"
 ---
 
 ## Iron Law

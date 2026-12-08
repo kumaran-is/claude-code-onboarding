@@ -1,7 +1,6 @@
 ---
 name: security-reviewer
-description: Use when reviewing code or config for security vulnerabilities (OWASP Top 10, secrets, injection, XSS, SSRF, auth/authz, unsafe crypto, file uploads) or remediating them. Provides OWASP checklists, secret-scanning patterns and the review methodology. Not for AI/LLM/RAG code (ai-security-reviewer) or Flutter storage/pinning (flutter-security-expert).
-allowed-tools: Read, Bash, Grep, Glob
+description: "Security review and fixes: OWASP Top 10, secrets, injection, XSS, SSRF, authn/authz, crypto, uploads. AI code: ai-security-reviewer agent."
 agent: security-reviewer
 context: fork
 metadata:
@@ -11,7 +10,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # Security Review Skill
@@ -40,7 +39,7 @@ Read [reference/security-review-checklist.md](reference/security-review-checklis
 | File | Content | Load When |
 |------|---------|-----------|
 | [reference/security-review-checklist.md](reference/security-review-checklist.md) | OWASP Top 10, secrets scanning, auth/authz, injection, data protection checklists | All security reviews |
-| [reference/pci-dss-requirements.md](reference/pci-dss-requirements.md) | PCI DSS 12 requirements, compliance levels (L1-L4), SAQ types, prohibited data, audit log requirements, common violations | Any feature touching payment card data, payment processors, or billing |
+| [reference/pci-dss-requirements.md](reference/pci-dss-requirements.md) | Non-normative payment-card review prompts and red flags (not a PCI DSS summary); consult the official PCI SSC standard before implementing or approving payment work | Any feature touching payment card data, payment processors, or billing |
 | [reference/owasp-infrastructure-baseline.md](reference/owasp-infrastructure-baseline.md) | 15 OWASP-mapped infrastructure controls — encryption at rest/transit, IAM least-privilege, network hardening, audit logging, secret rotation | Any IaC review (Terraform, GCP, AWS), cloud config review, infrastructure security |
 | [reference/agent-guardrails-checklist.md](reference/agent-guardrails-checklist.md) | 12-layer AI agent guardrail pipeline, prompt injection defense, output validation, async audit logging, Constitutional AI — agent-specific security controls | Any LangGraph agent, agentic AI service, or AI feature with tool use |
 | [reference/web-frontend-security.md](reference/web-frontend-security.md) | Browser-side rules for Angular 22 / React SPAs and static sites: XSS sinks, CSP + critical-CSS trade-off (tested), Trusted Types, token storage and API-origin allowlist (tested), Angular XSRF scope (tested), guards vs authorization, open-redirect-safe `returnUrl` (tested), OAuth PKCE, uploads, iframes/postMessage, public bundles, headers, privacy-aware logging; severity summary | Any change to `*.ts`/`*.tsx`/`*.html` in a web app, `index.html`, `angular.json`, hosting config or auth/session code |

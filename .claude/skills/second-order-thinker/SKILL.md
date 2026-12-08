@@ -1,7 +1,6 @@
 ---
 name: second-order-thinker
 description: "Map first-, second- and third-order consequences of a decision, action or trend. Use when asked about ripple, downstream or knock-on effects before a significant decision. Not for challenging a plan's assumptions (the-fool)."
-allowed-tools: Read
 metadata:
   triggers: second order effects, map consequences, think ahead, downstream effects, systems thinking, ripple effects, what happens after, analyze this decision, consequence mapping
   related-skills: the-fool, multi-agent-brainstorming, architecture-decision-records
@@ -9,7 +8,7 @@ metadata:
   role: expert
   scope: analysis
   output-format: report
-last-reviewed: "2026-05-26"
+  last-reviewed: "2026-05-26"
 ---
 
 ## Iron Law

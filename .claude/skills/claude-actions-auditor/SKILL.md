@@ -1,9 +1,7 @@
 ---
 name: claude-actions-auditor
 model: opus
-description: Audits GitHub Actions workflows for security vulnerabilities in Claude Code Action integrations. Detects 9 attack vectors where attacker-controlled GitHub event data reaches Claude running in CI/CD — including env var intermediaries, direct expression injection, PR target misuse, dangerous sandbox configs, and wildcard allowlists. Use when reviewing .github/workflows/ files that invoke anthropics/claude-code-action, before adding Claude Code Action to a repo, or after a security review request on CI/CD pipelines.
-allowed-tools: Read, Glob, Bash
-last-reviewed: "2026-11-23"
+description: "Audit GitHub Actions workflows that run claude-code-action for injection and sandbox risks."
 metadata:
   triggers: claude code action, github actions security, workflow audit, CI/CD security, prompt injection, agentic CI, actions vulnerability
   related-skills: security-reviewer, sast-configuration, threat-modeling
@@ -11,6 +9,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law
@@ -356,7 +355,7 @@ jobs:
           claude_args: >-
             --max-turns 12
             --allowedTools "Read,Glob,Grep,Bash(git diff:*),Bash(git log:*)"
-            --disallowedTools "Write,Edit,WebFetch,WebSearch"
+            --disallowedTools "Write,Edit,WebFetch,WebSearch,Bash(git * --output*)"
 ```
 
 Why each line is there:
@@ -364,7 +363,7 @@ Why each line is there:
 - **Triggers:** comment and review events only. No `pull_request_target` or `workflow_run`: both run with the base repository's secrets (Vector D). The action itself only runs for users with write access and skips bots and fork PRs by default (`allowed_bots` and `allow_fork_prs` stay unset; `allowed_bots: '*'` is Vector I).
 - **No event text in `prompt`, `env:` or `claude_args`:** the action reads the triggering comment itself. Interpolating `${{ github.event.comment.body }}` anywhere Claude reads it is Vectors A and B. The `if:` uses `contains(...)`, which is evaluated by the runner, not passed to Claude.
 - **Least privilege:** `permissions: {}` at the top, then the job grants only what a review needs. `contents: write` is added only for a workflow that is meant to push commits, and then only behind a protected branch rule.
-- **Tools:** `claude_args` with `--allowedTools` and `--disallowedTools`, since the `allowed_tools` / `disallowed_tools` inputs are deprecated. No `Bash(*)` or unscoped `Bash` (Vectors H and I); never feed Claude's output to `eval` or a later `run:` step (Vector G). No web access in a job that holds secrets.
+- **Tools:** `claude_args` with `--allowedTools` and `--disallowedTools`, since the `allowed_tools` / `disallowed_tools` inputs are deprecated. No `Bash(*)` or unscoped `Bash` (Vectors H and I); a `git diff:*` or `git log:*` grant also approves `--output=<file>`, so keep the matching deny; never feed Claude's output to `eval` or a later `run:` step (Vector G). No web access in a job that holds secrets.
 - **Bounds:** `--max-turns`, `timeout-minutes` and a per-PR `concurrency` group cap cost and runaway loops.
 - **Pins:** every `uses:` is a 40-hex SHA with its version comment. `.github/dependabot.yml` (`github-actions`) keeps the pins current, and `check-pins.sh` plus actionlint run in CI.
 

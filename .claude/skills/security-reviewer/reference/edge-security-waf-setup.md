@@ -75,6 +75,8 @@ resource "google_compute_security_policy" "api_waf" {
   }
 
   # Rule 2: Rate limiting (100 req/min per IP)
+  # The first matching rule wins (lowest priority number first), and this one matches everyone:
+  # every deny rule needs a LOWER number than 1000 or it is never evaluated.
   rule {
     action   = "throttle"
     priority = 1000
@@ -89,14 +91,15 @@ resource "google_compute_security_policy" "api_waf" {
       }
       conform_action = "allow"
       exceed_action  = "deny(429)"
+      enforce_on_key = "IP" # default is ALL: one shared counter for every client
     }
-    description = "Rate limit all IPs"
+    description = "Rate limit each client IP"
   }
 
   # Rule 3: Geo-blocking (allow only target regions)
   rule {
     action   = "deny(403)"
-    priority = 2000
+    priority = 600
     match {
       expr {
         expression = "origin.region_code != 'US' && origin.region_code != 'CA' && origin.region_code != 'GB'"

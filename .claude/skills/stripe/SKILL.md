@@ -1,7 +1,6 @@
 ---
 name: stripe
-description: Use when integrating Stripe payments — subscription billing, customer management, payment links, webhooks, Stripe Connect vendor payouts, or invoicing. Load before writing any Stripe API code. Query the Stripe MCP server for API verification.
-allowed-tools: Bash, Read, Write, Edit
+description: "Stripe payments: subscriptions, webhooks, Connect payouts, invoicing."
 metadata:
   triggers: Stripe, payment, billing, subscription, checkout, invoice, payout, payment link, pricing, Stripe Connect, webhook
   related-skills: revenuecat, python-dev, flutter-mobile
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law
@@ -216,7 +215,9 @@ Android setup (flutter_stripe README): `MainActivity` extends `FlutterFragmentAc
 
 | Event | Action |
 |-------|--------|
-| `checkout.session.completed` | Activate subscription, update user tier in Cloud SQL |
+| `checkout.session.completed` | Only if `payment_status != "unpaid"`: activate subscription, update user tier in Cloud SQL |
+| `checkout.session.async_payment_succeeded` | Delayed methods (bank debits): activate now, same idempotent fulfilment function |
+| `checkout.session.async_payment_failed` | Do not activate; notify the customer |
 | `invoice.paid` | Record payment, extend subscription period |
 | `invoice.payment_failed` | Flag account, send dunning notification |
 | `customer.subscription.updated` | Sync plan changes to Cloud SQL + RevenueCat |
@@ -313,9 +314,9 @@ def stripe_client() -> SimpleNamespace:
 
 ## Reference Files
 
-**Subscription setup and pricing**: See `reference/stripe-subscriptions.md` (when populated) for product/price creation, checkout session flow, subscription lifecycle, dunning configuration, and plan migration patterns. Until then, query the `stripe` MCP `search_stripe_documentation` tool.
+**Subscription setup and pricing**: for product/price creation, checkout session flow, subscription lifecycle, dunning configuration, and plan migration patterns, query the `stripe` MCP `search_stripe_documentation` tool.
 
-**Stripe Connect and vendor payouts**: See `reference/stripe-connect.md` (when populated) for Express account onboarding, transfer creation, payout scheduling, and platform fee configuration. Until then, query the `stripe` MCP `search_stripe_documentation` tool.
+**Stripe Connect and vendor payouts**: for Express account onboarding, transfer creation, payout scheduling, and platform fee configuration, query the `stripe` MCP `search_stripe_documentation` tool.
 
 ## Process
 
@@ -323,5 +324,5 @@ def stripe_client() -> SimpleNamespace:
 2. **Webhook handler first** — implement the webhook before the API call that triggers it
 3. **Idempotency keys** on every mutating call
 4. **Test with Stripe CLI** — `stripe listen --forward-to` for local development
-5. **Never bypass PCI compliance** — use Payment Sheet / Checkout, never raw card collection
+5. **Never bypass PCI compliance** — use Payment Sheet / Checkout, never raw card collection. Consult the applicable official PCI SSC standard before implementing or approving payment work
 6. **Use Restricted API Keys** — scope permissions to minimum required per service

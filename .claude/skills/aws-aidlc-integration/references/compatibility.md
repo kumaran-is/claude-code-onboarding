@@ -11,8 +11,8 @@ for Claude Code; it does not replace `/next`.
 | SDD execution ledger | `subagent-driven-development` | — | Not AI-DLC state |
 | Stack skills / agents / standards | `.claude/skills/*`, `.claude/agents/*`, `.claude/rules/*` | AI-DLC agents under its runtime | Do not copy upstream into the toolkit |
 | `model` | toolkit `sonnet` unless the team changed it | may suggest overrides in `settings.local.json` | Changing committed `model` is BLOCKED without a listed approval |
-| `permissions.defaultMode` | `default` in this kit | must not flip to `auto` or `bypassPermissions` | BLOCKED if dry-run changes it |
-| `permissions.allow` | kit ships a narrow git allow + secret denies | official config **merges** shipped allow entries | WARN + human review; never `--force`; never drop deny |
+| `permissions.defaultMode` | not set in this kit (the developer's own mode applies) | must not add `auto` or `bypassPermissions` | BLOCKED if dry-run changes it |
+| `permissions.allow` | kit ships an empty allow list + secret denies | official config **merges** shipped allow entries | WARN + human review; never `--force`; never drop deny |
 | Stop / PreToolUse hooks | ralph, next-auto, enforcement, secret scan, … | AI-DLC engine hooks merged by event | BLOCKED if plan `hooks_mode=replace` |
 | Commands `next.md` `verify.md` `ship-check.md` `ralph-loop.md` | toolkit | must not overwrite | BLOCKED |
 | Command `/aidlc` | — | upstream after `aidlc config` | OK; not a toolkit command |

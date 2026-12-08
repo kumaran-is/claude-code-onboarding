@@ -1,7 +1,6 @@
 ---
 name: documentation-generation
-description: "Generate READMEs, docstrings (JSDoc, JavaDoc, Python, dartdoc), OpenAPI prose and doc pipelines. Use when asked to write or automate documentation. Not for checking existing comments (comment-analyzer)."
-allowed-tools: Read, Grep, Glob, Bash, Write, Edit
+description: "Write READMEs, docstrings and doc pipelines. Not for checking existing comments."
 metadata:
   triggers: README, docstring, documentation, API docs, JSDoc, JavaDoc, doc generation, documentation pipeline
   related-skills: openapi-spec-generation, changelog-generator, architecture-decision-records
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: design
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law: NO DOC GENERATION WITHOUT READING THE PROJECT-SPECIFIC TEMPLATES FIRST

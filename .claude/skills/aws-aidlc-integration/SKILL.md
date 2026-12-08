@@ -1,7 +1,6 @@
 ---
 name: aws-aidlc-integration
-description: "Use when the user says /setup-aidlc, install AI-DLC, configure AWS AI-DLC, aidlc config, aidlc doctor, or add the official awslabs aidlc-workflows harness to a Claude Code project. Installs and validates the upstream native aidlc CLI beside this toolkit. Not /next, not SDD, not a copy of the AI-DLC engine."
-allowed-tools: Bash, Read, Glob, Grep
+description: "Install, configure or doctor AWS AI-DLC (aidlc CLI, /setup-aidlc). Not /next and not a copy of the engine."
 argument-hint: "[--pin X.Y.Z] [--upgrade] [--doctor] [--project DIR]"
 metadata:
   domain: workflow
@@ -9,7 +8,7 @@ metadata:
   scope: project
   triggers: /setup-aidlc, setup-aidlc, install AI-DLC, configure AI-DLC, aidlc config, aidlc doctor, awslabs aidlc-workflows
   related-skills: next-issue, verification-before-completion, subagent-driven-development
-last-reviewed: "2026-11-26"
+  last-reviewed: "2026-11-26"
 ---
 
 # AWS AI-DLC integration (`/setup-aidlc`)
@@ -83,8 +82,11 @@ human-supplied pin; do not invent a version.
    human approval** before any write.
 5. **Install** — official native installer only (`references/official-commands.md`).
    Download to a file, inspect, attest/checksum, then run. NEVER pipe.
-6. **Configure** — `aidlc config --harness claude --mcp none --yes` after a clean
-   dry-run. Do not pass `--force`. Do not enable default MCP unless the human asked.
+6. **Configure** — `aidlc config` writes `.claude/settings.json` and other
+   control-plane files, so the **human** runs it. Print the post-install
+   `aidlc config --harness claude --dry-run` output for review, then give them
+   `! aidlc config --harness claude --mcp none --yes`. Never run it yourself. No
+   `--force`; no default MCP unless the human asked.
 7. **Preserve** — re-read settings; if `model` or `defaultMode` changed, STOP and
    restore from git / the dry-run notes.
 8. **Validate** — `aidlc doctor`, `aidlc version`, confirm `/aidlc` is the upstream
@@ -93,7 +95,7 @@ human-supplied pin; do not invent a version.
 9. **Report** — installed version, available version, files touched, warnings,
    manual PATH steps, next steps (`/aidlc` vs `/next`).
 
-`--upgrade` uses `aidlc update` then the same dry-run/approve/doctor loop.
+`--upgrade` uses `aidlc update` then the same dry-run / human-run config / doctor loop.
 `--doctor` is read-only.
 
 Failed or partial setup → `--recovery` (do not delete `aidlc/` on a guess).

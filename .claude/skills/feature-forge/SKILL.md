@@ -1,7 +1,6 @@
 ---
 name: feature-forge
-description: Use when defining new features, gathering requirements, or writing specifications. Invoke for feature definition, requirements gathering, user stories, EARS format specs.
-allowed-tools: Read, AskUserQuestion
+description: "Define a feature: requirements, user stories, EARS specifications."
 license: MIT
 metadata:
   author: https://github.com/Jeffallan
@@ -12,7 +11,7 @@ metadata:
   scope: design
   output-format: document
   related-skills: plan-mode-review, architecture-design, subagent-driven-development
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 ## Iron Law

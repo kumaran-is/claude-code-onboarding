@@ -1,8 +1,7 @@
 ---
 name: architecture-design
-description: "Full-stack system architecture skill for designing C4 diagrams, API contracts, sequence diagrams, deployment topologies, and ADRs. Use when designing new systems, choosing tech stacks, defining service boundaries, or producing architecture documentation before implementation starts."
+description: "System architecture: C4 diagrams, API contracts, sequence diagrams, service boundaries, deployment topology, stack choice, ADRs."
 argument-hint: "[system or feature to design]"
-allowed-tools: Bash, Read, Write, Edit
 agent: architect
 context: fork
 metadata:
@@ -12,7 +11,7 @@ metadata:
   role: architect
   scope: design
   output-format: architecture
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

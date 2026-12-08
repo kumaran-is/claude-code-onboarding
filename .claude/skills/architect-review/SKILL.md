@@ -1,9 +1,8 @@
 ---
 name: architect-review
 model: opus
-description: "Deep architectural review specialist — assesses system design changes, identifies anti-patterns, evaluates distributed systems compliance, and produces improvement recommendations. Use when reviewing architecture before implementation, assessing microservice boundaries, or evaluating event-driven system design. Not for producing a new design (architecture-design / architect agent), adversarial attack on an implementation plan (plan-challenger), or recording the decision (architecture-decision-records)."
+description: "Critique an existing system design: anti-patterns, service boundaries, event-driven design. Not producing a new design."
 argument-hint: "[system, feature, or design doc to review]"
-allowed-tools: Read, Grep, Glob
 context: fork
 metadata:
   triggers: review architecture, architectural review, assess design, evaluate system design, microservice boundary, bounded context review, review service design, architecture compliance, scalability review, resilience review
@@ -12,7 +11,7 @@ metadata:
   role: architect
   scope: review
   output-format: assessment
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

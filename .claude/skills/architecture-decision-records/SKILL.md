@@ -1,7 +1,6 @@
 ---
 name: architecture-decision-records
-description: "Structured templates and process for capturing Architecture Decision Records (ADRs) — context, decision, consequences, and status. Use when making any significant or irreversible technical decision (framework selection, API design, database schema, infrastructure choice) to ensure every option considered and trade-off made is permanently documented before implementation begins."
-allowed-tools: Read
+description: "Write an ADR (context, options, decision, consequences) for any significant or irreversible technical choice."
 metadata:
   triggers: ADR, architecture decision record, technical decision, document decision, decision log, architectural record
   related-skills: architecture-design, ddd-architect, plan-mode-review
@@ -9,7 +8,7 @@ metadata:
   role: architect
   scope: design
   output-format: document
-last-reviewed: "2026-11-29"
+  last-reviewed: "2026-11-29"
 ---
 
 ## Iron Law

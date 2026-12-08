@@ -1,12 +1,6 @@
 ---
 name: clean-code
 description: "Clean Code principles (naming, small functions, comments, formatting, error handling, tests, classes, smells) for any stack. Use when writing or refactoring for readability. For a review of a diff use code-reviewer or code-simplifier."
-allowed-tools:
-  - Read
-  - Grep
-  - Glob
-  - Edit
-  - Write
 metadata:
   triggers: clean code, readability, naming, refactor for readability, code smells, function size, comments, maintainability review
   risk: safe
@@ -15,7 +9,7 @@ metadata:
   domain: quality
   role: reference
   scope: cross-stack
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 # Clean Code Skill

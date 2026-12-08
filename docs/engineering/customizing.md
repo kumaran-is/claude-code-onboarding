@@ -67,8 +67,8 @@ Use the `my-skill` skill for patterns and templates.
 **Key notes:**
 - `$ARGUMENTS` is replaced with whatever the user types after the command name
 - `argument-hint` shows up in autocomplete to guide the user
-- `allowed-tools` restricts which tools the command can use
-- Add `disable-model-invocation: true` to prevent the command from using sub-agents
+- Leave `allowed-tools` out. It does not restrict anything: it pre-approves the listed tools, and a skill or command that declares it prompts for approval when Claude loads it
+- Add `disable-model-invocation: true` only for side-effecting or outward actions the user must start by typing the command
 
 ### Adding a New Skill
 

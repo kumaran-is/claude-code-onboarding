@@ -111,8 +111,14 @@ for d in skills agents commands hooks rules scripts; do
   cp -Rn "claude-code-onboarding/.claude/$d/." "your-project/.claude/$d/"
 done
 chmod +x your-project/.claude/hooks/*.sh
+for f in SKILLS_GUIDE.md context-canaries.tsv security-patterns.yaml claude-security-guidance.md mcp-allowlist.txt; do
+  cp -n "claude-code-onboarding/.claude/$f" your-project/.claude/
+done
+mkdir -p your-project/docs/plans && cp -n claude-code-onboarding/docs/plans/TEMPLATE.md your-project/docs/plans/
 [ -f your-project/.claude/settings.json ] || cp claude-code-onboarding/.claude/settings.json your-project/.claude/
 ```
+
+MCP tools stay denied until you approve the project's own server set: review `.mcp.json` and `.claude/mcp-allowlist.txt`, then run `bash .claude/hooks/session-mcp-governance.sh --approve` from your terminal (never copy the kit's `mcp-config.sha256`). Add `.qa-sessions/` and `.checkpoints.log` to `.gitignore`.
 
 Diff and merge `CLAUDE.md`, `.mcp.json`, and `.claude/settings.json` yourself — do not replace live copies with the kit files. Hooks only run if `settings.json` registers them. After copying scripts, preview then apply from a human terminal:
 
@@ -122,14 +128,14 @@ python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root you
 python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root your-project --apply
 ```
 
-The installer is idempotent, preserves stronger existing deny/allow/defaultMode, reports `bypassPermissions` and `enableAllProjectMcpServers: true` as conflicts without overwriting them, and never writes `~/.claude` or `settings.local.json`. `--check` does not claim a secure install while those keys remain. Keep only the MCP servers you need (`${ENV_VAR}` tokens). If `.git/hooks/pre-commit` already exists, chain the secrets scan; otherwise:
+The installer is idempotent, preserves existing deny/allow rules and a `default` mode (it removes a project-level `auto`, which has no effect there), reports `bypassPermissions` and `enableAllProjectMcpServers: true` as conflicts without overwriting them, and never writes `~/.claude` or `settings.local.json`. `--check` does not claim a secure install while those keys remain. Keep only the MCP servers you need (`${ENV_VAR}` tokens). If `.git/hooks/pre-commit` already exists, chain the secrets scan; otherwise:
 
 ```bash
 cp claude-code-onboarding/git-hooks/pre-commit-secrets.sh your-project/.git/hooks/pre-commit
 chmod +x your-project/.git/hooks/pre-commit
 ```
 
-Then trim unused skills/agents/commands. Preview security hook and permission merges with `python3 .claude/scripts/apply-aisec-hook-registration.py --dry-run`; a human applies them (`--apply`). This kit's committed `.claude/settings.json` sets `permissions.defaultMode` to `default` (manual approval for unmatched tools), secret `Read` denies, and a narrow git `allow` list. Project-level `auto` and `bypassPermissions` do not take effect on Claude Code ≥ 2.1.257. Do not set `bypassPermissions` or `enableAllProjectMcpServers: true`. Put extra personal allow rules in `.claude/settings.local.json` (gitignored); the installer never writes that file or `~/.claude`.
+Then trim unused skills/agents/commands. Preview security hook and permission merges with `python3 .claude/scripts/apply-aisec-hook-registration.py --dry-run`; a human applies them (`--apply`). This kit's committed `.claude/settings.json` does not set `permissions.defaultMode` (your own mode, for example `auto`, applies), ships secret `Read` denies, and has an empty `allow` list. Project-level `auto` and `bypassPermissions` do not take effect on Claude Code ≥ 2.1.257. Do not set `bypassPermissions` or `enableAllProjectMcpServers: true`. Put extra personal allow rules in `.claude/settings.local.json` (gitignored); the installer never writes that file or `~/.claude`.
 
 ### Set up your editor
 
@@ -187,7 +193,7 @@ Restart the session. Full team-sharing setup: [docs/getting-started/claude-mem.m
 
 `/new-project` routes a description to the matching scaffold (Spring, NestJS, Python, Angular, Flutter, and related). Append `use context7` when you need live docs instead of training data.
 
-Claude Code may still ask about some tools. This kit uses `permissions.defaultMode: default` plus hooks — not `--dangerously-skip-permissions` and not unrestricted `auto`/`bypassPermissions`. On a real project, add frequent low-risk tools to `.claude/settings.local.json` without weakening deny rules or approval gates.
+Claude Code may still ask about some tools. This kit pins no permission mode, so your own (for example `auto`) applies, with the project's deny rules and hooks. Do not use `--dangerously-skip-permissions` or `bypassPermissions`. On a real project, add frequent low-risk tools to `.claude/settings.local.json` without weakening deny rules or approval gates.
 
 ## Engineering workflow
 
@@ -199,20 +205,21 @@ flowchart LR
   plan --> build[Build]
   build --> verify["/verify"]
   verify --> review["/review-code"]
-  review --> ship["/ship-check"]
+  review --> audit["Security audit"]
+  audit --> ship["/ship-check"]
   ship --> pr[Human opens PR]
 ```
 
 | Step | What happens |
 |---|---|
 | **Pick** | `/next` reads GitHub issues/projects, local `docs/plans/`, and in-flight branches. It does not implement until the full issue or plan is read. `/next --plan` waits for your approval. |
-| **Build** | Stack skills and agents write the change. `/next --fix-loop` is opt-in after a failing `/verify` (bounded Ralph retry, never the next issue). |
+| **Build** | Stack skills and agents write the change. `/next --fix-loop` is opt-in after a failing `/verify` (at most 5 retries, never the next issue). |
 | **E2E** | Same `/next` contract on Flutter and web: plan coverage from AC, update tests for changed journeys, run on a real device (Maestro) or browser (`playwright test`), classify failures, never weaken assertions. Playwright Test Agents are optional in product Angular/React apps; there are no extra Maestro agents. |
 | **Verify** | `/verify` runs impact-aware compile/lint/tests (including that E2E gate). `/verify quick` is not PR evidence. `/verify pre-pr` runs on a frozen tree. |
 | **Review** | `/review-code` dispatches independent reviewers. The implementer is not the approver. |
-| **Ship** | `/ship-check` is a **readiness** report. It does not merge. `/create-pr` prints `gh pr create`; you run it. Merge is a human keyword. |
+| **Ship** | `/ship-check` is a **readiness** report. It does not merge. `/create-pr` prints `gh pr create`; you run it. You save the Security Lock and you merge. |
 
-Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt-in exact flag, explicit scope required — until the live GitHub PR/CI/merge path is validated. Natural language never enables `--auto`. Neither `/next` nor `/aidlc` starts the other.
+Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt-in exact flag, explicit scope required — until the live GitHub PR/CI path is validated. It asks for one plan approval, pushes verified feature branches, hands you the PR command and never merges. Natural language never enables `--auto`. Neither `/next` nor `/aidlc` starts the other.
 
 ## Key commands
 
@@ -314,12 +321,12 @@ Do not inventory every file here — counts rot. Use [`.claude/SKILLS_GUIDE.md`]
 
 - Prompts, `@file` contents, and tool output go to Anthropic's API. Never paste live secrets.
 - `.mcp.json` must use `${ENV_VAR}` references, never hardcoded tokens.
-- Committed `settings.json`: `model: sonnet`, `permissions.defaultMode: default`, secret `Read` denies, narrow git `allow`. Hooks plus PreToolUse MCP/control-plane guards are the committed guardrails — not a complete OS security boundary.
+- Committed `settings.json`: `model: sonnet`, no `permissions.defaultMode` (your own mode applies; never `bypassPermissions`), secret `Read` denies, empty `allow`. Hooks plus PreToolUse MCP/control-plane guards are the committed guardrails — not a complete OS security boundary.
 - Hooks are **guardrails, not a security boundary**. They block common `rm -rf`, force-push to main, `DROP DATABASE`, piping curl to a shell, and **Write/Edit** of `.env`, keys, and lockfiles. Wrappers such as `bash -c`, `env`, `time`, and `pnpm exec` can skip some `nx init` / raw-scaffold checks. `CC_NX_INIT=1` is a transcript marker, not a cryptographic gate.
 - Update lockfiles with the package manager in Bash (`npm install`, `uv lock`, `flutter pub get`). Hooks block Claude from **Write/Edit** of those files so they are not hand-edited; they do not block legitimate package-manager updates.
 - Install the git secrets hook after clone (`git-hooks/pre-commit-secrets.sh`). Never `--no-verify` around it.
 - `/verify` and `/ship-check` require executed evidence. Independent review is required before READY.
-- `/next --auto` still cannot self-approve, `--force` merge, or skip the human for production secrets.
+- `/next --auto` never merges or self-approves, and stops for production, credentials and protected files.
 - Do **not** use `--dangerously-skip-permissions` on real projects, CI, or shared machines.
 
 Details and checklist: [docs/security.md](docs/security.md).

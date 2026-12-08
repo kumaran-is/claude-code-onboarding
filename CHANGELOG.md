@@ -48,6 +48,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Procedures moved from `docs/workflows/` into matching skills.
 - Always-loaded rules shortened; stack details load on demand.
 - Stack reviewers are read-only. `spring-boot-reviewer` replaces `spring-reactive-reviewer`.
+- Reviewer reports are recorded as evidence in every session; a report without finding lines is sent back once.
+- `/next --auto` requires an independent plan review per story, and hands you the pull-request command instead of opening it.
+- Publishing wireframes is a command you run yourself; Claude prepares and validates the files.
 
 ### Fixed
 
@@ -71,13 +74,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - AI asset gates fail closed (skipped or errored checks never count as pass).
 - PII-in-logs advisories for Python and TypeScript; Python settings hide secrets in validation errors.
 - MCP OAuth resource-server guidance; web XSS/model-output sanitization advisory.
+- Removed project allow rules that let `git` commands write files; no project allow rules or default permission mode remain.
+- Merge, hard reset, restore-from-ref and Firebase deploy tools ask first; shell and protected-file guards hardened.
+- Database test samples create and drop only their own database; the agent sample takes its database password from the environment.
+- PCI DSS notes are marked non-normative: consult the official standard.
 - `nx init` still requires `CC_NX_INIT=1`. `nx configure-ai-agents` is blocked on this kit.
 
 ### Removed
 
 - `docs/workflows/` — content moved into skills.
 - `/aidlc` — use `/setup-aidlc` and the official AWS project.
-- Browser Use MCP — web automation is Playwright CLI.
+- Browser Use MCP is no longer configured — web automation is Playwright CLI.
 - Retired overlapping hooks in favor of parse-based bash guards and targeted advisories.
+- Four commands that duplicated skills (`iterate-pr`, `test-partner`, `fixing-accessibility`, `rag-review`); the skills keep the slash names.
+- `three-dart-*` skills no longer load automatically (unsupported; manual use only).
 
 [1.0.0]: https://github.com/kumaran-is/claude-code-onboarding/compare/develop...feat/flutter-mobile-engineering-best-practices

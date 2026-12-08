@@ -39,11 +39,11 @@ Run the one-shot setup command inside a Claude Code session:
 ```
 
 This command:
-- Installs and configures `claude-mem-sync`
+- Installs and configures `claude-mem-sync` after you approve the reviewed commit
 - Creates `.claude/memories/` folder structure in the repo
-- Adds a GitHub Actions workflow that auto-merges contributions on push
+- Shows the GitHub Actions merge workflow and the changes it needs; you add it to the repo
 - Updates `.gitignore` to keep raw contributions local
-- Schedules weekly exports (Fridays 4pm) and imports (Saturdays 9am)
+- Leaves scheduled export off; you preview and approve each export, which opens a PR
 - Prints a full pass/fail verification table at the end
 
 Safe to re-run — skips any step already completed. Each developer runs it once on their machine; the shared infrastructure files (workflow, memories folder) are committed once and shared via the repo.

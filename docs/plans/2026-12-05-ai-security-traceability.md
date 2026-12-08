@@ -75,12 +75,12 @@ OWASP LLM Top 10, OWASP Agentic Top 10, OWASP Agent Control, NIST AI RMF, NIST A
 
 - agents: 68
 - skills with SKILL.md: 173
-- commands: 85
+- commands: 81
 - hooks: 43
 - `.mcp.json` sha256: `5df59877cd06d83df0e42898333b718854d2a0bfba2b1e5c2d5550f89dd34f23`
 - mcp-allowlist sha256: `8fe91b97ec81ab5df29d2aed89156677ead4eea71259e62a34bbb30fa0fb65db`
-- settings.json sha256: `faa4a329302dfabafa3b17c092fcaa738e6d5cf86c3f432a1ed9d161dcfe1248`
-- aisec-harness-controls.md sha256: `6994f6c59d89e9202277a9479106450c253d25b2cdf6ed4d4927f95cad9b9bd7`
+- settings.json sha256: `2fa417d55b1af7608c13ddd5e60b1a2000f70803cc07249fd0ffe57d771f9713`
+- aisec-harness-controls.md sha256: `226f593f227db363441e318be1b08569dc3610327268713bea69dad41ca98339`
 
 A matching SHA is configuration integrity, not complete supply-chain assurance.
 

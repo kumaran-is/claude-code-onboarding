@@ -308,57 +308,9 @@ npm install three/addons  # for GLTFLoader, OrbitControls, EffectComposer etc.
 
 ---
 
-### Exercise 14: Build a three\_dart 3D Scene (Flutter)
+### Exercise 14: three\_dart 3D Scene (Flutter): retired
 
-**Components used:** Skills (auto-activated) + Agent + MCP (Dart)
-
-`three_dart` is a Dart port of Three.js for Flutter. Same API concepts as Three.js — Scene, Camera, Mesh, Material, Geometry — but in Dart syntax with Flutter widget integration via `ThreeDartWidget`. When you add `three_dart` to `pubspec.yaml`, the `three-dart-*` skills activate automatically.
-
-**Skills that auto-activate** (5 skills in `.claude/skills/`):
-
-| Skill | Activates when you ask about… |
-|-------|-------------------------------|
-| `three-dart-fundamentals` | Scene setup, PerspectiveCamera, ThreeDartWidget, animation loop |
-| `three-dart-geometry` | Built-in shapes, BufferGeometry, InstancedMesh |
-| `three-dart-materials` | MeshStandardMaterial, ShaderMaterial, transparency |
-| `three-dart-animation` | AnimationMixer, AnimationClip, crossfade |
-| `three-dart-loaders` | GLTFLoader, TextureLoader, Flutter asset loading |
-
-**Sample prompts — ask these after adding `three_dart` to your Flutter project:**
-
-```
-> Set up a three_dart scene in Flutter with a rotating sphere and ambient + directional lighting
-```
-
-```
-> Load a GLTF model from Flutter assets using GLTFLoader and play its first animation clip
-```
-
-```
-> Create a scene with 500 instanced tree meshes using InstancedMesh for a single draw call
-```
-
-```
-> Add a MeshStandardMaterial with a roughness map loaded from assets/textures/
-```
-
-```
-> Write a crossfade between two AnimationClips — walk → run over 0.3 seconds
-```
-
-```
-> Add proper dispose() cleanup to the ThreeDartWidget to prevent WebGL context leaks on mobile
-```
-
-**Add three_dart to a Flutter project (`pubspec.yaml`):**
-```yaml
-dependencies:
-  three_dart: ^0.0.15
-  flutter_gl: ^0.0.10
-  three_dart_jsm: ^0.0.15  # for GLTFLoader, DRACOLoader
-```
-
-> three_dart mirrors the Three.js API surface. The `three-dart-fundamentals` skill includes a JS↔Dart API mapping table so developers familiar with Three.js can ramp up instantly.
+**UNSUPPORTED / UNQUALIFIED — historical reference only.** `three_dart` and `flutter_gl` have had no release since 2022 and the snippets are unverified on current Flutter. The five `three-dart-*` skills are manual-only: they never activate on their own (type `/three-dart-fundamentals` to read one). Do not add these packages without an explicit decision.
 
 ---
 

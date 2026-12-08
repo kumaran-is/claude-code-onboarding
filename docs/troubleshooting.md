@@ -64,7 +64,7 @@ echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.bashrc
 source ~/.bashrc
 ```
 
-Put extra personal allow rules in `.claude/settings.local.json` (gitignored). Committed `settings.json` uses `defaultMode: default` with secret denies and a narrow git allow list; hooks remain the project guardrails. Preview merges with `python3 .claude/scripts/apply-aisec-hook-registration.py --dry-run`. `--check` exits 1 when local or committed settings enable `bypassPermissions` or `enableAllProjectMcpServers: true`; the installer does not overwrite those files. Set `enableAllProjectMcpServers` to false and keep only named `enabledMcpjsonServers`.
+Put extra personal allow rules in `.claude/settings.local.json` (gitignored). Committed `settings.json` sets no `defaultMode` (your own mode, for example `auto`, applies; never `bypassPermissions`) and has secret denies and an empty allow list; hooks remain the project guardrails. Preview merges with `python3 .claude/scripts/apply-aisec-hook-registration.py --dry-run`. `--check` exits 1 when local or committed settings enable `bypassPermissions` or `enableAllProjectMcpServers: true`; the installer does not overwrite those files. Set `enableAllProjectMcpServers` to false and keep only named `enabledMcpjsonServers`.
 
 ### Windows-Specific Setup
 

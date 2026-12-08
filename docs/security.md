@@ -1,6 +1,6 @@
 # Security
 
-Trust boundaries, hooks, and security commands. The README is the short version. `settings.json` in this kit sets `permissions.defaultMode` to `default` (human control for unmatched tools), ships secret `Read` denies and a narrow git `allow` list, and registers PreToolUse MCP/control-plane guards. Project-level `auto`/`bypassPermissions` do not take effect on Claude Code ≥ 2.1.257. Put extra personal allow rules in `.claude/settings.local.json` (gitignored). The installer never writes that file or `~/.claude`. Blanket MCP auto-start (`enableAllProjectMcpServers: true`) and local `bypassPermissions` fail installer `--check` until remediated. Accepted architectural limitations (interpreter isolation, OS sandboxing, data-flow/egress, MCP process identity, descriptor fingerprinting, taint tracking) are recorded in `.claude/skills/security-reviewer/reference/aisec-harness-controls.md` as HIGH residuals, not PASS.
+Trust boundaries, hooks, and security commands. The README is the short version. `settings.json` in this kit does not set `permissions.defaultMode` (a developer's own mode, for example `auto`, applies; `bypassPermissions` is forbidden), ships secret `Read` denies and an empty `allow` list, and registers PreToolUse MCP/control-plane guards. Project-level `auto`/`bypassPermissions` do not take effect on Claude Code ≥ 2.1.257. Put extra personal allow rules in `.claude/settings.local.json` (gitignored). The installer never writes that file or `~/.claude`. Blanket MCP auto-start (`enableAllProjectMcpServers: true`) and local `bypassPermissions` fail installer `--check` until remediated. Accepted architectural limitations (interpreter isolation, OS sandboxing, data-flow/egress, MCP process identity, descriptor fingerprinting, taint tracking) are recorded in `.claude/skills/security-reviewer/reference/aisec-harness-controls.md` as HIGH residuals, not PASS.
 
 ## 18. Security Considerations
 
@@ -112,6 +112,6 @@ Beyond the passive guardrails above, this kit ships dedicated security commands,
 - [ ] No real secrets in `.mcp.json` — all use `${ENV_VAR}` references
 - [ ] `.env` files are in `.gitignore`
 - [ ] Hooks are executable (`chmod +x .claude/hooks/*.sh`) and the git secrets hook is installed from `git-hooks/pre-commit-secrets.sh`
-- [ ] Personal extra allow rules live in `.claude/settings.local.json` — committed `settings.json` has `defaultMode: default`, secret denies, and a narrow git allow list; never `bypassPermissions` or `enableAllProjectMcpServers: true`
+- [ ] Personal extra allow rules live in `.claude/settings.local.json` — committed `settings.json` has no `defaultMode`, secret denies, and an empty allow list; never `bypassPermissions` or `enableAllProjectMcpServers: true`
 - [ ] Team members understand what gets sent to Anthropic's API
 - [ ] CI/CD pipelines do NOT use `--dangerously-skip-permissions`

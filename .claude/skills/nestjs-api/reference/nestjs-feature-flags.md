@@ -123,13 +123,14 @@ export class FeatureFlagsService implements OnModuleInit {
     }
 
     // Check percentage rollout
-    if (flag.percentage !== undefined && flag.percentage < 100) {
+    if (flag.percentage !== undefined) {
       const identifier = userId ?? tenantId ?? 'anonymous';
       const hash = this.hashIdentifier(flagKey, identifier);
-      return hash < flag.percentage;
+      return flag.percentage >= 100 || hash < flag.percentage;
     }
 
-    return true;
+    // No percentage: a flag that targets users or tenants is off for everyone else
+    return !flag.targetRules?.userIds?.length && !flag.targetRules?.tenantIds?.length;
   }
 
   /**
@@ -320,13 +321,14 @@ export class FeatureFlagsRedisService implements OnModuleInit {
     }
 
     // Percentage rollout
-    if (flag.percentage !== undefined && flag.percentage < 100) {
+    if (flag.percentage !== undefined) {
       const identifier = userId ?? tenantId ?? 'anonymous';
       const hash = this.hashIdentifier(flagKey, identifier);
-      return hash < flag.percentage;
+      return flag.percentage >= 100 || hash < flag.percentage;
     }
 
-    return true;
+    // No percentage: a flag that targets users or tenants is off for everyone else
+    return !flag.targetRules?.userIds?.length && !flag.targetRules?.tenantIds?.length;
   }
 
   @Cron(CronExpression.EVERY_MINUTE)

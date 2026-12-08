@@ -1,7 +1,6 @@
 ---
 name: workflow-orchestration-patterns
 description: "Durable workflows with Temporal (Java 21, Python 3.14, NestJS): workflow vs activity, saga, entity workflows, fan-out/fan-in, determinism, retries, idempotency. Use for long-running, failure-resilient business processes. Not for LLM agent graphs (agentic-ai-dev)."
-allowed-tools: Bash, Read, Write, Edit
 metadata:
   triggers: Temporal, workflow orchestration, durable execution, saga pattern, distributed transaction, long-running workflow, activity, worker, task queue, compensation, entity workflow, fan-out, fan-in, async callback
   related-skills: agentic-ai-dev, java-spring-api, nestjs-api, python-dev, architecture-design
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

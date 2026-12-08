@@ -32,9 +32,16 @@ export class SafeRedirectService {
    * Returns the URL if safe, throws if not.
    */
   validateRedirectUrl(redirectUrl: string): string {
-    // Allow relative paths (they stay on the same origin)
-    if (redirectUrl.startsWith('/') && !redirectUrl.startsWith('//')) {
-      return redirectUrl;
+    // Relative paths: resolve as a browser would, then require the same origin. A prefix check is not enough:
+    // `/\evil.com` and `/<tab>/evil.com` both resolve to another host.
+    if (redirectUrl.startsWith('/')) {
+      const base = 'https://base.invalid';
+      const resolved = new URL(redirectUrl, base);
+      // `/.//evil.com` keeps the origin but normalizes to a protocol-relative path.
+      if (resolved.origin !== base || resolved.pathname.startsWith('//')) {
+        throw new BadRequestException('Invalid redirect URL');
+      }
+      return `${resolved.pathname}${resolved.search}${resolved.hash}`;
     }
 
     try {
@@ -251,14 +258,15 @@ import { Throttle } from '@nestjs/throttler';
 
 @Controller('auth')
 export class AuthController {
-  // Stricter rate limiting: 5 requests per 15 minutes
-  @Throttle({ default: { limit: 5, ttl: 900000 } })
+  // Stricter rate limiting: 5 requests per 15 minutes. The key is the configured throttler name (`ip`,
+  // nestjs-rate-limiting.md): an unknown name such as `default` is silently ignored. Test that attempt 6 gets 429.
+  @Throttle({ ip: { limit: 5, ttl: 900000 } })
   @Post('login')
   async login(@Body({ schema: LoginSchema }) loginDto: Login) {
     // Login logic
   }
 
-  @Throttle({ default: { limit: 3, ttl: 3600000 } }) // 3 per hour
+  @Throttle({ ip: { limit: 3, ttl: 3600000 } }) // 3 per hour
   @Post('forgot-password')
   async forgotPassword(@Body({ schema: ForgotPasswordSchema }) forgotPasswordDto: ForgotPassword) {
     // Forgot password logic
@@ -294,16 +302,16 @@ and `nestjs-rate-limiting.md`. Corrections to older guidance:
 ### Per-Endpoint Configuration
 
 ```typescript
-// Named throttlers come from ThrottlerModule options (e.g. 'burst', 'sustained'); @Throttle overrides by name.
+// Throttler names come from ThrottlerModule options ('ip', 'principal'); @Throttle / @SkipThrottle apply by name.
 @Controller('auth')
 export class AuthController {
-  @Throttle({ burst: { limit: 5, ttl: 900_000 } }) // 5 attempts / 15 min
+  @Throttle({ ip: { limit: 5, ttl: 900_000 } }) // 5 attempts / 15 min
   @Post('login')
   login(@Body({ schema: LoginSchema }) dto: Login): Promise<TokenPair> {
     return this.auth.login(dto);
   }
 
-  @SkipThrottle()
+  @SkipThrottle({ ip: true, principal: true }) // bare @SkipThrottle() skips only a throttler named `default`
   @Get('health')
   health(): { status: 'ok' } {
     return { status: 'ok' };
@@ -358,7 +366,15 @@ export class WebhookController {
 
     switch (event.type) {
       case 'checkout.session.completed':
-        await this.handleCheckoutComplete(event.data.object);
+      case 'checkout.session.async_payment_succeeded': {
+        // Delayed methods (bank debits) complete as 'unpaid' and succeed later.
+        // handleCheckoutComplete must be idempotent: Stripe redelivers events.
+        const session = event.data.object;
+        if (session.payment_status !== 'unpaid') await this.handleCheckoutComplete(session);
+        break;
+      }
+      case 'checkout.session.async_payment_failed':
+        await this.handleCheckoutPaymentFailed(event.data.object); // do not fulfil; notify the customer
         break;
       case 'invoice.payment_failed':
         await this.handlePaymentFailed(event.data.object);

@@ -1,7 +1,6 @@
 ---
 name: polyglot-monorepo
-description: "Use when choosing or migrating polyglot monorepo tooling per MONO-ARCH-001: native-only, Melos-only, Nx-only, or Nx + Melos. Triggers when: set up a monorepo, Melos vs Nx, Flutter bridge, uv workspace, npm workspaces, affected builds, graph audit, implicitDependencies, join a workspace, do not add Nx."
-allowed-tools: Read, Bash, Glob, Grep
+description: "Polyglot monorepo tooling: native, Melos, Nx, uv or npm workspaces, affected builds."
 metadata:
   triggers: polyglot monorepo, Melos vs Nx, native-only, Melos-only, Nx-only, Nx + Melos, Flutter bridge, uv workspace, npm workspaces, affected builds, graph audit, join a workspace, do not add Nx
   related-skills: flutter-mobile, uv-package-manager, architecture-design, python-dev, angular-spa, java-spring-api, mcp-builder
@@ -9,7 +8,7 @@ metadata:
   role: architect
   scope: design
   output-format: document
-last-reviewed: "2026-11-27"
+  last-reviewed: "2026-11-27"
 ---
 
 ## Iron Law

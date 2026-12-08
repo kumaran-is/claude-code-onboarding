@@ -1,7 +1,6 @@
 ---
 name: nestjs-coding-standard
 description: This skill should be activated when reviewing NestJS/TypeScript code or enforcing coding standards in NestJS 12.x services. It covers naming conventions, TypeScript strictness, Zod request/response schemas (Standard Schema), ESM imports, module organization, and error handling.
-allowed-tools: Read
 metadata:
   triggers: NestJS coding standard, NestJS code review, NestJS best practices, TypeScript backend standard, NestJS style
   related-skills: nestjs-api, code-reviewer, security-reviewer
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-11-24"
+  last-reviewed: "2026-11-24"
 ---
 
 ## Iron Law
@@ -34,7 +33,7 @@ Standards for readable, maintainable TypeScript code in NestJS 12.x (verified on
 | **Naming** | Classes: `PascalCase`, files: `kebab-case`, constants: `UPPER_SNAKE_CASE` |
 | **TypeScript Strictness** | `strict: true` always; no `any`, use `unknown` with type guards |
 | **Immutability** | `readonly` on injected dependencies; spread for updates, never mutate |
-| **Error Handling** | Custom exceptions extend `BaseException`, or built-in ones with a stable code (`new NotFoundException('…', { errorCode: 'ORDER_NOT_FOUND' })`); log + rethrow, never swallow |
+| **Error Handling** | Custom exceptions extend an `HttpException` subclass, or use built-in ones with a stable code (`new NotFoundException('…', { errorCode: 'ORDER_NOT_FOUND' })`); log + rethrow, never swallow |
 | **Schemas** | Zod 4 schemas in `<entity>.schemas.ts`: request `z.strictObject` bound with `@Body({ schema })` / `@Param(name, { schema })` / `@Query({ schema })`, response `z.object` via `@SerializeOptions({ schema })`; `.meta({ id })` names the OpenAPI component; types via `z.infer`. class-validator DTOs only in a codebase that already uses them, never mixed in one module |
 | **ESM** | `"type": "module"`; relative imports end in `.js`; `import.meta.dirname`, never `__dirname` or `require()` |
 | **Modules** | Feature-first modules; explicit imports/exports, no implicit dependencies |
@@ -42,7 +41,7 @@ Standards for readable, maintainable TypeScript code in NestJS 12.x (verified on
 | **Testing** | AAA pattern (Arrange-Act-Assert); one assertion focus per test |
 | **Null Handling** | Use `null` over `undefined` for explicit absence; schemas say which fields are `.nullable()` vs `.optional()` |
 | **Generics** | Explicit return types on public methods; use type inference for locals |
-| **Environment** | One Zod env schema: required settings have no default (boot fails without them), optional settings get `.default()` there, once; config factories and services never use `?? literal` for configuration (`nestjs-api` › `nestjs-config-basics.md`); `.env` written via Bash (hooks block Write/Edit) |
+| **Environment** | One Zod env schema: required settings have no default (boot fails without them), optional settings get `.default()` there, once; config factories and services never use `?? literal` for configuration (`nestjs-api` › `nestjs-config-basics.md`); commit `.env.example`, never create or change `.env` with a tool |
 | **Auth & tenancy** | Global auth guard (opt out with `@Public()`, built with `Reflector.createDecorator`); JWT verified with pinned `algorithms`, `issuer`, `audience`; tenant/owner id only from the verified token; cross-tenant read → 404 |
 | **Tests** | Vitest (`vi.fn()`), never Jest APIs; e2e through the production `configureApp()`; every guard/validation rule has a negative test |
 | **Prisma 7.x** | `provider = "prisma-client"` with `output` path; no `url` in schema; use `prisma.config.ts`; PrismaService via composition (not inheritance) with `@prisma/adapter-pg` |

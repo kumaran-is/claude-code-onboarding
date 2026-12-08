@@ -23,7 +23,7 @@ Run this checklist before deploying any Cloud Run Function. Every HIGH or CRITIC
 | node:20 or python:3.11 base images | MEDIUM | Use `node:26.13.1-alpine3.23@sha256:<index digest>` and `python:3.14.10-slim-trixie@sha256:<digest>` — workspace mandates current runtime versions; distroless python3 images carry Debian's 3.13 |
 | Running as root in container | MEDIUM | Add non-root user in Dockerfile — see `docker` skill `reference/dockerfiles.md` |
 | Secrets in environment variables (plaintext) | MEDIUM | Mount secrets from Secret Manager via `--set-secrets` flag or volume mount |
-| No retry budget on Pub/Sub subscription | LOW | Set `--max-delivery-attempts` on subscription to prevent infinite retry loops on poison pills |
+| No retry budget on Pub/Sub subscription | LOW | Set `--dead-letter-topic` and `--max-delivery-attempts` on the subscription so poison pills stop retrying and are kept |
 
 ---
 

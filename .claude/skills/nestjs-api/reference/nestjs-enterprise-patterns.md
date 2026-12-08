@@ -97,11 +97,11 @@ export class StaticConfigurationException extends Error {
 
   static invalidEnvVar(
     key: string,
-    value: string,
+    _value: string, // never echoed: it may be a secret, and boot errors reach logs
     expected: string,
   ): StaticConfigurationException {
     return new StaticConfigurationException(
-      `Invalid environment variable ${key}="${value}". Expected: ${expected}`,
+      `Invalid environment variable ${key}. Expected: ${expected}`,
     );
   }
 }

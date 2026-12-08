@@ -1,8 +1,7 @@
 ---
 name: database-schema-designer
-description: This skill should be used when designing database schemas for SQL or NoSQL databases. It provides normalization guidelines, indexing strategies, migration patterns, and performance optimization.
+description: "Design SQL/NoSQL schemas: normalization, indexes, constraints, safe migrations."
 argument-hint: "[domain or requirements]"
-allowed-tools: Read
 agent: database-designer
 context: fork
 metadata:
@@ -12,7 +11,7 @@ metadata:
   role: architect
   scope: design
   output-format: document
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 ## Iron Law
@@ -114,7 +113,7 @@ NEVER use these types — they have silent, hard-to-debug failure modes:
 
 | Avoid | Why | Instead |
 |-------|-----|---------|
-| VARCHAR(255) everywhere | Wastes storage, hides intent | Size appropriately per field |
+| VARCHAR(255) everywhere | Arbitrary limit, hides intent | `text` + named `CHECK` where a length rule exists |
 | Missing FK constraints | Orphaned data | Always define foreign keys |
 | No indexes on FKs | Slow JOINs | Index every foreign key |
 | Storing dates as strings | Cannot compare/sort | DATE, TIMESTAMPTZ types |

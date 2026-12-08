@@ -35,19 +35,28 @@ they do not declare). `.meta({ id })` names the OpenAPI component that `@nestjs/
 ```typescript
 import { z } from 'zod';
 
+// Fields carry no defaults, so an update never writes a value the caller did not send.
+const productFields = {
+  name: z.string().trim().min(1).max(200),
+  description: z.string().max(1000).optional(),
+  price: z.number().nonnegative().multipleOf(0.01),
+  stock: z.int().min(0),
+  isActive: z.boolean(),
+};
+
 export const CreateProductSchema = z
   .strictObject({
-    name: z.string().trim().min(1).max(200),
-    description: z.string().max(1000).optional(),
-    price: z.number().nonnegative().multipleOf(0.01),
-    stock: z.int().min(0).default(0),
-    isActive: z.boolean().default(true),
+    ...productFields,
+    stock: productFields.stock.default(0),
+    isActive: productFields.isActive.default(true),
   })
   .meta({ id: 'CreateProduct' });
 export type CreateProduct = z.infer<typeof CreateProductSchema>;
 
-// partial() keeps strictness; at least one field must be present.
-export const UpdateProductSchema = CreateProductSchema.partial()
+// Built from the default-free fields: Zod 4 partial() still applies .default() to absent keys.
+export const UpdateProductSchema = z
+  .strictObject(productFields)
+  .partial()
   .refine((value) => Object.keys(value).length > 0, { message: 'at least one field is required' })
   .meta({ id: 'UpdateProduct' });
 export type UpdateProduct = z.infer<typeof UpdateProductSchema>;

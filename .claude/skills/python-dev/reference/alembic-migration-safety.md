@@ -186,20 +186,17 @@ Two branches that each add a revision create two heads; `alembic upgrade head` t
 
 ```bash
 #!/usr/bin/env bash
-# Migration gate: one head, then upgrade -> downgrade -1 -> upgrade on an EMPTY database.
+# Head gate: exactly one Alembic head. Reads revision files only; touches no database.
 set -euo pipefail
 ALEMBIC="${ALEMBIC:-alembic}"
 heads="$($ALEMBIC heads | grep -c . || true)"   # `|| true`: grep -c exits 1 on zero heads; report it below instead of dying silently
 if [ "$heads" != "1" ]; then echo "FAIL: expected 1 alembic head, found $heads" >&2; exit 1; fi
-# One command per line. `a && b && c` under `set -e` ignores a failure in b: a broken downgrade then printed PASS (executed, exit 0).
-$ALEMBIC upgrade head
-$ALEMBIC downgrade -1
-$ALEMBIC upgrade head
-echo "PASS: single head, round trip"
+echo "PASS: single head"
 ```
 
-Executed against fake `alembic` wrappers (negative controls): healthy wrapper -> PASS, exit 0; wrapper whose `downgrade` exits 1 -> prints the failure, no PASS, exit 1;
-wrapper printing zero heads -> `FAIL: expected 1 alembic head, found 0`, exit 1; two heads -> exit 1. Keep a control like this beside any gate script you write. Ask Alembic (`alembic heads`); never regex-parse `down_revision`
+Then run the upgrade -> downgrade -1 -> upgrade round trip with the script in `/scaffold-alembic-migration` step 6, which creates
+its own database. Keep one command per line: `a && b && c` under `set -e` ignores a failure in b, and a broken downgrade then printed PASS (executed, exit 0).
+Keep a negative control beside any gate script you write. Ask Alembic (`alembic heads`); never regex-parse `down_revision`
 (a regex over-counts when a file mentions another revision id). After renaming a revision file delete the stale `__pycache__`.
 Fix a fork by re-parenting your unapplied revision onto the base head; if neither side is yours or one is already applied, `alembic merge`.
 

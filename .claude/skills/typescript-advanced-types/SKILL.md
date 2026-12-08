@@ -1,7 +1,6 @@
 ---
 name: typescript-advanced-types
 description: "Canonical TypeScript type-design skill (TS 6.0) for Angular 22.x, React, NestJS 12.x and MCP servers: runtime validation at boundaries (Zod) vs compile-time types, DTO-to-domain mapping, discriminated unions with exhaustive never checks, typed errors, branded types, generics, conditional/mapped/template literal types. Use when designing shared types, typing API clients or UI state, hardening type safety, or migrating JS to TS."
-allowed-tools: Read
 metadata:
   triggers: "Generic types, Conditional types, Mapped types, Utility types, Template literal types, Type-safe API client, Type-safe form, DeepPartial, DeepReadonly, Branded types, type inference, Zod, runtime validation, DTO mapping, discriminated union, exhaustive check, assertNever, TypeScript architecture, type safety hardening, shared types"
   related-skills: nestjs-api, angular-spa, mcp-builder, nestjs-coding-standard, typescript-expert
@@ -12,7 +11,7 @@ metadata:
   risk: safe
   source: "antigravity-awesome-skills (community)"
   date_added: "2026-03-14"
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # TypeScript Advanced Types

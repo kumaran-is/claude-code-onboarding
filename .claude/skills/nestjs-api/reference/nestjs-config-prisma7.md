@@ -317,19 +317,24 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
 }
 ```
 
-## Environment File (.env)
+## Environment File (.env.example)
 
-**IMPORTANT:** The `.env` file must be populated with working defaults at scaffold time. The app must boot with zero manual configuration after scaffolding.
+Write `.env.example` with the editor tool, holding working local-only defaults. Never create or change `.env` with any
+tool (editor or shell): it belongs to the developer, who runs `cp .env.example .env` once. Load either file by
+sourcing it in the shell (`node --env-file` and `ConfigModule` do not expand `${...}`). Automated runs load the
+example:
 
-**Write `.env` via Bash** (not Write/Edit tools — hooks block `.env` modifications):
 ```bash
-# Unquoted EOF: the shell fills DB_USER / DB_PASSWORD now, defaulting to the docker-compose.dev.yml values.
-cat > .env << EOF
-# {project_name} - Local Development Defaults (match docker-compose.dev.yml; app boots immediately)
-# .env is git-ignored: local values only, never commit it.
+docker compose --env-file .env.example -f docker-compose.dev.yml up -d
+set -a && . ./.env.example && set +a && npx prisma migrate dev --name init
+```
 
-# Database
-DATABASE_URL="postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-postgres}@localhost:5432/{project_name}?schema=public"
+```bash
+# {project_name} - Local Development Defaults (match docker-compose.dev.yml). Committed: no real secrets.
+
+# Database (POSTGRES_PASSWORD first: the shell expands it into DATABASE_URL when the file is sourced)
+POSTGRES_PASSWORD=local-dev-only
+DATABASE_URL="postgresql://postgres:${POSTGRES_PASSWORD}@localhost:5432/{project_name}?schema=public"
 
 # Application
 APP_NAME={project_name}
@@ -339,14 +344,14 @@ ENABLE_SWAGGER=true
 
 # Security
 SECURITY_CORS_ORIGINS=http://localhost:4200
-EOF
 ```
 
-Every `getRequired*()` call in config files needs either a `.env` entry or a `.default()` in the env schema (the schema, never `?? 'default'` in the config file, is where an optional setting gets its default). A required setting with no schema default MUST have `FOO=value` in `.env`.
+Every `getRequired*()` call in config files needs either a `.env.example` entry or a `.default()` in the env schema (the schema, never `?? 'default'` in the config file, is where an optional setting gets its default). A required setting with no schema default MUST have `FOO=value` in `.env.example`.
 
-### Extended `.env` (when features are added)
+### Further variables
 
-Add these as needed — only when the corresponding config code requires them:
+The production baseline's schema requires `REDIS_URL` and the three `JWT_*` values: include them when scaffolding from
+it. Add the others only when the corresponding config code requires them:
 
 ```bash
 # Logging (optional — configs have defaults)
@@ -356,7 +361,7 @@ LOG_FORMAT=json
 # Redis (when cache/queues are added)
 REDIS_URL="redis://localhost:6379"
 
-# JWT verification (when auth is added): asymmetric keys from the issuer's JWKS, no shared secret in .env
+# JWT verification (when auth is added): asymmetric keys from the issuer's JWKS, no shared secret here
 JWT_ISSUER=http://localhost:8080/realms/dev
 JWT_AUDIENCE={project_name}
 JWT_JWKS_URL=http://localhost:8080/realms/dev/protocol/openid-connect/certs

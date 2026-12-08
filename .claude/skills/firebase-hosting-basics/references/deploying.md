@@ -1,5 +1,7 @@
 # Deploying to Firebase Hosting
 
+> **Claude does not publish.** The shell guard blocks the usual Hosting deploy commands, live or preview channel (it cannot see scripts that deploy): prepare and validate, then give the user the command to run. CI pipelines are unaffected.
+
 All commands use the pinned CLI: `npx -y firebase-tools@15.37.0 …` (flags checked with `--help` on 15.37.0,
 2026-11-22). Pin the same version in CI and bump it deliberately.
 

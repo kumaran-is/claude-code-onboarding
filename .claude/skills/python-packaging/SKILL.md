@@ -1,7 +1,6 @@
 ---
 name: python-packaging
-description: Python 3.14 project structure — pyproject.toml (PEP 621) for services, shared libraries and internal tools, src layout with the uv_build backend, CLI entry points (Click/argparse), versioning (uv version --bump, git tags via hatch-vcs), building and installing wheels. Use when structuring a new Python project, a workspace member, or an internal CLI tool.
-allowed-tools: Read, Write, Edit, Bash
+description: "Python project layout: pyproject.toml, src layout, uv_build, CLI entry points, versioning, wheels."
 metadata:
   triggers: pyproject.toml, Python project structure, source layout, flat layout, CLI tool Python, Click entry point, argparse CLI, Python versioning, editable install, Python internal tool, Python script packaging, uv_build, build backend, uv build, wheel, hatch-vcs
   related-skills: python-dev, uv-package-manager, api-design-principles
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

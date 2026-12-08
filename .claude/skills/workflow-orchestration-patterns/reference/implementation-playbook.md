@@ -213,19 +213,38 @@ public class OrderWorkflowImpl implements OrderWorkflow {
     @Override
     public String processOrder(OrderInput input) {
         Saga saga = new Saga(new Saga.Options.Builder().setParallelCompensation(false).build());
+        List<String> failed = new ArrayList<>();
 
         try {
+            // Register BEFORE each step: a step that timed out may still have applied.
+            // Compensations are therefore idempotent and a no-op when nothing happened.
+            saga.addCompensation(() -> undo("releaseInventory", failed,
+                () -> inventory.releaseInventory(input.getOrderId(), input.getProductId())));
             inventory.reserveInventory(input.getOrderId(), input.getProductId());
-            saga.addCompensation(inventory::releaseInventory, input.getOrderId(), input.getProductId());
 
+            saga.addCompensation(() -> undo("refundPayment", failed,
+                () -> payment.refundPayment(input.getOrderId(), input.getAmountCents())));
             payment.chargePayment(input.getOrderId(), input.getUserId(), input.getAmountCents());
-            saga.addCompensation(payment::refundPayment, input.getOrderId(), input.getAmountCents());
 
             return "Order " + input.getOrderId() + " fulfilled";
 
         } catch (ActivityFailure e) {
             saga.compensate();
+            if (!failed.isEmpty()) { // never silent: the workflow fails with the steps a human must fix
+                throw ApplicationFailure.newNonRetryableFailure(
+                    "compensation incomplete", "CompensationFailed", failed);
+            }
             throw e;
+        }
+    }
+
+    // Catch here, not with Saga's continueWithError(true): that option discards the failures
+    private static void undo(String step, List<String> failed, Functions.Proc compensation) {
+        try {
+            compensation.apply();
+        } catch (ActivityFailure e) {
+            Workflow.getLogger(OrderWorkflowImpl.class).error("compensation_failed step={}", step, e);
+            failed.add(step);
         }
     }
 }
@@ -235,7 +254,7 @@ public class OrderWorkflowImpl implements OrderWorkflow {
 
 ```typescript
 // workflows/order-saga.workflow.ts
-import { proxyActivities, ApplicationFailure } from '@temporalio/workflow';
+import { proxyActivities, ApplicationFailure, log } from '@temporalio/workflow';
 import type * as activities from '../activities';
 import { OrderInput } from '../types';
 
@@ -246,28 +265,39 @@ const { reserveInventory, releaseInventory, chargePayment, refundPayment, fulfil
   });
 
 export async function orderSagaWorkflow(input: OrderInput): Promise<string> {
-  const compensations: Array<() => Promise<void>> = [];
+  const compensations: Array<{ step: string; undo: () => Promise<void> }> = [];
 
   try {
+    // Register BEFORE each step: a step that timed out may still have applied.
+    // Compensations are therefore idempotent and a no-op when nothing happened.
+    compensations.push({ step: 'releaseInventory', undo: () => releaseInventory(input.orderId, input.productId) });
     await reserveInventory(input.orderId, input.productId);
-    compensations.push(() => releaseInventory(input.orderId, input.productId));
 
+    compensations.push({ step: 'refundPayment', undo: () => refundPayment(input.orderId, input.amountCents) });
     await chargePayment(input.orderId, input.userId, input.amountCents);
-    compensations.push(() => refundPayment(input.orderId, input.amountCents));
 
     await fulfillOrder(input.orderId);
     return `Order ${input.orderId} fulfilled`;
 
   } catch (err) {
+    const cause = err instanceof Error ? err : undefined;
+    const failed: string[] = [];
     // Run compensations in reverse order (LIFO)
-    for (const compensate of compensations.reverse()) {
+    for (const { step, undo } of compensations.reverse()) {
       try {
-        await compensate();
-      } catch {
-        // best-effort compensation — log and continue
+        await undo();
+      } catch (compensationError) {
+        log.error('compensation_failed', { step, orderId: input.orderId, error: String(compensationError) });
+        failed.push(step);
       }
     }
-    throw ApplicationFailure.create({ message: `Order ${input.orderId} failed, compensated` });
+    if (failed.length > 0) {
+      // Never silent: the workflow fails with the steps a human must fix
+      throw ApplicationFailure.create({
+        message: 'compensation incomplete', type: 'CompensationFailed', nonRetryable: true, details: [failed], cause,
+      });
+    }
+    throw ApplicationFailure.create({ message: `Order ${input.orderId} failed, compensated`, type: 'OrderFailed', cause });
   }
 }
 ```

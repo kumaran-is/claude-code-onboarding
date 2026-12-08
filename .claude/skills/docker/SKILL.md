@@ -1,7 +1,6 @@
 ---
 name: docker
-description: "Use when writing or reviewing Dockerfiles, docker-compose files, or .dockerignore for any backend service. Covers multi-stage builds, container security hardening, compose orchestration, advanced build patterns, and a Docker review checklist for all 4 stacks: NestJS/Node 26, Spring Boot 4.2/Java 25, Python FastAPI 3.14, and TypeScript/Fastify and MCP servers on Node 26."
-allowed-tools: Bash, Read, Write, Edit
+description: "Write or review Dockerfiles, compose files and .dockerignore: multi-stage builds, hardening."
 metadata:
   triggers: Dockerfile, docker-compose, containerize, docker build, multi-stage build, docker image, container, dockerignore, docker run, docker scout
   related-skills: java-spring-api, nestjs-api, python-dev, agentic-ai-dev, architecture-design
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 ## Iron Law

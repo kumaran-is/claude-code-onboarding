@@ -144,4 +144,5 @@ only per IP.
   its hash (unverified tokens mint fresh buckets; refreshing a valid token would too).
 - Shared Redis storage whenever more than one instance serves traffic.
 - Use `errorMessage` to customise the 429 body; do not override `throwThrottlingException` with a `void` signature (fails to compile on v6).
-- Add `@SkipThrottle()` only to health/readiness probes.
+- Add `@SkipThrottle({ ip: true, principal: true })` only to health/readiness probes (the bare form skips only a
+  throttler named `default`).

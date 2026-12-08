@@ -61,9 +61,10 @@ src/
 
 ## Environment File Rules
 
-- `.env` holds the required variables (no schema default) with local dev values at scaffold time, so the app boots
-  immediately; optional settings take their `.default()` from the Zod env schema and stay out of `.env`
-- **Write `.env` via Bash** (not Write/Edit tools) — hooks block direct `.env` modifications
+- `.env.example` holds the required variables (no schema default) with local dev values at scaffold time; optional
+  settings take their `.default()` from the Zod env schema and stay out of it
+- Write `.env.example` with the editor tool; never create or change `.env` with any tool. The developer runs
+  `cp .env.example .env` and sources it; automated runs load the example (`set -a && . ./.env.example && set +a && <command>`)
 - `DATABASE_URL` must match credentials in `docker-compose.dev.yml`
-- All `getRequired*()` env vars must have corresponding entries in `.env`
-- After scaffolding, `npm run start:dev` → Swagger UI must be accessible with zero manual config
+- All `getRequired*()` env vars must have corresponding entries in `.env.example`
+- After scaffolding, `npm run start:dev` with the example loaded → Swagger UI is accessible with no further config

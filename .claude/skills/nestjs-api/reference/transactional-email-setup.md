@@ -58,18 +58,19 @@ export class EmailService {
   }
 
   async sendTransactional(to: string, subject: string, html: string): Promise<void> {
-    try {
-      await this.client.emails.send({
-        from: this.config.getOrThrow('EMAIL_FROM'),
-        to,
-        subject,
-        html,
-      });
-      this.logger.log(`Email sent to ${to}: ${subject}`);
-    } catch (error) {
-      this.logger.error(`Email send failed to ${to}`, error);
-      throw error; // Never swallow — caller decides retry strategy
+    // The Resend SDK reports API failures in `error`; it does not throw them.
+    const { data, error } = await this.client.emails.send({
+      from: this.config.getOrThrow('EMAIL_FROM'),
+      to,
+      subject,
+      html,
+    });
+    if (error) {
+      // No recipient or provider message in logs: both can carry PII
+      this.logger.error({ event: 'email_send_failed', code: error.name });
+      throw new ServiceUnavailableException('Email send failed'); // Caller decides retry strategy
     }
+    this.logger.log({ event: 'email_accepted', messageId: data.id });
   }
 }
 ```

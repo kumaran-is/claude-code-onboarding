@@ -2,8 +2,6 @@
 name: postgresql
 description: "PostgreSQL-specific schema design reference for advanced data types (ENUM, array, range, network, domain), storage internals (MVCC, HOT updates, TOAST, heap), and advanced constraints (EXCLUDE, generated columns). Use when designing PostgreSQL schemas, choosing data types, working with extensions (pgvector, PostGIS, TimescaleDB), or handling schema evolution safely without downtime."
 argument-hint: "[table design goal, data type question, or schema scenario]"
-allowed-tools: Read
-context: fork
 metadata:
   triggers: PostgreSQL schema, PostgreSQL gotchas, MVCC, HOT update, fillfactor, UNLOGGED table, TOAST storage, EXCLUDE constraint, PostgreSQL enum, array type, range type, network type, domain type, composite type, generated column, pgcrypto, pg_trgm, timescaledb, postgis, pgvector extension, JSONB GIN, jsonb_path_ops, safe schema evolution, volatile default, CREATE INDEX CONCURRENTLY, UUIDv7, insert-heavy, upsert design
   related-skills: database-schema-designer, postgres-best-practices, sql-optimization-patterns, vector-database, sql-pro
@@ -11,7 +9,7 @@ metadata:
   role: architect
   scope: design
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

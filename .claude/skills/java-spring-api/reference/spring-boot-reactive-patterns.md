@@ -361,16 +361,11 @@ Schedulers.boundedElastic()        // isolate unavoidable blocking
 
 ## Patterns
 
-### WebFlux Security Filter
+### WebFlux Security
 
-`JwtAuthFilter implements WebFilter` — set via `.addFilterAt(jwtAuthFilter, SecurityWebFiltersOrder.AUTHENTICATION)`.
-Principal name must be the userId string; extract with `ctx.getAuthentication().getName()`.
-The filter must call `chain.filter(exchange).contextWrite(ReactiveSecurityContextHolder.withAuthentication(auth))`.
-
-### SecurityConfig for H2 Console
-
-Must add `.headers(headers -> headers.frameOptions(fo -> fo.disable()))` to allow H2 iframe.
-Use `.allowedOriginPatterns(List.of("*"))` not `.allowedOrigins("*")` when `allowCredentials` is false.
+Validate JWTs with the OAuth2 resource server (`.oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))`,
+full chain in `spring-boot-templates.md`); do not hand-roll a JWT `WebFilter`. Keep the default security headers and
+list CORS origins explicitly (`spring-boot-security-hardening.md`).
 
 ### GlobalExceptionHandler in WebFlux
 

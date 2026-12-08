@@ -34,6 +34,7 @@ markers = ["integration: needs a real PostgreSQL"]
 ```python
 # tests/conftest.py
 import os
+import uuid
 from collections.abc import AsyncIterator
 from typing import NoReturn
 
@@ -41,6 +42,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -57,27 +59,39 @@ def unavailable(reason: str) -> NoReturn:
 
 
 @pytest_asyncio.fixture(scope="session")
-async def engine() -> AsyncIterator[AsyncEngine]:
+async def database_url() -> AsyncIterator[str]:
+    """A database this run CREATED. Ownership, not a naming convention, is what permits dropping it."""
     if not TEST_DATABASE_URL:
-        unavailable("TEST_DATABASE_URL not set: start the test database and export it")
-    eng = create_async_engine(TEST_DATABASE_URL)
+        unavailable("TEST_DATABASE_URL not set: start the test server and export it")
+    owned = f"pytest_{uuid.uuid4().hex}"
+    # TEST_DATABASE_URL is only used to reach the server (role needs CREATEDB); its data is never touched
+    admin = create_async_engine(TEST_DATABASE_URL, isolation_level="AUTOCOMMIT")
     try:
-        async with eng.begin() as conn:       # probe the ACTUAL dependency, not /health
-            await conn.execute(text("SELECT 1"))
-    # refused / DNS / socket / wrong name or role
+        async with admin.connect() as conn:   # probe the ACTUAL dependency, not /health
+            await conn.execute(text(f'CREATE DATABASE "{owned}"'))
+    # refused / DNS / socket / wrong name, role or privilege
     except (OSError, DBAPIError, asyncpg.PostgresError) as exc:
-        await eng.dispose()
-        unavailable(f"database unreachable ({type(exc).__name__}); start it, then re-run")
+        await admin.dispose()
+        unavailable(f"cannot create a test database ({type(exc).__name__}); start the server, then re-run")
+    try:
+        yield make_url(TEST_DATABASE_URL).set(database=owned).render_as_string(hide_password=False)
+    finally:
+        async with admin.connect() as conn:
+            await conn.execute(text(f'DROP DATABASE "{owned}" WITH (FORCE)'))
+        await admin.dispose()
+
+
+@pytest_asyncio.fixture(scope="session")
+async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
+    eng = create_async_engine(database_url)
     async with eng.begin() as conn:
         # or `alembic upgrade head` (see migration skill)
         await conn.run_sync(Base.metadata.create_all)
     yield eng
-    async with eng.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
     await eng.dispose()
 ```
 
-Executed controls on an 11-test example suite: no env var -> 7 skipped, exit 0; with `REQUIRE_DB_TESTS=1` -> 7 errors, exit 1; unreachable host -> same two outcomes. A wrong database NAME or role is not an `OSError`: it surfaces as `sqlalchemy.exc.DBAPIError` (SQLAlchemy 2.1.9) or as the raw `asyncpg.InvalidCatalogNameError` (SQLAlchemy 2.0.58, executed), hence the three-way `except`; with only `OSError` the run showed `1 passed, 15 errors` instead of a skip. Executed on both versions: wrong name, `REQUIRE_DB_TESTS` unset -> skipped; set -> error; missing socket directory -> skipped. `unavailable()` is annotated `-> NoReturn` (`pytest.fail`/`pytest.skip` both raise), so `mypy --strict` narrows `TEST_DATABASE_URL` to `str`; `asyncpg` ships no type stubs: add `[[tool.mypy.overrides]] module = ["asyncpg", "asyncpg.*"] ignore_missing_imports = true`.
+The fixtures create a `pytest_<uuid>` database and drop only that one, so a `TEST_DATABASE_URL` that points at a database with data in it leaves that data untouched (executed 2026-12-08: bystander rows intact, no leftover database; unreachable server -> skipped, with `REQUIRE_DB_TESTS=1` -> error). A wrong database NAME or role is not an `OSError`: it surfaces as `sqlalchemy.exc.DBAPIError` or a raw `asyncpg` error, hence the three-way `except`. `unavailable()` is annotated `-> NoReturn` (`pytest.fail`/`pytest.skip` both raise), so `mypy --strict` narrows `TEST_DATABASE_URL` to `str`; `asyncpg` ships no type stubs: add `[[tool.mypy.overrides]] module = ["asyncpg", "asyncpg.*"] ignore_missing_imports = true`.
 
 Prefer running migrations to build the test schema when the suite is meant to prove migrations; `create_all` is faster but cannot catch a model/migration mismatch (use a separate drift check, see `alembic-migration-safety.md`).
 
@@ -133,9 +147,8 @@ from app.core.config import Settings
 
 
 @pytest.fixture
-def test_settings() -> Settings:                  # explicit settings: never the developer's .env
-    url = os.environ["TEST_DATABASE_URL"]
-    return Settings(_env_file=None, database_url=url, jwt_secret="j" * 32)
+def test_settings(database_url: str) -> Settings:  # explicit settings: never the developer's .env
+    return Settings(_env_file=None, database_url=database_url, jwt_secret="j" * 32)
 
 
 @pytest_asyncio.fixture

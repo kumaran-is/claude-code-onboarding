@@ -1,9 +1,7 @@
 ---
 name: postgres-best-practices
-description: Supabase PostgreSQL best practices library — 33 impact-rated rules (CRITICAL→LOW) covering connection pooling, RLS, locking, VACUUM, full-text search, and JSONB indexing. Use when writing, reviewing, or optimizing PostgreSQL queries, schema, or configuration.
+description: "PostgreSQL query, schema and config rules: pooling, RLS, locking, VACUUM, JSONB indexes."
 argument-hint: "[category or specific rule name]"
-allowed-tools: Read
-context: fork
 metadata:
   triggers: connection pooling, pgbouncer, RLS row level security, SKIP LOCKED, queue workers, deadlock, advisory lock, VACUUM ANALYZE, full-text search tsvector, JSONB GIN index, pg_stat_statements, connection limits, max_connections, idle timeout, prepared statements, transaction mode pooling
   related-skills: database-schema-designer, sql-optimization-patterns, postgresql, sql-pro, vector-database
@@ -11,7 +9,7 @@ metadata:
   role: optimizer
   scope: implementation
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

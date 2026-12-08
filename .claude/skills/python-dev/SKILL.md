@@ -1,7 +1,6 @@
 ---
 name: python-dev
-description: This skill provides patterns and templates for Python 3.14 development with FastAPI and modern tooling. It should be activated when creating Python APIs, scripts, data processing pipelines, or pytest tests; also when adding a notification producer (push, email, SMS, in-app) or outbox staging for a user-facing send.
-allowed-tools: Bash, Read, Write, Edit
+description: "Python 3.14 / FastAPI: endpoints, Pydantic v2, SQLAlchemy async, scripts, data pipelines, pytest, notification producers and outbox."
 metadata:
   triggers: Python, FastAPI, Pydantic, Python API, async Python, Python backend, uv, ruff, Python 3.14, notification, outbox, push notification, transactional email
   related-skills: openapi-spec-generation, database-schema-designer, agentic-ai-dev, uv-package-manager, polyglot-monorepo
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

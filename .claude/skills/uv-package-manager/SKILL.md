@@ -1,7 +1,6 @@
 ---
 name: uv-package-manager
 description: uv 0.13.x workflows for Python 3.14 — lockfiles, dependency groups, Python pinning, workspaces (shared lib + services) and standalone incompatible-runtime projects, Docker layering, CI caching, build/export/publish, and migration from pip/Poetry/pip-tools. Use when working with uv beyond basic uv add/uv init.
-allowed-tools: Read, Write, Edit, Bash
 metadata:
   triggers: uv package manager, uv lock, uv sync, uv python, uv workspace, uv Docker, uv CI, uv cache, migrate from pip to uv, migrate from poetry to uv, uv monorepo, uv lockfile, uv run, uv workspace member, dependency groups, uv_build, uv export, uv publish, uv 0.13
   related-skills: python-dev, python-packaging, docker, polyglot-monorepo
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: tooling
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

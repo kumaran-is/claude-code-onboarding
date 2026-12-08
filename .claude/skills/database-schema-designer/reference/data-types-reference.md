@@ -1,41 +1,31 @@
 # Data Types Reference
 
-Choose appropriate data types for each column to enforce correctness, optimize storage, and communicate intent.
+Choose PostgreSQL data types that enforce correctness and communicate intent. The forbidden list in `../SKILL.md`
+applies: no `timestamp` without time zone, `timetz`, `char(n)`, `varchar(n)`, `money`, `serial` or float money.
 
 ---
 
 ## String Types
 
-| Type | Use Case | Example |
-|------|----------|---------|
-| CHAR(n) | Fixed length | State codes, ISO country codes |
-| VARCHAR(n) | Variable length | Names, emails, URLs |
-| TEXT | Long content | Articles, descriptions, comments |
+Use `text` for every string. Express a real length or format rule as a named `CHECK` constraint, which can be changed
+without rewriting the column.
 
 ```sql
--- Good sizing examples
-email VARCHAR(255)
-phone VARCHAR(20)
-country_code CHAR(2)
-username VARCHAR(50)
-bio TEXT
+email        text NOT NULL CONSTRAINT users_email_len CHECK (char_length(email) <= 254),
+country_code text NOT NULL CONSTRAINT users_country_len CHECK (char_length(country_code) = 2),
+bio          text
 ```
 
-### String Sizing Guidelines
+### Common Length Rules
 
-| Field | Recommended Size |
-|-------|-----------------|
-| Email | VARCHAR(255) |
-| Username | VARCHAR(50) |
-| First/Last name | VARCHAR(100) |
-| Phone | VARCHAR(20) |
-| URL | VARCHAR(2048) |
-| Country code | CHAR(2) |
-| Currency code | CHAR(3) |
-| State/Province | VARCHAR(50) |
-| Postal code | VARCHAR(20) |
-
-**Rule:** Size VARCHAR to the realistic maximum for the field. Avoid VARCHAR(255) as a default -- it hides intent.
+| Field | CHECK on `char_length` |
+|-------|------------------------|
+| Email | <= 254 |
+| Username | between 3 and 50 |
+| First/Last name | <= 100 |
+| URL | <= 2048 |
+| Country code | = 2 |
+| Currency code | = 3 |
 
 ---
 
@@ -43,85 +33,67 @@ bio TEXT
 
 | Type | Range | Use Case |
 |------|-------|----------|
-| TINYINT | -128 to 127 | Age, status codes, flags |
-| SMALLINT | -32K to 32K | Quantities, small counts |
-| INT | -2.1B to 2.1B | IDs, counts, standard integers |
-| BIGINT | Very large | Large IDs, timestamps, big counters |
-| DECIMAL(p,s) | Exact precision | Money, financial calculations |
-| FLOAT/DOUBLE | Approximate | Scientific data, coordinates |
+| smallint | -32K to 32K | Small counts, codes |
+| integer | -2.1B to 2.1B | Counts, standard integers |
+| bigint | Very large | Identity keys, big counters |
+| numeric(p,s) | Exact precision | Money, financial calculations |
+| real / double precision | Approximate | Scientific data |
 
 ```sql
--- ALWAYS use DECIMAL for money
-price DECIMAL(10, 2)  -- Up to $99,999,999.99
+-- ALWAYS use numeric for money
+price numeric(10, 2)  -- Up to 99,999,999.99
 
--- NEVER use FLOAT for money
-price FLOAT  -- Rounding errors!
+-- NEVER use a float for money
+price double precision  -- Rounding errors!
 ```
 
 ### Numeric Guidelines
 
 | Data | Type | Example |
 |------|------|---------|
-| Money/currency | DECIMAL(10,2) | `price DECIMAL(10,2)` |
-| Percentage | DECIMAL(5,2) | `discount DECIMAL(5,2)` |
-| Latitude/Longitude | DECIMAL(9,6) | `lat DECIMAL(9,6)` |
-| Auto-increment ID | INT or BIGINT | `id BIGINT AUTO_INCREMENT` |
-| Boolean flag | BOOLEAN or TINYINT(1) | `is_active BOOLEAN` |
-| Quantity | INT or SMALLINT | `quantity INT` |
+| Money/currency | numeric(10,2) | `price numeric(10,2)` |
+| Percentage | numeric(5,2) | `discount numeric(5,2)` |
+| Latitude/Longitude | numeric(9,6) | `lat numeric(9,6)` |
+| Generated ID | bigint identity | `id bigint GENERATED ALWAYS AS IDENTITY` |
+| Boolean flag | boolean | `is_active boolean` |
+| Quantity | integer | `quantity integer` |
 
 ---
 
 ## Date/Time Types
 
 ```sql
-DATE        -- 2025-10-31 (date only)
-TIME        -- 14:30:00 (time only)
-DATETIME    -- 2025-10-31 14:30:00 (no timezone)
-TIMESTAMP   -- Auto timezone conversion (store UTC)
+date          -- 2025-10-31 (calendar date)
+timestamptz   -- an instant; stored as UTC, shown in the session time zone
+interval      -- a duration
 ```
 
-### Best Practices for Dates
-
 ```sql
--- Always store in UTC
-created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+created_at timestamptz NOT NULL DEFAULT now(),
+updated_at timestamptz NOT NULL DEFAULT now()  -- set by the application or a trigger
 ```
 
 | Scenario | Type | Reason |
 |----------|------|--------|
-| Record creation time | TIMESTAMP | Auto UTC conversion |
-| User's birthday | DATE | No time component needed |
-| Scheduled event | TIMESTAMP | Need timezone awareness |
-| Duration | INT (seconds) | Simple math operations |
-| Historical date | DATE | No timezone ambiguity |
-
-**Rule:** Store all timestamps in UTC. Convert to local timezone in the application layer.
+| Record creation time | timestamptz | Unambiguous instant |
+| User's birthday | date | No time component |
+| Scheduled event | timestamptz (+ zone name as text if the local time matters) | Survives DST |
+| Duration | interval | Date arithmetic |
 
 ---
 
 ## Boolean Types
 
 ```sql
--- PostgreSQL
-is_active BOOLEAN DEFAULT TRUE
-
--- MySQL
-is_active TINYINT(1) DEFAULT 1
+is_active boolean NOT NULL DEFAULT true
 ```
-
-**Rule:** Use the native BOOLEAN type when available. In MySQL, TINYINT(1) is the conventional equivalent.
 
 ---
 
 ## JSON Types
 
 ```sql
--- PostgreSQL JSONB (preferred - indexed, efficient)
-metadata JSONB DEFAULT '{}'::jsonb
-
--- MySQL JSON
-attributes JSON
+metadata jsonb NOT NULL DEFAULT '{}'::jsonb
 ```
 
 ### When to Use JSON
@@ -133,7 +105,7 @@ attributes JSON
 | API response caching | Fields needing constraints |
 | Schema-less metadata | Relational data |
 
-**Rule:** Use JSON for truly flexible data. If you query a JSON field frequently, extract it to a proper column.
+**Rule:** Use `jsonb` for truly flexible data. If you query a JSON field frequently, extract it to a proper column.
 
 ---
 
@@ -141,9 +113,8 @@ attributes JSON
 
 | Anti-Pattern | Problem | Fix |
 |--------------|---------|-----|
-| VARCHAR(255) everywhere | Wastes storage, hides intent | Size appropriately per field |
-| FLOAT for money | Rounding errors | DECIMAL(10,2) |
-| Storing dates as strings | Cannot compare/sort properly | DATE, TIMESTAMP types |
-| INT for boolean | Unclear intent | BOOLEAN or TINYINT(1) |
-| TEXT for short strings | No length validation | VARCHAR(n) with proper size |
-| Storing IP as VARCHAR | Wastes space, slow comparison | INET (PostgreSQL) or INT |
+| `varchar(255)` everywhere | Arbitrary limit, hides intent | `text` + `CHECK` where a rule exists |
+| Float for money | Rounding errors | `numeric(10,2)` |
+| Storing dates as strings | Cannot compare/sort properly | `date`, `timestamptz` |
+| Integer for boolean | Unclear intent | `boolean` |
+| Storing IP as text | No validation, slow comparison | `inet` |

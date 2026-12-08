@@ -1,7 +1,6 @@
 ---
 name: terraform-skill
-description: "Terraform/OpenTofu best practices, testing strategy, naming conventions, and CI/CD integration. Load BEFORE writing any Terraform module or environment config. Triggers: terraform test, terraform module, terraform naming, IaC best practices, terratest, terraform ci/cd, terraform version, for_each vs count, terraform structure, terraform conventions."
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
+description: "Terraform/OpenTofu: structure, naming, testing, CI. Load before writing IaC."
 metadata:
   triggers: ["terraform test", "terraform module", "terraform naming", "IaC best practices", "terratest", "terraform ci/cd", "terraform version", "for_each vs count", "terraform structure", "terraform conventions"]
   related-skills: [gcp-cloud-run, gcp-finops, docker, architecture-design, terraform-module-library]
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: infrastructure
   output-format: code
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # Terraform Skill
@@ -168,7 +167,7 @@ What Terraform version?
 | Static analysis | `tflint`, `terraform validate`, `tfsec` | Every commit | Free |
 | Unit (plan) | Native test (`command = plan`) | PR open/update | Free |
 | Integration | Native test (`command = apply`, mock provider) | PR merge to develop | Free |
-| E2E | Native test (`command = apply`, real provider) | Release branch only | ~$0.01–$1/run |
+| E2E | Native test (`command = apply`, real provider) | Release branch only | ~\$0.01–\$1/run |
 
 **Rule:** Run layers 1–2 on every PR. Layer 3 on merge to develop. Layer 4 on release branches only.
 
@@ -319,7 +318,7 @@ resource "google_artifact_registry_repository_iam_member" "readers" {
 
 | Component | Constraint | Example |
 |-----------|-----------|---------|
-| Terraform binary | Pin minor | `~> 1.9.0` |
+| Terraform binary | Pin minor | `~> 1.17.0` |
 | `google` provider | Pin major, floor at tested minor (8.12.0 latest at review) | `~> 8.12` |
 | `google-beta` provider | Same as `google` | `~> 8.12` |
 | Internal modules | Pin exact | `= 1.2.3` |
@@ -328,7 +327,7 @@ resource "google_artifact_registry_repository_iam_member" "readers" {
 ```hcl
 # versions.tf
 terraform {
-  required_version = "~> 1.9.0"
+  required_version = "~> 1.17.0"
 
   required_providers {
     google = {

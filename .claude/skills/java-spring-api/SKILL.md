@@ -1,7 +1,6 @@
 ---
 name: java-spring-api
-description: Patterns and templates for Java 25 + Spring Boot 4.2 (Spring Framework 7.1) REST services on Spring MVC with virtual threads (default) or Spring WebFlux (when justified). Use when creating controllers, services, JPA/JDBC or R2DBC repositories, DTOs, HTTP clients, security, resilience or tests, or when migrating a Boot 3 service to Boot 4.
-allowed-tools: Bash, Read, Write, Edit
+description: "Java 25 / Spring Boot 4.2 REST (MVC + virtual threads, or WebFlux): controllers, services, JPA/R2DBC, security, tests, Boot 3 to 4 migration."
 metadata:
   triggers: Java, Spring Boot, Spring MVC, Spring WebFlux, REST API Java, virtual threads, JPA, R2DBC, Mono, Flux, RestClient, Boot 4 migration
   related-skills: java-coding-standard, openapi-spec-generation, database-schema-designer
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-24"
+  last-reviewed: "2026-11-24"
 ---
 
 ## Iron Law
@@ -17,6 +16,8 @@ last-reviewed: "2026-11-24"
 **CHOOSE THE STACK WITH THE DECISION TABLE BELOW AND READ `reference/spring-boot-conventions.md` BEFORE WRITING CODE. Boot 3 habits (`@MockBean`, `TestRestTemplate`, `RestTemplate`, `com.fasterxml.jackson.databind`, `spring-boot-starter-web`) do not compile or are deprecated on Boot 4; a blocking call on a WebFlux event-loop thread stalls every request on that thread.**
 
 # Java 25 + Spring Boot 4.2 REST API Skill
+
+Before writing or reviewing code, also load `java-coding-standard` with the Skill tool: it holds the naming, typing and error-handling standards this skill assumes.
 
 Baseline (verified 2026-11-24 against the `spring-boot-dependencies` 4.2.0 BOM; stack decision: "Choose the stack: Spring MVC or WebFlux" below):
 

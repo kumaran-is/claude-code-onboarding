@@ -4,8 +4,7 @@ description: "Firebase Hosting for static SPAs and web apps. Use when configurin
 metadata:
   triggers: firebase hosting, deploy angular spa, firebase hosting deploy, preview channel, hosting clone, rollback, static site deploy, firebase ci/cd, hosting rewrite, hosting headers
   related-skills: deployment-ci-cd, firebase-basics, gcp-cloud-run, angular-spa
-last-reviewed: "2026-11-22"
-allowed-tools: Bash, Read, Write, Edit, Glob
+  last-reviewed: "2026-11-22"
 ---
 
 ## Iron Law

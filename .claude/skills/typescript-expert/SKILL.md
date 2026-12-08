@@ -1,7 +1,6 @@
 ---
 name: typescript-expert
-description: "TypeScript project engineering (6.0 for NestJS 12, plain Node services, MCP servers, Angular 22 and React) and Node.js 26 runtime engineering: strict tsconfig, project references, real type-check commands, ESM/CJS interop, validated config, AbortSignal deadlines, typed errors, logging, worker_threads, streams, graceful shutdown, dependency governance, .d.ts and OpenAPI codegen. Use for project-level TS and plain Node decisions. Type-design patterns → typescript-advanced-types."
-allowed-tools: Read, Bash
+description: "TypeScript and plain Node.js project engineering: tsconfig, ESM/CJS, type-check, shutdown, dependencies."
 metadata:
   triggers: TypeScript performance, Type diagnostics, ESM CJS interop, require(esm), nodenext, TypeScript migration, Monorepo TypeScript, tsc optimization, .d.ts authoring, declaration files, incremental TypeScript, TypeScript project references, Node.js service, env config validation, graceful shutdown, SIGTERM, AbortSignal timeout, unhandled rejection, event loop blocking, worker_threads, stream pipeline backpressure, await using, memory leak, heap snapshot, cpu profile, pino logging, npm audit, npm ci, lockfile
   related-skills: typescript-advanced-types, nestjs-api, angular-spa, mcp-builder, nestjs-coding-standard
@@ -12,7 +11,7 @@ metadata:
   risk: safe
   source: "antigravity-awesome-skills (community)"
   date_added: "2026-03-14"
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # TypeScript Expert

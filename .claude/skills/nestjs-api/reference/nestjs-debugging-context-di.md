@@ -304,7 +304,7 @@ function getEnv(key: string, defaultValue?: string): string {
     throw new Error(`Missing required environment variable: ${key}`);
   }
   const result = value || defaultValue!;
-  logger.debug(`Loaded ${key}=${result.includes('PASSWORD') ? '***' : result}`);
+  logger.debug(`Loaded ${key}`); // names only: values may be secrets (DATABASE_URL, JWT_SECRET)
   return result;
 }
 

@@ -18,7 +18,7 @@
 | [nestjs-resilience-context.md](nestjs-resilience-context.md) | Adding request tracing or correlation IDs | AsyncLocalStorage request context, correlation IDs |
 | [nestjs-feature-flags.md](nestjs-feature-flags.md) | Implementing feature flags or gradual rollout | Feature flags service, Redis fallback, gradual rollout |
 | [nestjs-observability.md](nestjs-observability.md) | Adding observability, structured logging, or tracing | OpenTelemetry tracing/metrics, structured logging, cloud logging |
-| [nestjs-rate-limiting.md](nestjs-rate-limiting.md) | Adding rate limiting to endpoints | Throttler guard order, credential-hash tracker, shared Redis storage (BLOCKED on NestJS 12; interim options) |
+| [nestjs-rate-limiting.md](nestjs-rate-limiting.md) | Adding rate limiting to endpoints | Throttler guard order, IP and verified-principal trackers, shared Redis storage (BLOCKED on NestJS 12; interim options) |
 | [nestjs-messaging-basics.md](nestjs-messaging-basics.md) | Adding background jobs or queue processing | BullMQ queues, background job processing |
 | [nestjs-messaging-queues.md](nestjs-messaging-queues.md) | Implementing RabbitMQ messaging or dead letter queues | RabbitMQ reliable messaging, dead letter queues |
 | [nestjs-messaging-streaming.md](nestjs-messaging-streaming.md) | Implementing Kafka streaming or high-throughput events | Kafka event streaming, high-throughput patterns |

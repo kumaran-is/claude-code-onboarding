@@ -527,41 +527,61 @@ Scope the key to the caller, store a request fingerprint (same key + different b
 Executed on PostgreSQL: 8 concurrent calls produced 1 order. Code and the Redis caveat:
 `python-dev/reference/fastapi-architecture-and-config.md` §7.
 
-**NestJS:**
+NestJS and Spring use the same table (purge rows older than 24h with a scheduled job):
+
+```sql
+CREATE TABLE idempotency_keys (
+  caller_id    text        NOT NULL,
+  key          text        NOT NULL,
+  request_hash text        NOT NULL,
+  response     jsonb,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (caller_id, key)
+);
+```
+
+A concurrent insert of the same primary key waits for the first transaction: after its commit the insert reports 0
+rows and the stored response is visible; after its rollback the insert succeeds and does the work.
+
+**NestJS** (`callerId` = tenant + verified subject, never a client value):
 ```typescript
-@Post()
-@HttpCode(201)
-async create(
-  @Body() dto: CreateOrderDto,
-  @Headers('Idempotency-Key') idempotencyKey: string,
-  @Res({ passthrough: true }) res: Response,
-): Promise<OrderResponse> {
-  const cached = await this.idempotencyService.get(idempotencyKey);
-  if (cached) {
-    res.status(200);
-    return cached;
-  }
-  const order = await this.ordersService.create(dto);
-  await this.idempotencyService.set(idempotencyKey, order, 86400);
-  res.setHeader('Location', `/api/v1/orders/${order.id}`);
-  return order;
+// controller: validate the header (1-128 chars), then answer 200 instead of 201 when replayed
+// Prisma: model IdempotencyKey @@id([callerId, key]) @@map("idempotency_keys"), columns @map'ped to the SQL above
+async createIdempotent(callerId: string, key: string, dto: CreateOrder) {
+  const hash = createHash('sha256').update(JSON.stringify(dto)).digest('hex'); // dto = Zod output: stable order
+  return this.prisma.client.$transaction(async (tx) => {
+    const claimed = await tx.$executeRaw`
+      INSERT INTO idempotency_keys (caller_id, key, request_hash) VALUES (${callerId}, ${key}, ${hash})
+      ON CONFLICT (caller_id, key) DO NOTHING`;
+    const where = { callerId_key: { callerId, key } };
+    if (claimed === 0) {
+      const row = await tx.idempotencyKey.findUniqueOrThrow({ where });
+      if (row.requestHash !== hash) throw new ConflictException('Idempotency-Key reused with a different body');
+      return { body: row.response, replayed: true };
+    }
+    const order = toOrderResponse(await tx.order.create({ data: toOrderData(callerId, dto) }));
+    await tx.idempotencyKey.update({ where, data: { response: order } });
+    return { body: order, replayed: false };
+  });
 }
 ```
 
-**Spring Boot WebFlux:**
+**Spring Boot WebFlux** (R2DBC; the claim, the write and the stored response share one transaction):
 ```java
-@PostMapping
-public Mono<ResponseEntity<OrderResponse>> createOrder(
-    @RequestBody @Valid CreateOrderRequest request,
-    @RequestHeader("Idempotency-Key") String idempotencyKey) {
-  return idempotencyStore.get(idempotencyKey)
-      .map(cached -> ResponseEntity.ok(cached))
-      .switchIfEmpty(
-          orderService.create(request)
-              .flatMap(order -> idempotencyStore.set(idempotencyKey, order, Duration.ofDays(1))
-                  .thenReturn(ResponseEntity.created(URI.create("/api/v1/orders/" + order.id()))
-                      .body(order)))
-      );
+@Transactional
+public Mono<Replayable> createIdempotent(String callerId, String key, CreateOrderRequest request) {
+  String hash = sha256Hex(jsonMapper.writeValueAsBytes(request)); // record component order is stable
+  return db.sql("""
+          INSERT INTO idempotency_keys (caller_id, key, request_hash) VALUES (:caller, :key, :hash)
+          ON CONFLICT (caller_id, key) DO NOTHING""")
+      .bind("caller", callerId).bind("key", key).bind("hash", hash)
+      .fetch().rowsUpdated()
+      .flatMap(claimed -> claimed == 1
+          ? orders.create(callerId, request)
+              .flatMap(order -> keys.storeResponse(callerId, key, order).thenReturn(new Replayable(order, false)))
+          : keys.find(callerId, key).flatMap(row -> row.requestHash().equals(hash)
+              ? Mono.just(new Replayable(row.response(), true))
+              : Mono.error(new ResponseStatusException(HttpStatus.CONFLICT, "Idempotency-Key reused"))));
 }
 ```
 

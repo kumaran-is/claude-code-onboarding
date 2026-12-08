@@ -214,7 +214,8 @@ runtime service account needs `roles/iam.serviceAccountTokenCreator` on itself.
 
 ```java
 public record PresignedUrlRequest(@NotBlank String contentType, @Min(1) @Max(104_857_600) long size) {}
-public record PresignedUrlResponse(String uploadUrl, String objectKey, Instant expiresAt) {}
+public record PresignedUrlResponse(String uploadUrl, Map<String, String> uploadHeaders,
+                                   String objectKey, Instant expiresAt) {}
 public record ConfirmUploadRequest(@NotBlank @Size(max = 200) String objectKey) {}
 ```
 
@@ -269,12 +270,15 @@ public class UploadService {
         return Mono.fromCallable(() -> {
             BlobInfo info = BlobInfo.newBuilder(BlobId.of(bucket, objectKey))
                 .setContentType(request.contentType()).build();
+            // The client sends exactly these. The size range is signed, so Cloud Storage rejects a larger body
+            Map<String, String> headers = Map.of("Content-Type", request.contentType(),
+                "x-goog-content-length-range", "0," + MAX_BYTES);
             URL url = storage.signUrl(info, URL_TTL.toSeconds(), TimeUnit.SECONDS,
                 Storage.SignUrlOption.httpMethod(HttpMethod.PUT),
                 Storage.SignUrlOption.withV4Signature(),
-                Storage.SignUrlOption.withExtHeaders(Map.of("Content-Type", request.contentType())));
+                Storage.SignUrlOption.withExtHeaders(headers));
             log.info("upload_url_issued objectKey={}", objectKey); // never log the URL: it is a credential
-            return new PresignedUrlResponse(url.toString(), objectKey, Instant.now().plus(URL_TTL));
+            return new PresignedUrlResponse(url.toString(), headers, objectKey, Instant.now().plus(URL_TTL));
         }).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -290,7 +294,7 @@ public class UploadService {
                 .orElseGet(() -> Mono.error(new ResourceNotFoundException("Upload not found"))))
             .flatMap(blob -> {
                 Long size = blob.getSize();
-                // The signature fixes the content type, not the size: enforce both after the fact
+                // Defence in depth: re-check what was actually stored
                 if (size == null || size > MAX_BYTES || !ALLOWED_TYPES.containsKey(blob.getContentType())) {
                     log.warn("upload_rejected objectKey={} size={}", objectKey, size);
                     return Mono.fromCallable(blob::delete)

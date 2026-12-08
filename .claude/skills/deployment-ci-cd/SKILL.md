@@ -1,7 +1,6 @@
 ---
 name: deployment-ci-cd
-description: CI/CD pipeline design and deployment automation for all stacks — GitHub Actions workflows, Docker multi-stage builds, Cloud Run deployments, Flutter distribution, and Firebase rule deployments. Use when setting up or reviewing CI/CD pipelines, deployment workflows, or automated release processes.
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
+description: "CI/CD and releases: GitHub Actions, Docker builds, Cloud Run, Flutter distribution, Firebase rules."
 agent: deployment-engineer
 context: fork
 metadata:
@@ -11,7 +10,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: implementation
-last-reviewed: "2026-11-22"
+  last-reviewed: "2026-11-22"
 ---
 
 ## Iron Law

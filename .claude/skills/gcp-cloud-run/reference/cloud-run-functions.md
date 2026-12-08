@@ -166,7 +166,7 @@ export class PubSubController {
 
   constructor(private readonly messages: PubSubMessageService) {}
 
-  // Any 2xx acknowledges the message. A thrown error becomes a 5xx and Pub/Sub redelivers it (configure a
+  // The 204 below acknowledges the message. A thrown error becomes a 5xx and Pub/Sub redelivers it (configure a
   // dead-letter topic so a poison message cannot retry forever), so handle() must be idempotent per messageId.
   @Post()
   @HttpCode(204)
@@ -217,6 +217,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
 import java.util.Base64;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -226,9 +227,16 @@ public class PubSubController {
 
     private static final Logger log = LoggerFactory.getLogger(PubSubController.class);
     private final JsonMapper objectMapper;
+    private final OrderMessageHandler handler;
 
-    public PubSubController(JsonMapper objectMapper) {
+    public PubSubController(JsonMapper objectMapper, OrderMessageHandler handler) {
         this.objectMapper = objectMapper;
+        this.handler = handler;
+    }
+
+    // Your processing bean: idempotent per messageId; signals an error when the work was not done.
+    public interface OrderMessageHandler {
+        Mono<Void> handle(String messageId, JsonNode payload);
     }
 
     record PubSubMessage(String data, String messageId, String publishTime) {}
@@ -236,18 +244,14 @@ public class PubSubController {
 
     @PostMapping("/")
     public Mono<ResponseEntity<Void>> handlePubSub(@RequestBody PubSubEnvelope envelope) {
-        return Mono.fromCallable(() -> {
-            byte[] decoded = Base64.getDecoder().decode(envelope.message().data());
-            var payload = objectMapper.readTree(decoded);
-            log.info("Received message messageId={} payload={}", envelope.message().messageId(), payload);
-            // TODO: delegate to service
-            return ResponseEntity.<Void>ok().build();
-        })
-        .onErrorResume(e -> {
-            log.error("Failed to process Pub/Sub message messageId={}", envelope.message().messageId(), e);
-            // Return 500 so Pub/Sub retries
-            return Mono.just(ResponseEntity.<Void>internalServerError().build());
-        });
+        String messageId = envelope.message().messageId();
+        return Mono.fromCallable(() -> objectMapper.readTree(Base64.getDecoder().decode(envelope.message().data())))
+            .flatMap(payload -> handler.handle(messageId, payload)) // never log the payload
+            .thenReturn(ResponseEntity.noContent().<Void>build())    // ack only after the work succeeded
+            .onErrorResume(e -> {
+                log.error("Failed to process Pub/Sub message messageId={}", messageId, e);
+                return Mono.just(ResponseEntity.internalServerError().<Void>build()); // redelivered
+            });
     }
 
     @GetMapping("/health")
@@ -273,6 +277,8 @@ Use `eclipse-temurin:25-jre` runtime stage — see `docker` skill `reference/doc
 // src/index.ts
 import Fastify from 'fastify';
 import { z } from 'zod';
+// Your processing: idempotent per messageId, rejects when the work was not done.
+import { handleOrder } from './handle-order.js';
 
 const PubSubMessageSchema = z.object({
   data: z.string(),           // base64-encoded
@@ -293,13 +299,19 @@ app.post('/', async (request, reply) => {
     request.log.error({ errors: result.error.issues }, 'Invalid Pub/Sub envelope');
     return reply.code(400).send({ error: 'Invalid envelope' });
   }
+  const { messageId, data } = result.data.message;
+  let payload: unknown;
   try {
-    const payload = JSON.parse(Buffer.from(result.data.message.data, 'base64').toString('utf-8'));
-    request.log.info({ messageId: result.data.message.messageId, payload });
-    // TODO: process payload
-    return reply.code(200).send({ status: 'ok' });
+    payload = JSON.parse(Buffer.from(data, 'base64').toString('utf-8'));
+  } catch {
+    request.log.warn({ messageId }, 'Pub/Sub payload is not JSON'); // the parse error quotes the payload
+    return reply.code(400).send({ error: 'Invalid payload' });
+  }
+  try {
+    await handleOrder(messageId, payload); // never log the payload
+    return reply.code(204).send(); // ack only after the work succeeded
   } catch (err) {
-    request.log.error(err, 'Failed to process Pub/Sub message');
+    request.log.error({ err, messageId }, 'Failed to process Pub/Sub message');
     return reply.code(500).send({ error: 'Processing failed' });
   }
 });
@@ -325,12 +337,12 @@ Use the digest-pinned `node:26.13.1-alpine3.23@sha256:<index digest>` base — s
 
 | Scenario | HTTP Status | Effect |
 |----------|------------|--------|
-| Success | 200–299 | Message acknowledged, not retried |
-| Transient error | 500 | Message retried by Pub/Sub (up to retry policy limit) |
-| Poison pill / bad payload | 200 | Acknowledge to prevent infinite retry loop |
-| Invalid schema | 400 | GCP does NOT retry 4xx — message is dropped |
+| Processed (or deliberately discarded, with a log line saying so) | 102, 200, 201, 202, 204 | Acknowledged, not redelivered |
+| Processing error | 500 | Redelivered |
+| Invalid envelope or payload | 400 | Redelivered like any other non-ack; 4xx does not drop it |
 
-> Return 500 for processing errors you want retried. Return 200 for messages you explicitly want to discard.
+> Only those five codes acknowledge. A poison message is stopped by the subscription's dead-letter topic
+> (`--dead-letter-topic` with `--max-delivery-attempts`), which keeps it for inspection, not by returning success.
 
 ---
 
@@ -350,7 +362,11 @@ FUNCTION_URL=$(gcloud run services describe my-function --region us-central1 --f
 gcloud pubsub subscriptions create my-sub \
   --topic my-topic \
   --push-endpoint "$FUNCTION_URL/" \
-  --push-auth-service-account my-sa@$PROJECT_ID.iam.gserviceaccount.com
+  --push-auth-service-account my-sa@$PROJECT_ID.iam.gserviceaccount.com \
+  --dead-letter-topic my-topic-dlq \
+  --max-delivery-attempts 5
+# The topic my-topic-dlq must exist, with its own subscription; the Pub/Sub service agent needs
+# roles/pubsub.publisher on it and roles/pubsub.subscriber on my-sub.
 ```
 
 > For production, use the GitHub Actions workflow in `SKILL.md` — not `gcloud run deploy --source`.

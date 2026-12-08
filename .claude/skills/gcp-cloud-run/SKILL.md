@@ -1,7 +1,6 @@
 ---
 name: gcp-cloud-run
-description: "GCP Cloud Run deployment skill. Use for Cloud Run Functions (event-driven Pub/Sub, Storage, HTTP webhooks), cold start optimization, and Cloud Run anti-pattern prevention. For Cloud Run service deployment use deployment-engineer agent. Triggers: cloud run, cloud function, pub/sub trigger, cold start, serverless, event-driven GCP, cloud storage trigger."
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
+description: "Cloud Run functions and events (Pub/Sub, Storage, webhooks), cold starts, serverless anti-patterns."
 metadata:
   triggers: ["cloud run", "cloud function", "pub/sub trigger", "cold start", "serverless", "event-driven GCP", "cloud storage trigger"]
   related-skills: [docker, adk-deploy-guide, architecture-design]
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: code
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 # GCP Cloud Run
@@ -168,7 +167,7 @@ gcloud storage buckets create "$BUCKET" --location=us-central1 \
 # CORS: browsers block the cross-origin PUT without it
 cat > cors.json <<'EOF'
 [{"origin": ["https://app.example.com"], "method": ["PUT"],
-  "responseHeader": ["Content-Type"], "maxAgeSeconds": 3600}]
+  "responseHeader": ["Content-Type", "x-goog-content-length-range"], "maxAgeSeconds": 3600}]
 EOF
 gcloud storage buckets update "$BUCKET" --cors-file=cors.json
 gcloud storage buckets describe "$BUCKET" --format="default(cors_config)"
@@ -191,6 +190,6 @@ gcloud iam service-accounts add-iam-policy-binding "$SA" \
 | Confirm accepts any key | User A confirms or deletes user B's object | Exact owner-directory match; foreign key answers 404 like a missing one |
 | No CORS on the bucket | Browser blocks the response; the upload looks hung | `gcloud storage buckets update --cors-file` |
 | Signed URL logged or issued without auth | The URL is a 15-minute write credential | Auth on the endpoint; log the object key, never the URL |
-| Size checked only in the request DTO | The signature does not bound the body size | Re-check `size` and content type at confirm; delete violators |
+| Size checked only in the request DTO or at confirm | A client can store any size and never confirm | Sign `x-goog-content-length-range: 0,<max>`; re-check at confirm |
 | Runtime SA has `objectCreator` only | Confirm fails with 403 on read/delete | `objectUser` (or a create/get/delete custom role) on the bucket |
 | No `serviceAccountTokenCreator` on itself | Signing fails on Cloud Run (no key in the container) | Grant it to the runtime SA on its own identity |

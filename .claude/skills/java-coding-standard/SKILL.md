@@ -1,7 +1,6 @@
 ---
 name: java-coding-standard
 description: This skill should be activated when reviewing Java code or enforcing coding standards in Java 25 / Spring Boot 4.2 services (Spring MVC or WebFlux). It covers naming conventions, immutability patterns, Optional usage, sealed types and pattern matching, streams, nullability, and exception handling.
-allowed-tools: Read
 metadata:
   triggers: Java coding standard, Java code review, Java best practices, Spring Boot Java, Java style, Java review
   related-skills: java-spring-api, code-reviewer, security-reviewer
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-11-24"
+  last-reviewed: "2026-11-24"
 ---
 
 ## Iron Law

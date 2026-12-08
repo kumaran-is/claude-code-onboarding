@@ -1,7 +1,6 @@
 ---
 name: nestjs-api
-description: Patterns and runtime-verified templates for NestJS 12.x (12.6.0) on Fastify, ESM, with Zod Standard Schema validation, Prisma 7 and TypeScript 6. Use when creating or changing NestJS modules, controllers, services, schemas/DTOs, guards, interceptors, exception filters, JWT auth and tenant scoping, rate limiting, WebSocket gateways, BullMQ jobs, health checks, OpenTelemetry, Prisma transactions, OpenAPI docs, or Vitest unit/e2e tests, or upgrading a NestJS 11 app to 12. Optional for plain Node services (see typescript-expert).
-allowed-tools: Bash, Read, Write, Edit
+description: "NestJS 12 (Fastify, ESM, Zod, Prisma 7, TypeScript): modules, controllers, services, guards, JWT auth, BullMQ, WebSockets, Vitest."
 metadata:
   triggers: NestJS, Nest, NestJS module, NestJS controller, NestJS service, NestJS guard, StandardSchemaValidationPipe, ValidationPipe, ThrottlerGuard, WebSocketGateway, BullMQ, Terminus, Prisma transaction, Fastify adapter, nest upgrade
   related-skills: nestjs-coding-standard, openapi-spec-generation, database-schema-designer
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-24"
+  last-reviewed: "2026-11-24"
 ---
 
 ## Iron Law
@@ -17,6 +16,8 @@ last-reviewed: "2026-11-24"
 **NO NESTJS MODULE WITHOUT READING `reference/nestjs-conventions.md` AND THE MATCHING SECTION OF `reference/nestjs-production-baseline.md` FIRST — the baseline is the runtime-verified reference; every rule there has a negative test.** Read its "What is proven" table (lines 14–38), then only the sections the task touches: §1 config, §2 auth, §3 tenant-scoped feature, §4 bootstrap/shutdown, §5 module wiring (throttling, validation, guards), §6 WebSockets, §7 Prisma, §8 BullMQ, §9 tracing, §10 tests, §11 container/CI, §12 webhooks. A new feature module needs §3, §5 and §10.
 
 # NestJS 12.x + Fastify + Prisma REST API Skill
+
+Before writing or reviewing code, also load `nestjs-coding-standard` with the Skill tool: it holds the naming, typing and error-handling standards this skill assumes.
 
 **Versions (verified 2026-11-24 with `npm view`, Node 26.13.1):** NestJS `12.6.0`, Fastify `5.12.8`, Zod `4.6.7`, Prisma `7.10.1`
 (8.x is a release candidate), TypeScript `6.0.3` (7.x is not accepted by `@nestjs/schematics` 12), Vitest `5.1.1`, oxlint `1.95.0`.
@@ -101,7 +102,7 @@ health indicators, `@Optional()` on redeclared subclass constructors, lifecycle-
 | File | Content | Load When |
 |------|---------|-----------|
 | `reference/nestjs-production-baseline.md` | **Runtime-verified** reference: JWT verifier + global guards, tenant scoping, DTO validation, Fastify throttling, WebSocket auth, problem+json filter, shutdown, BullMQ, webhooks | **Before any feature work**; when reviewing auth, validation or tenancy |
-| `reference/nestjs-rate-limiting.md` | Throttler order, credential-hash tracker, shared Redis storage (`@nest-lab/throttler-storage-redis` 1.2.0 peers on Nest ≤ 11: BLOCKED on 12, interim options there) | Adding or reviewing rate limits |
+| `reference/nestjs-rate-limiting.md` | Throttler order, IP and verified-principal trackers, shared Redis storage (`@nest-lab/throttler-storage-redis` 1.2.0 peers on Nest ≤ 11: BLOCKED on 12, interim options there) | Adding or reviewing rate limits |
 | `reference/nestjs-config-basics.md` | Static config reader, config module aggregation, fail-fast validation | Project setup, initial configuration |
 | `reference/nestjs-config-npm-ts.md` | Verified pins, package.json (ESM), tsconfig (`nodenext`), Vitest 5, oxlint, audit override | Project setup, configuring dependencies |
 | `reference/nestjs-config-prisma7.md` | Prisma 7.x schema, prisma.config.ts, PrismaService, transactions, P2002 under driver adapters, `$extends` | Setting up database, writing Prisma queries or transactions |

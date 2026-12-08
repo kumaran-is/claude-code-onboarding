@@ -513,7 +513,10 @@ call): unauthenticated → 401; camelCase body in, camelCase `uploadUrl`/`object
 client `filename` ignored; bad type → 422; confirm of another user's key, or of a key nested under the
 caller's directory, → 404 (control: a bare `startswith` check fails that test); an oversized object is
 deleted → 422. Earlier runs with a real V4 signer confirmed a `GOOG4-RSA-SHA256` PUT URL, 900 s, with
-`content-type` in the signed headers. Storage calls block, so they run in `asyncio.to_thread`.
+`content-type` in the signed headers. The `x-goog-content-length-range` header was added later: only its
+presence in the signed headers was checked offline, not GCS enforcement. Unconfirmed objects still need a
+scheduled sweep (older than a day, no database row); a lifecycle rule cannot tell them from confirmed ones
+under one prefix. Storage calls block, so they run in `asyncio.to_thread`.
 
 ```python
 # src/my_service/api/upload.py   (uv add "google-cloud-storage==3.17.2")
@@ -540,7 +543,7 @@ URL_TTL = timedelta(minutes=15)
 
 
 class Signer(Protocol):
-    def __call__(self, blob: storage.Blob, *, content_type: str) -> str: ...
+    def __call__(self, blob: storage.Blob, *, content_type: str, headers: dict[str, str]) -> str: ...
 
 
 def get_bucket(request: Request) -> storage.Bucket:
@@ -563,6 +566,7 @@ class PresignedUrlRequest(CamelModel):
 
 class PresignedUrlResponse(CamelModel):
     upload_url: str
+    upload_headers: dict[str, str]  # the client sends exactly these on the PUT
     object_key: str
     expires_at: datetime
 
@@ -583,10 +587,17 @@ async def get_presigned_url(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "content_type not allowed")
     # server-chosen key under the caller's prefix: the client filename never reaches the key
     object_key = f"uploads/{user_id}/{uuid.uuid4()}{suffix}"
-    upload_url = await asyncio.to_thread(sign, bucket.blob(object_key), content_type=body.content_type)
+    # signed, so Cloud Storage itself rejects a larger body, whether or not /confirm is ever called
+    size_limit = {"x-goog-content-length-range": f"0,{MAX_BYTES}"}
+    upload_url = await asyncio.to_thread(
+        sign, bucket.blob(object_key), content_type=body.content_type, headers=size_limit
+    )
     logger.info("upload_url_issued", extra={"object_key": object_key})  # never log the URL itself
     return PresignedUrlResponse(
-        upload_url=upload_url, object_key=object_key, expires_at=datetime.now(UTC) + URL_TTL
+        upload_url=upload_url,
+        upload_headers={"Content-Type": body.content_type, **size_limit},
+        object_key=object_key,
+        expires_at=datetime.now(UTC) + URL_TTL,
     )
 
 
@@ -604,7 +615,7 @@ async def confirm_upload(
         await asyncio.to_thread(blob.reload, timeout=10)  # loads size + content type
     except NotFound:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Upload not found") from None
-    # the signed PUT fixes the content type, not the size: enforce it after the fact
+    # defence in depth: re-check what was actually stored
     if blob.size is None or blob.size > MAX_BYTES or blob.content_type not in ALLOWED_TYPES:
         await asyncio.to_thread(blob.delete, timeout=10)
         logger.warning("upload_rejected", extra={"object_key": body.object_key, "size": blob.size})
@@ -616,7 +627,7 @@ async def confirm_upload(
 **Signing on Cloud Run:** the container has no private key. `app.state.upload_signer` refreshes the
 default credentials (`creds.refresh(google.auth.transport.requests.Request())`, which also fills
 `creds.service_account_email`) and calls `blob.generate_signed_url(version="v4", expiration=URL_TTL,
-method="PUT", content_type=content_type, service_account_email=creds.service_account_email,
+method="PUT", content_type=content_type, headers=headers, service_account_email=creds.service_account_email,
 access_token=creds.token)`; the library then signs through IAM `signBlob`. The runtime service account
 needs `roles/iam.serviceAccountTokenCreator` **on itself** (it holds `iam.serviceAccounts.signBlob`)
 plus object create/get/delete on the bucket. The keyless path needs a real project to execute: the

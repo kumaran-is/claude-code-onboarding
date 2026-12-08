@@ -22,7 +22,7 @@ export const ProductResponseSchema = z.object({ /* ... */ });
 export type ProductResponse = z.infer<typeof ProductResponseSchema>;
 
 // Exceptions: PascalCase + "Exception" suffix
-export class ProductNotFoundException extends BaseException { }
+export class ProductNotFoundException extends NotFoundException { }
 ```
 
 ### Files
@@ -102,13 +102,13 @@ function isProduct(value: unknown): value is Product {
 
 ```typescript
 // Bad
-async findAll() {
-  return this.prisma.product.findMany();
+async findAll(tenantId: string) {
+  return this.prisma.client.product.findMany({ where: { tenantId }, take: 100 });
 }
 
 // Good
-async findAll(): Promise<Product[]> {
-  return this.prisma.product.findMany();
+async findAll(tenantId: string): Promise<Product[]> {
+  return this.prisma.client.product.findMany({ where: { tenantId }, take: 100 });
 }
 ```
 
@@ -120,9 +120,9 @@ type ApiResponse<T> =
   | { success: true; data: T }
   | { success: false; error: string };
 
-async function fetchProduct(id: string): Promise<ApiResponse<Product>> {
+async function fetchProduct(tenantId: string, id: string): Promise<ApiResponse<Product>> {
   try {
-    const product = await prisma.product.findUnique({ where: { id } });
+    const product = await prisma.product.findFirst({ where: { id, tenantId } });
     if (!product) {
       return { success: false, error: 'Product not found' };
     }
@@ -135,7 +135,7 @@ async function fetchProduct(id: string): Promise<ApiResponse<Product>> {
 }
 
 // Usage
-const result = await fetchProduct('123');
+const result = await fetchProduct(principal.tenantId, '123');
 if (result.success) {
   return toResponse(result.data); // TypeScript knows `data` exists
 }
@@ -207,12 +207,15 @@ import { z } from 'zod';
 
 export const ProductStatusSchema = z.enum(['active', 'inactive']);
 
+// No defaults here: the update schema reuses these fields.
+export const productFields = {
+  name: z.string().trim().min(1).max(255),
+  price: z.number().nonnegative(),
+  status: ProductStatusSchema,
+};
+
 export const CreateProductSchema = z
-  .strictObject({ // unknown keys -> 400
-    name: z.string().trim().min(1).max(255),
-    price: z.number().nonnegative(),
-    status: ProductStatusSchema.default('active'),
-  })
+  .strictObject({ ...productFields, status: productFields.status.default('active') }) // unknown keys -> 400
   .meta({ id: 'CreateProduct' }); // OpenAPI component name
 export type CreateProduct = z.infer<typeof CreateProductSchema>;
 ```
@@ -220,8 +223,11 @@ export type CreateProduct = z.infer<typeof CreateProductSchema>;
 ### Update Schema
 
 ```typescript
-// partial() keeps the strictness of the create schema; refine so an empty body is a 400
-export const UpdateProductSchema = CreateProductSchema.partial()
+// Never CreateProductSchema.partial(): Zod 4 still applies .default() to absent keys, overwriting stored values.
+// refine so an empty body is a 400
+export const UpdateProductSchema = z
+  .strictObject(productFields)
+  .partial()
   .refine((value) => Object.keys(value).length > 0, { message: 'at least one field is required' })
   .meta({ id: 'UpdateProduct' });
 export type UpdateProduct = z.infer<typeof UpdateProductSchema>;
@@ -320,32 +326,17 @@ export class AppModule {}
 
 ## 6. Error Handling
 
-### Custom Exception Base Class
-
-```typescript
-export abstract class BaseException extends Error {
-  constructor(
-    message: string,
-    public readonly statusCode: number,
-    public readonly context?: Record<string, unknown>,
-  ) {
-    super(message);
-    this.name = this.constructor.name;
-    Error.captureStackTrace(this, this.constructor);
-  }
-}
-```
-
 ### Domain Exception
 
+Extend a built-in `HttpException` subclass. Nest answers any other thrown value, including a custom `Error` subclass
+carrying a `statusCode` field, with a 500 unless a filter maps it.
+
 ```typescript
-export class ProductNotFoundException extends BaseException {
+import { NotFoundException } from '@nestjs/common';
+
+export class ProductNotFoundException extends NotFoundException {
   constructor(productId: string) {
-    super(
-      `Product with ID ${productId} not found`,
-      404,
-      { productId, operation: 'findById' },
-    );
+    super(`Product with ID ${productId} not found`, { errorCode: 'PRODUCT_NOT_FOUND' });
   }
 }
 ```
@@ -357,15 +348,18 @@ export class ProductNotFoundException extends BaseException {
 export class ProductsService {
   private readonly logger = new Logger(ProductsService.name);
 
-  async findById(id: string): Promise<Product> {
+  async findById(principal: Principal, id: string): Promise<Product> {
     try {
-      const product = await this.prisma.product.findUnique({ where: { id } });
+      // Tenant in the WHERE clause: another tenant's row is a 404.
+      const product = await this.prisma.client.product.findFirst({ where: { id, tenantId: principal.tenantId } });
       if (!product) {
         throw new ProductNotFoundException(id);
       }
       return product;
-    } catch (error) {
-      this.logger.error('Failed to fetch product', { id, error: error.message });
+    } catch (error: unknown) {
+      if (!(error instanceof ProductNotFoundException)) {
+        this.logger.error('Failed to fetch product', { id, error: error instanceof Error ? error.name : 'unknown' });
+      }
       throw error; // Re-throw after logging
     }
   }
@@ -409,8 +403,8 @@ export class ProductsService {
     return this.repository.create(principal.tenantId, input);
   }
 
-  async findAll(): Promise<Product[]> {
-    return this.repository.findAll();
+  async findAll(principal: Principal): Promise<Product[]> {
+    return this.repository.findAll(principal.tenantId);
   }
 }
 ```
@@ -576,11 +570,11 @@ describe('ProductsService', () => {
       repository.findAll.mockResolvedValue(mockProducts);
 
       // Act
-      const result = await service.findAll();
+      const result = await service.findAll({ subject: 'u1', tenantId: 't1', roles: new Set() });
 
       // Assert
       expect(result).toEqual(mockProducts);
-      expect(repository.findAll).toHaveBeenCalledTimes(1);
+      expect(repository.findAll).toHaveBeenCalledWith('t1');
     });
   });
 

@@ -1,7 +1,6 @@
 ---
 name: terraform-module-library
 description: "Reusable GCP Terraform module patterns for Cloud Run v2, Cloud SQL PostgreSQL, Artifact Registry, VPC, Secret Manager, and Workload Identity Federation. Load when creating or consuming reusable Terraform modules for GCP. Triggers: terraform module, reusable terraform, gcp module, terraform library, cloud run module, cloud sql module, artifact registry module, wif module, terraform module structure."
-allowed-tools: Read, Write, Edit, Glob, Grep
 metadata:
   triggers: ["terraform module", "reusable terraform", "gcp module", "terraform library", "cloud run module", "cloud sql module", "artifact registry module", "wif module", "terraform module structure"]
   related-skills: [terraform-skill, gcp-cloud-run, gcp-finops, docker]
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: infrastructure
   output-format: code
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # Terraform Module Library (GCP)

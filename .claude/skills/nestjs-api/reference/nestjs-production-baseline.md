@@ -724,7 +724,7 @@ export const HEALTH_REDIS = Symbol('HEALTH_REDIS');
 
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 @Public()
-@SkipThrottle()
+@SkipThrottle({ ip: true, principal: true }) // bare @SkipThrottle() skips only a throttler named `default`
 export class HealthController {
   constructor(
     private readonly health: HealthCheckService,

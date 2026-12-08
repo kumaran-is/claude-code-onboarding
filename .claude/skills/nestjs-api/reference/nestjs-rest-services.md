@@ -84,7 +84,11 @@ export class PaymentServiceClient {
       // fetch has no default timeout: every outbound call carries a deadline (typescript-expert `references/node-service-engineering.md` §5).
       const response = await fetch(url, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': request.orderId, // retries of this order can never charge twice
+        },
         body: JSON.stringify(request),
         signal: AbortSignal.timeout(this.timeout),
       });
@@ -287,6 +291,8 @@ export class ProductService {
 ```typescript
 @Injectable()
 export class OrderService {
+  private readonly logger = new Logger(OrderService.name);
+
   constructor(
     private readonly paymentClient: PaymentServiceClient,
     private readonly inventoryClient: InventoryServiceClient,
@@ -310,28 +316,48 @@ export class OrderService {
       status: 'PENDING',
     });
 
+    // 3. Reserve inventory (releaseItems must be a no-op when nothing was reserved)
     try {
-      // 3. Reserve inventory
-      await this.inventoryClient.reserveItems({
-        orderId: order.id,
-        items: input.items,
-      });
+      await this.inventoryClient.reserveItems({ orderId: order.id, items: input.items });
+    } catch (error: unknown) {
+      await this.cancelOrder(principal.tenantId, order.id);
+      throw error;
+    }
 
-      // 4. Process payment
-      const paymentResult = await this.paymentClient.processPayment({
+    // 4. Process payment
+    let payment: PaymentResponse;
+    try {
+      payment = await this.paymentClient.processPayment({
         orderId: order.id,
         amount: order.totalAmount,
         currency: 'USD',
         customerId: principal.subject,
       });
+    } catch (error: unknown) {
+      if (error instanceof BadGatewayException) {
+        await this.cancelOrder(principal.tenantId, order.id); // provider rejected: nothing was charged
+      } else {
+        // Timeout / 5xx: the charge may have succeeded. Keep the reservation; a reconciliation job asks the
+        // provider by idempotency key and then confirms or cancels.
+        await this.orderRepository.update(principal.tenantId, order.id, { status: 'PAYMENT_PENDING' });
+        this.logger.error({ event: 'payment_outcome_unknown', orderId: order.id });
+      }
+      throw error;
+    }
 
-      // 5. Update order status
-      const confirmedOrder = await this.orderRepository.update(order.id, {
-        status: 'CONFIRMED',
-        paymentTransactionId: paymentResult.transactionId,
-      });
+    if (payment.status === 'FAILED') {
+      await this.cancelOrder(principal.tenantId, order.id);
+      throw new UnprocessableEntityException('Payment failed');
+    }
 
-      // 6. Send notification (fire-and-forget)
+    // 5. Update order status: only SUCCESS confirms
+    const saved = await this.orderRepository.update(principal.tenantId, order.id, {
+      status: payment.status === 'SUCCESS' ? 'CONFIRMED' : 'PAYMENT_PENDING',
+      paymentTransactionId: payment.transactionId,
+    });
+
+    // 6. Send notification (fire-and-forget)
+    if (payment.status === 'SUCCESS') {
       this.notificationClient.sendOrderConfirmation({
         orderId: order.id,
         customerId: principal.subject,
@@ -339,15 +365,14 @@ export class OrderService {
         // Log but don't fail the order
         this.logger.error('Failed to send notification', error);
       });
-
-      return toOrderResponse(confirmedOrder);
-
-    } catch (error) {
-      // Rollback: cancel order and release inventory
-      await this.orderRepository.update(order.id, { status: 'CANCELLED' });
-      await this.inventoryClient.releaseItems({ orderId: order.id });
-      throw error;
     }
+
+    return toOrderResponse(saved);
+  }
+
+  private async cancelOrder(tenantId: string, orderId: string): Promise<void> {
+    await this.orderRepository.update(tenantId, orderId, { status: 'CANCELLED' });
+    await this.inventoryClient.releaseItems({ orderId });
   }
 }
 ```
@@ -381,7 +406,10 @@ export function mapPaymentError(error: unknown): never {
   if (error instanceof HttpStatusError) {
     const status = error.status;
     logger.error({ event: 'payment_http_error', status });
-    if (status >= 400 && status < 500) throw new BadGatewayException('Payment request rejected');
+    // 408/409/425/429 do not prove the charge was refused (409: same idempotency key still in flight)
+    if (status >= 400 && status < 500 && ![408, 409, 425, 429].includes(status)) {
+      throw new BadGatewayException('Payment request rejected');
+    }
     throw new ServiceUnavailableException('Payment service is unavailable');
   }
   logger.error({ event: 'payment_network_error' }, error instanceof Error ? error.stack : undefined);

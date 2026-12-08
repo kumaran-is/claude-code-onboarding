@@ -2,7 +2,6 @@
 name: sql-optimization-patterns
 description: "Transforms slow PostgreSQL queries into fast operations through systematic EXPLAIN ANALYZE, indexing strategies, N+1 elimination, cursor pagination, and materialized views. Use when diagnosing slow queries, optimizing database performance, or designing index strategies — always profile before optimizing."
 argument-hint: "[slow query, table name, or optimization goal]"
-allowed-tools: Read
 context: fork
 metadata:
   triggers: slow query, query optimization, EXPLAIN ANALYZE, N+1 query, index strategy, cursor pagination, missing index, seq scan, query performance, database performance, slow endpoint, database slow, optimize SQL, PostgreSQL optimization, batch operations, materialized view, table partitioning, pg_stat_statements
@@ -11,7 +10,7 @@ metadata:
   role: optimizer
   scope: implementation
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

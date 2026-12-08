@@ -152,15 +152,17 @@ import {
   StandardSchemaValidationPipe,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE, Reflector } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE, Reflector } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 import { TerminusModule } from '@nestjs/terminus';
-import { ThrottlerModule, type ThrottlerModuleOptions } from '@nestjs/throttler';
+import { ThrottlerGuard, ThrottlerModule, type ThrottlerModuleOptions } from '@nestjs/throttler';
 
 // Aggregated modules
-import { AuthModule } from './auth/auth.module.js';
+import { AuthModule } from './auth/auth.module.js'; // provides and exports TokenVerifier (production baseline §2)
+import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { CommonModule } from './common/common.module.js';
+import { PrincipalThrottlerGuard, principalThrottler } from './common/principal-throttler.guard.js';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter.js';
 import { LoggingInterceptor } from './common/interceptors/implementations/logging.interceptor.js';
 import { TransformInterceptor } from './common/interceptors/implementations/transform.interceptor.js';
@@ -200,10 +202,10 @@ interface IThrottlerConfig {
           throw new Error('Throttler configuration is missing');
         }
 
+        // Names matter: per-route @Throttle({ ip: ... }) overrides apply by name (nestjs-rate-limiting.md)
         return [
-          { name: 'short', ttl: config.short.ttl, limit: config.short.limit },
-          { name: 'medium', ttl: config.medium.ttl, limit: config.medium.limit },
-          { name: 'long', ttl: config.long.ttl, limit: config.long.limit },
+          { name: 'ip', ttl: config.short.ttl, limit: config.short.limit },
+          principalThrottler(config.long.ttl, config.long.limit),
         ];
       },
     }),
@@ -238,6 +240,10 @@ interface IThrottlerConfig {
       inject: [Reflector],
       useFactory: (reflector: Reflector) => new StandardSchemaSerializerInterceptor(reflector),
     },
+    // Every route is throttled and authenticated by default (opt out with @Public()). Order = registration order.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PrincipalThrottlerGuard },
   ],
 })
 export class AppModule implements OnModuleInit {

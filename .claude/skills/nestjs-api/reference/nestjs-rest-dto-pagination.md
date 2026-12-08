@@ -77,18 +77,23 @@ import { z } from 'zod';
 import { Prisma } from '../../generated/prisma/client.js';
 import { ProductStatusSchema } from './products.schemas.js';
 
+// Fields carry no defaults, so an update never writes a value the caller did not send.
+const productFields = {
+  name: z.string().trim().min(1).max(200),
+  sku: z.string().regex(/^[A-Z0-9-]{3,32}$/),
+  price: z.number().nonnegative().multipleOf(0.01),
+  status: ProductStatusSchema,
+  description: z.string().max(1000).optional(),
+};
+
 export const CreateProductSchema = z
-  .strictObject({
-    name: z.string().trim().min(1).max(200),
-    sku: z.string().regex(/^[A-Z0-9-]{3,32}$/),
-    price: z.number().nonnegative().multipleOf(0.01),
-    status: ProductStatusSchema.default('ACTIVE'),
-    description: z.string().max(1000).optional(),
-  })
+  .strictObject({ ...productFields, status: productFields.status.default('ACTIVE') })
   .meta({ id: 'CreateProduct' });
 export type CreateProduct = z.infer<typeof CreateProductSchema>;
 
-export const UpdateProductSchema = CreateProductSchema.omit({ sku: true })
+export const UpdateProductSchema = z
+  .strictObject(productFields)
+  .omit({ sku: true })
   .partial()
   .meta({ id: 'UpdateProduct' });
 export type UpdateProduct = z.infer<typeof UpdateProductSchema>;

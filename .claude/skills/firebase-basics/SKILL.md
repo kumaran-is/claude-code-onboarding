@@ -1,10 +1,9 @@
 ---
 name: firebase-basics
-description: "Firebase CLI foundation for any project. Use when checking the Firebase CLI version, authenticating with Firebase, setting active projects, initializing Firebase services, or running Firebase MCP commands."
+description: "Firebase CLI: auth, project selection, service init, Firebase MCP."
 metadata:
   triggers: firebase login, firebase use, firebase projects list, firebase init, firebase MCP, Firebase CLI setup, Firebase emulator start
   related-skills: firebase-hosting-basics, deployment-ci-cd
-allowed-tools: Bash, Read
 ---
 
 ## Iron Law

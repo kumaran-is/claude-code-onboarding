@@ -1,7 +1,6 @@
 ---
 name: api-design-principles
-description: Use before designing any REST API endpoint — covers URL structure, HTTP method semantics, pagination, caching, idempotency, and bulk operations across Python FastAPI, NestJS 12.x, and Spring Boot 4.2 (MVC default, WebFlux when justified). Complements openapi-spec-generation (spec format) and stack-specific implementation skills (code patterns).
-allowed-tools: Read
+description: "Design REST endpoints: URLs, methods, pagination, caching, idempotency, bulk operations."
 metadata:
   triggers: REST API design, API versioning, idempotency key, ETag caching, bulk operations, pagination pattern, API checklist, URL design, HTTP methods, REST principles, CORS, rate limiting header
   related-skills: openapi-spec-generation, java-spring-api, nestjs-api, python-dev, architecture-design
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: design
   output-format: specification
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 ## Iron Law

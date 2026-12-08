@@ -1,6 +1,6 @@
 # GCP Terraform Module Reference
 
-> GCP-primary module patterns for this workspace. All modules target `google` provider `~> 8.12` (8.12.0 latest at review; no 7.0/8.0 breaking change touches the arguments used here) and Terraform `~> 1.9.0`. Use mock providers in tests — no real GCP calls needed.
+> GCP-primary module patterns for this workspace. All modules target `google` provider `~> 8.12` (8.12.0 latest at review; no 7.0/8.0 breaking change touches the arguments used here) and Terraform `~> 1.17.0`. Use mock providers in tests — no real GCP calls needed.
 
 ---
 
@@ -63,8 +63,14 @@ variable "allow_unauthenticated" {
   default     = false
 }
 
-variable "cloud_sql_connection_name" {
-  description = "Cloud SQL instance connection name (project:region:instance) to mount at /cloudsql; null = no mount"
+variable "vpc_egress" {
+  description = "Direct VPC egress (network and subnetwork in the service's region); required to reach a private-IP database; null = none"
+  type        = object({ network = string, subnetwork = string })
+  default     = null
+}
+
+variable "db_host" {
+  description = "Private IP of the database, exposed to the app as DB_HOST; null = no database"
   type        = string
   default     = null
 }
@@ -88,13 +94,14 @@ resource "google_cloud_run_v2_service" "this" {
   template {
     service_account = var.service_account_email
 
-    # Cloud SQL unix socket: Cloud Run runs the connector; the app dials /cloudsql/<connection_name>
-    dynamic "volumes" {
-      for_each = var.cloud_sql_connection_name == null ? [] : [var.cloud_sql_connection_name]
+    # Direct VPC egress: a private-IP-only Cloud SQL instance is reached over TCP through the VPC
+    dynamic "vpc_access" {
+      for_each = var.vpc_egress == null ? [] : [var.vpc_egress]
       content {
-        name = "cloudsql"
-        cloud_sql_instance {
-          instances = [volumes.value]
+        egress = "PRIVATE_RANGES_ONLY"
+        network_interfaces {
+          network    = vpc_access.value.network
+          subnetwork = vpc_access.value.subnetwork
         }
       }
     }
@@ -102,19 +109,11 @@ resource "google_cloud_run_v2_service" "this" {
     containers {
       image = var.image_url
 
-      dynamic "volume_mounts" {
-        for_each = var.cloud_sql_connection_name == null ? [] : [var.cloud_sql_connection_name]
-        content {
-          name       = "cloudsql"
-          mount_path = "/cloudsql"
-        }
-      }
-
       dynamic "env" {
-        for_each = var.cloud_sql_connection_name == null ? [] : [var.cloud_sql_connection_name]
+        for_each = var.db_host == null ? [] : [var.db_host]
         content {
-          name  = "INSTANCE_UNIX_SOCKET" # the app builds its DSN from this + DB_USER + DB_PASSWORD (secret)
-          value = "/cloudsql/${env.value}"
+          name  = "DB_HOST" # the app builds its DSN from this + DB_USER + DB_PASSWORD (secret), with TLS required
+          value = env.value
         }
       }
 
@@ -251,7 +250,8 @@ module "api_service" {
   service_account_email     = google_service_account.api.email
   min_instances             = 0 # Scale to zero in staging
   max_instances             = 5
-  cloud_sql_connection_name = module.cloud_sql.connection_name
+  vpc_egress                = { network = module.vpc.network_id, subnetwork = module.vpc.subnet_ids["app"] }
+  db_host                   = module.cloud_sql.private_ip
   labels                    = { environment = "staging", team = "platform" }
   secrets = {
     DB_PASSWORD = module.cloud_sql.db_password_secret_id   # never a password literal in a URL
@@ -365,7 +365,7 @@ resource "google_sql_database_instance" "this" {
     }
 
     ip_configuration {
-      ipv4_enabled    = false   # No public IP — use Cloud SQL Auth Proxy or private IP
+      ipv4_enabled    = false   # No public IP — clients need a VPC path to the private IP
       private_network = var.vpc_id
       ssl_mode        = "ENCRYPTED_ONLY"
     }
@@ -538,12 +538,21 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   attribute_condition = "assertion.repository_owner == '${var.github_org}'"
 }
 
-# Bind each service account to specific GitHub repos
+# Repo-wide: ANY branch or PR workflow of the repo can use these, so only read-only accounts (e.g. terraform plan)
 resource "google_service_account_iam_member" "wif_binding" {
-  for_each           = var.service_accounts  # map: sa_email => "github_org/repo"
+  for_each           = var.readonly_service_accounts # map: sa_email => "github_org/repo"
   service_account_id = "projects/${var.project_id}/serviceAccounts/${each.key}"
   role               = "roles/iam.workloadIdentityUser"
   member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository/${each.value}"
+}
+
+# Write-capable accounts (apply, deploy): bound to one exact OIDC subject, so only a job in that
+# protected GitHub environment can use them
+resource "google_service_account_iam_member" "wif_privileged_binding" {
+  for_each           = var.privileged_service_accounts # map: sa_email => exact `sub` claim
+  service_account_id = "projects/${var.project_id}/serviceAccounts/${each.key}"
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/subject/${each.value}"
 }
 ```
 
@@ -579,10 +588,20 @@ variable "github_org" {
   type        = string
 }
 
-variable "service_accounts" {
-  description = "Map of service account email to GitHub repo path (org/repo) for WIF binding"
+variable "readonly_service_accounts" {
+  description = "Map of read-only service account email to GitHub repo path (org/repo)"
   type        = map(string)
-  # Example: { "ci-sa@project.iam.gserviceaccount.com" = "my-org/my-repo" }
+  default     = {}
+  # Example: { "tf-plan@project.iam.gserviceaccount.com" = "my-org/my-repo" }
+}
+
+variable "privileged_service_accounts" {
+  description = "Map of write-capable service account email to the exact OIDC sub claim allowed to use it"
+  type        = map(string)
+  default     = {}
+  # Example: { "tf-apply@project.iam.gserviceaccount.com" = "repo:my-org/my-repo:environment:staging" }
+  # Repos created after 2026-07-15 (or opted in) use immutable subjects: repo:my-org@<org-id>/my-repo@<repo-id>:...
+  # (docs.github.com/en/actions/reference/security/oidc). Check the format your repo issues.
 }
 ```
 
@@ -622,7 +641,7 @@ resource "google_compute_subnetwork" "subnets" {
   network       = google_compute_network.this.id
   project       = var.project_id
 
-  private_ip_google_access = true   # Required for Cloud SQL private IP
+  private_ip_google_access = true   # lets internal-only VMs reach Google APIs (unrelated to Cloud SQL private IP)
 }
 
 # Private Services Access — required for Cloud SQL private IP
@@ -715,6 +734,6 @@ new value on the next revision.
 | Cleanup policies on Artifact Registry | Prevents unbounded storage cost from untagged images |
 | WIF `attribute_condition` scoped to org | Prevents cross-org OIDC token impersonation |
 | `random_password` + Secret Manager for DB | Never hardcode or commit database passwords |
-| `private_ip_google_access = true` on subnets | Required for Cloud Run to reach Cloud SQL private IP |
+| Direct VPC egress on Cloud Run + Private Services Access | Required for Cloud Run to reach Cloud SQL private IP |
 | Set `edition` explicitly on Cloud SQL | POSTGRES_16+ defaults to ENTERPRISE_PLUS, which fails on `db-f1-micro` / `db-custom-*` |
 | Mock providers in all module tests | No GCP auth needed in CI — safe and free to run |

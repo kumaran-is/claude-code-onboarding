@@ -91,7 +91,7 @@ export const QUEUE_NAMES = {
       { name: QUEUE_NAMES.WEBHOOKS },
     ),
 
-    // Bull Board dashboard (optional, disable in production if needed)
+    // Bull Board dashboard (optional). It is NOT covered by Nest guards: add the main.ts hook below
     BullBoardModule.forRoot({
       route: '/admin/queues',
       adapter: FastifyAdapter,
@@ -123,6 +123,29 @@ export class QueuesModule implements OnModuleInit {
   }
 }
 ```
+
+**Dashboard authentication (required).** Anyone who reaches Bull Board can read job payloads and retry or delete jobs.
+Global `APP_GUARD`s do not run for its routes, and the `middleware` option of `BullBoardModule.forRoot` covers only the
+exact route on Fastify (`/admin/queues/api/*` stays open). Hook the resolved route instead:
+
+```typescript
+// src/main.ts (excerpt): after NestFactory.create, before app.listen()
+import { createHash, timingSafeEqual } from 'node:crypto';
+
+// QUEUE_ADMIN_PASSWORD: z.string().min(16) in src/config/env.ts (secret store; no default)
+const password = app.get(ConfigService).getOrThrow<string>('QUEUE_ADMIN_PASSWORD');
+const digest = (value: string): Buffer => createHash('sha256').update(value).digest();
+const expected = digest(`Basic ${Buffer.from(`admin:${password}`).toString('base64')}`);
+
+app.getHttpAdapter().getInstance().addHook('onRequest', async (request, reply) => {
+  // routeOptions.url is the matched route, so encoded paths cannot slip past (add any global prefix here)
+  if (!request.routeOptions.url?.startsWith('/admin/queues')) return;
+  if (timingSafeEqual(digest(request.headers.authorization ?? ''), expected)) return;
+  return reply.code(401).header('WWW-Authenticate', 'Basic realm="queues"').send();
+});
+```
+
+Serve it over TLS only, and keep the route off the public load balancer where possible.
 
 ### Queue Orchestrator Service
 

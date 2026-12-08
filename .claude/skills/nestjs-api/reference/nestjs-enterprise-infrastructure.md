@@ -110,7 +110,9 @@ export async function registerSecurityMiddleware(
 
 ## Rate Limiting (ThrottlerModule)
 
-Multi-tier rate limiting with short, medium, and long windows.
+Multi-tier rate limiting with short, medium, and long windows. `@Throttle()` / `@SkipThrottle()` apply by throttler
+name: with this configuration use `short` / `medium` / `long`; with the baseline's use `ip` / `principal`. A name that
+is not configured (including `default`) is silently ignored.
 
 ```typescript
 // src/app.module.ts (excerpt)
@@ -258,7 +260,7 @@ export const HEALTH_REDIS = Symbol('HEALTH_REDIS');
 @ApiTags('health')
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 @Public()
-@SkipThrottle()
+@SkipThrottle({ short: true, medium: true, long: true }) // by configured name; bare form skips only `default`
 export class HealthController {
   private startedAt: Date | null = null;
 

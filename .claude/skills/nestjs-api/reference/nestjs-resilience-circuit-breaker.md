@@ -250,94 +250,49 @@ async fetchData(): Promise<Data> {
 
 ## 2. Database Fallback Service
 
-Provides graceful degradation when the database is unavailable using in-memory cache fallback, queued writes for eventual consistency, and health-aware automatic recovery.
+Graceful degradation for reads that tolerate bounded staleness. The caller is told the data is degraded; anything
+older than the bound, or never cached, surfaces as 503. No default or `null` ever stands in for a failed read.
+Never use it for authorization, balances or inventory decisions.
 
 ### Implementation
 
 ```typescript
-/**
- * Database Fallback Service
- *
- * Provides graceful degradation when database is unavailable:
- * - In-memory cache fallback for read operations
- * - Queued writes for eventual consistency
- * - Health-aware automatic recovery
- */
-
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 
 interface CachedData<T> {
   data: T;
-  expiry: number;
-  stale: boolean;
+  storedAt: number;
+}
+
+export interface ReadResult<T> {
+  data: T;
+  degraded: boolean; // true = served from cache because the database call failed
+  ageMs: number;
 }
 
 @Injectable()
 export class DatabaseFallbackService {
   private readonly logger = new Logger(DatabaseFallbackService.name);
-  private readonly cache = new Map<string, CachedData<unknown>>();
-  private readonly defaultTtl = 300000; // 5 minutes
+  private readonly cache = new Map<string, CachedData<unknown>>(); // bound its size in real code
 
-  /**
-   * Execute a database operation with cache fallback
-   *
-   * @param operation - The database operation to execute
-   * @param cacheKey - Unique key for caching the result
-   * @param options - Configuration options
-   */
   async executeWithFallback<T>(
     operation: () => Promise<T>,
-    cacheKey: string,
-    options: {
-      ttl?: number;
-      staleWhileRevalidate?: boolean;
-      fallbackValue?: T;
-    } = {}
-  ): Promise<T> {
-    const { ttl = this.defaultTtl, staleWhileRevalidate = true, fallbackValue } = options;
-
+    cacheKey: string, // include the tenant id
+    options: { maxStaleMs: number },
+  ): Promise<ReadResult<T>> {
     try {
-      // Attempt the database operation
-      const result = await operation();
-
-      // Cache successful result
-      this.cache.set(cacheKey, {
-        data: result,
-        expiry: Date.now() + ttl,
-        stale: false,
-      });
-
-      return result;
-    } catch (error) {
-      // Check for cached data
+      const data = await operation();
+      this.cache.set(cacheKey, { data, storedAt: Date.now() });
+      return { data, degraded: false, ageMs: 0 };
+    } catch (error: unknown) {
       const cached = this.cache.get(cacheKey) as CachedData<T> | undefined;
-
-      if (cached) {
-        const isExpired = cached.expiry < Date.now();
-
-        if (!isExpired) {
-          // Return fresh cached data
-          this.logger.warn(`Database unavailable, serving from cache: ${cacheKey}`);
-          return cached.data;
-        }
-
-        if (staleWhileRevalidate) {
-          // Return stale data while marking for revalidation
-          this.logger.warn(`Database unavailable, serving stale data: ${cacheKey}`);
-          cached.stale = true;
-          return cached.data;
-        }
-      }
-
-      // No cached data available
-      if (fallbackValue !== undefined) {
-        this.logger.warn(`Database unavailable, using fallback value: ${cacheKey}`);
-        return fallbackValue;
-      }
-
-      // Re-throw if no fallback available
-      this.logger.error(`Database unavailable, no fallback for: ${cacheKey}`);
-      throw error;
+      const ageMs = cached ? Date.now() - cached.storedAt : Number.POSITIVE_INFINITY;
+      this.logger.error(
+        `Database read failed (cached age ${ageMs}ms): ${cacheKey}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+      if (cached && ageMs <= options.maxStaleMs) return { data: cached.data, degraded: true, ageMs };
+      throw new ServiceUnavailableException('Data is temporarily unavailable', { cause: error });
     }
   }
 
@@ -363,12 +318,8 @@ export class DatabaseFallbackService {
   /**
    * Get cache statistics
    */
-  getStats(): { size: number; staleCount: number } {
-    let staleCount = 0;
-    for (const value of this.cache.values()) {
-      if (value.stale) staleCount++;
-    }
-    return { size: this.cache.size, staleCount };
+  getStats(): { size: number } {
+    return { size: this.cache.size };
   }
 }
 ```
@@ -381,22 +332,18 @@ constructor(
   private readonly dbFallback: DatabaseFallbackService
 ) {}
 
-async findUser(id: string): Promise<User | null> {
+async findProfile(tenantId: string, id: string): Promise<ReadResult<User | null>> {
   return this.dbFallback.executeWithFallback(
-    () => this.userRepository.findOne({ where: { id } }),
-    `user:${id}`,
-    {
-      ttl: 600000, // 10 minutes
-      staleWhileRevalidate: true,
-      fallbackValue: null
-    }
+    () => this.userRepository.findOne({ where: { id, tenantId } }), // null = really not found
+    `user:${tenantId}:${id}`,
+    { maxStaleMs: 600_000 }, // 10 minutes
   );
 }
 
 // Invalidate on update
-async updateUser(id: string, data: UpdateUserDto): Promise<User> {
-  const user = await this.userRepository.update(id, data);
-  this.dbFallback.invalidate(`user:${id}`);
+async updateUser(tenantId: string, id: string, data: UpdateUserDto): Promise<User> {
+  const user = await this.userRepository.update(tenantId, id, data);
+  this.dbFallback.invalidate(`user:${tenantId}:${id}`);
   return user;
 }
 ```
@@ -410,7 +357,7 @@ async updateUser(id: string, data: UpdateUserDto): Promise<User> {
 - Monitor circuit state via `getMetrics()` and expose via health endpoints
 
 ### Database Fallback
-- Always set appropriate `ttl` values based on data freshness requirements
-- Use `staleWhileRevalidate` for non-critical data to improve availability
+- Set `maxStaleMs` from the data's freshness requirement; there is no unbounded mode
+- Show `degraded` to the client (response field or header)
 - Invalidate cache on writes to maintain consistency
-- Monitor cache hit/miss ratios via `getStats()`
+- Alert on degraded responses

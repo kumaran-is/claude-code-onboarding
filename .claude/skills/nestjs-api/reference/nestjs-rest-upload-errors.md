@@ -121,14 +121,18 @@ export class UploadService {
     // Server-chosen key under the owner's directory: the client filename never reaches the key
     const objectKey = `uploads/${ownerId}/${randomUUID()}${ALLOWED_TYPES[input.contentType]}`;
     const expiresAt = new Date(Date.now() + URL_TTL_MS);
+    // Signed, so Cloud Storage itself rejects a larger body, whether or not /confirm is ever called
+    const sizeLimit = { 'x-goog-content-length-range': `0,${MAX_BYTES}` };
     const [uploadUrl] = await this.bucket.file(objectKey).getSignedUrl({
       version: 'v4',
       action: 'write',
       expires: expiresAt,
       contentType: input.contentType, // the PUT must send this exact Content-Type or GCS answers 403
+      extensionHeaders: sizeLimit,
     });
     this.logger.log({ msg: 'upload_url_issued', objectKey }); // never log the URL: it is a credential
-    return { uploadUrl, objectKey, expiresAt: expiresAt.toISOString() };
+    const uploadHeaders = { 'Content-Type': input.contentType, ...sizeLimit }; // client sends exactly these
+    return { uploadUrl, uploadHeaders, objectKey, expiresAt: expiresAt.toISOString() };
   }
 
   async confirmUpload(ownerId: string, objectKey: string): Promise<void> {
@@ -142,7 +146,7 @@ export class UploadService {
 
     const [metadata] = await file.getMetadata();
     const size = Number(metadata.size);
-    // The signature fixes the content type, not the size: enforce both after the fact
+    // Defence in depth: re-check what was actually stored
     const typeAllowed = Object.hasOwn(ALLOWED_TYPES, String(metadata.contentType));
     if (!Number.isFinite(size) || size > MAX_BYTES || !typeAllowed) {
       await file.delete();

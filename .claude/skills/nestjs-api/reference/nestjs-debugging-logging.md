@@ -234,14 +234,14 @@ npx prisma validate
 # Generate Prisma Client with debug output
 npx prisma generate --schema=./prisma/schema.prisma
 
-# Debug connection issues
-DEBUG=* npx prisma db push
+# Debug connection issues (read-only; never `db push` to test a connection, it changes the schema)
+echo 'SELECT 1;' | npx prisma db execute --stdin
 
 # View pending migrations
 npx prisma migrate status
 
-# Reset database (development only)
-npx prisma migrate reset
+# DESTRUCTIVE: `npx prisma migrate reset` drops all data. Local throwaway database only, after the developer
+# approves it and you have checked which host and database DATABASE_URL names.
 ```
 
 ## 3. Fastify Request Lifecycle Debugging

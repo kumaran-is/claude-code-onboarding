@@ -1,9 +1,7 @@
 ---
 name: nosql-expert
-description: "Expert guidance for distributed NoSQL databases (Cassandra, DynamoDB, ScyllaDB). Covers query-first modeling, partition key design, hot partition prevention, single-table design, and BASE vs ACID tradeoffs. Triggers on: 'Cassandra', 'DynamoDB', 'NoSQL', 'partition key', 'hot partition', 'single-table design', 'GSI', 'LSI', 'WCU', 'RCU', 'ScyllaDB'."
+description: "Cassandra, DynamoDB, ScyllaDB: partition keys, hot partitions, single-table design."
 argument-hint: "[entity, access pattern, or problem description]"
-allowed-tools: Read
-context: fork
 metadata:
   triggers: Cassandra, DynamoDB, ScyllaDB, NoSQL, partition key, hot partition, single-table design, GSI, LSI, WCU, RCU, ALLOW FILTERING, clustering key, adjacency list, BASE consistency, eventual consistency, distributed database
   related-skills: database-schema-designer, sql-pro, architecture-design
@@ -11,7 +9,7 @@ metadata:
   role: specialist
   scope: design
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
@@ -162,7 +160,7 @@ Cassandra uses an LSM (Log-Structured Merge) tree. Writes are sequential appends
 Deletes write a tombstone marker. Tombstones accumulate until compaction. High-velocity delete patterns (e.g., deleting individual items from a feed) cause tombstone buildup that degrades read performance.
 
 Alternatives:
-- Use TTL (`WITH TTL 86400`) for time-bounded data — Cassandra expires rows without tombstones
+- TTL (`USING TTL 86400`, or table `default_time_to_live`) is not tombstone-free: expired data becomes tombstones. For time-series, pair a table-level TTL with `TimeWindowCompactionStrategy` so whole SSTables expire and are dropped together
 - Model deletes as status updates (`status = 'deleted'`) instead of physical deletes
 - Use a separate "archived" table and write there instead of deleting from the primary table
 
@@ -215,7 +213,7 @@ Single-table design reduces the number of WCU/RCU consumed because multiple enti
 
 **GSI (Global Secondary Index):**
 - Defines a completely different partition key — creates an alternative view of the data
-- Eventually consistent reads (can request strong consistency at 2x cost)
+- Eventually consistent reads only: strongly consistent reads are not supported on a GSI. For read-after-write, query the base table or an LSI
 - Can be added after table creation
 - Limit: 20 per table
 
@@ -260,7 +258,7 @@ Run through every item before handing off a schema for review or implementation.
 - [ ] **Cardinality Check:** The partition key has enough unique values that traffic is spread evenly across nodes/shards. No single value represents > 1-2% of total traffic.
 - [ ] **Partition Size Check:** No single partition exceeds 10 GB (Cassandra) or 10 GB (DynamoDB LSI limit). If at risk, add a shard suffix: `USER#123#2024-01`.
 - [ ] **Hot Key Risk:** Time-based or status-based partition keys are evaluated for hot key risk. Mitigation (bucket sharding, write spreading) is documented.
-- [ ] **Tombstone Risk (Cassandra):** High-velocity delete patterns are replaced with TTL or status-update modeling.
+- [ ] **Tombstone Risk (Cassandra):** High-velocity delete patterns are replaced with status-update modeling, or TTL with time-window compaction.
 - [ ] **Consistency Requirement:** The application's consistency tolerance is confirmed. If strong consistency is required everywhere, evaluate whether Cassandra or DynamoDB (without strong-read overhead) is the right tool.
 - [ ] **Counter Tables:** Any aggregate (count, sum) has a dedicated counter table — never computed with SELECT COUNT(*).
 - [ ] **Index Strategy (DynamoDB):** LSIs are confirmed at table creation (cannot be added later). GSIs are evaluated for WCU/RCU overhead.

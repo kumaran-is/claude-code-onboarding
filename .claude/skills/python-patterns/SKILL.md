@@ -1,7 +1,6 @@
 ---
 name: python-patterns
 description: Python architecture decision-making for framework selection (FastAPI/Django/Flask), async vs sync patterns, type hint strategy, project structure, background task selection, and the runtime decision (Python 3.14 vs 3.15, free-threaded build, subinterpreters, workspace vs standalone project). Use BEFORE implementing Python features to choose the right approach for the context.
-allowed-tools: Read, Write, Edit
 metadata:
   triggers: Python framework choice, FastAPI vs Django, async vs sync Python, Python project structure, Python background tasks, Python architecture decisions, Celery vs BackgroundTasks, Python async libraries, Python 3.15, Python 3.14 upgrade, free-threaded Python, python3.14t, subinterpreters, which Python version
   related-skills: python-dev, agentic-ai-dev, api-design-principles
@@ -9,7 +8,7 @@ metadata:
   role: advisor
   scope: decision
   output-format: guidance
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

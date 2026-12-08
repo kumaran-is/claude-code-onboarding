@@ -155,25 +155,28 @@ CMD ["app.jar"]
 
 Never pass secrets as `ENV` or `ARG` — they remain in layer history. Use `--mount=type=secret` instead.
 
+Mount the credential file itself for the one `RUN` that needs it. Never copy the value into a file during the build:
+`npm config set ..._authToken=...` writes it to `.npmrc` inside the layer, even when it was read from a secret.
+
 ```dockerfile
-# Access a secret during build without leaving it in any layer
-FROM alpine AS build
-RUN --mount=type=secret,id=npm_token \
-    NPM_TOKEN=$(cat /run/secrets/npm_token) \
-    npm config set //registry.npmjs.org/:_authToken=$NPM_TOKEN && \
-    npm install --ignore-scripts
+# The secret is visible only while this RUN executes and is not part of any layer
+FROM node:26.13.1-alpine3.23 AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=true \
+    npm ci --ignore-scripts
 ```
 
 ```bash
-# Build with secret passed from local file or env var
+# From a local .npmrc containing the //registry.npmjs.org/:_authToken line
 docker buildx build \
-  --secret id=npm_token,src=$HOME/.npm_token \
+  --secret id=npmrc,src=$HOME/.npmrc \
   --tag myservice:latest \
   .
 
-# Or from environment variable
+# CI: NPMRC holds the full .npmrc content, injected by the secret store
 docker buildx build \
-  --secret id=npm_token,env=NPM_TOKEN \
+  --secret id=npmrc,env=NPMRC \
   --tag myservice:latest \
   .
 ```

@@ -41,13 +41,13 @@
 - No hardcoded secrets, API keys, or passwords
 - Helmet middleware registered with CSP, HSTS, X-Frame-Options
 - CORS properly scoped (not wildcard `*` in production)
-- Rate limiting configured (`@nestjs/throttler`): shared storage when >1 instance (`@nest-lab/throttler-storage-redis` 1.2.0 does not install on NestJS 12: see `nestjs-rate-limiting.md` for the interim options); tracker hashes credentials
+- Rate limiting configured (`@nestjs/throttler`): shared storage when >1 instance (`@nest-lab/throttler-storage-redis` 1.2.0 does not install on NestJS 12: see `nestjs-rate-limiting.md` for the interim options); trackers key on the client IP (before auth) and the verified principal (after auth), never on a raw or hashed credential (a random token gets a fresh bucket)
 - Webhooks verified over the raw body with a length check before `timingSafeEqual`
 - Dependencies exist on npm (`npm view`), are pinned, and `npm audit --audit-level=high` is clean (or the override is documented)
 
 **3. Error Handling**
-- Custom exceptions extend `BaseException`
-- Global exception filter produces structured ProblemDetail responses
+- Domain exceptions are `HttpException` subclasses with a stable `errorCode` (a plain `Error` subclass answers 500)
+- If a problem+json filter is registered it produces structured ProblemDetail responses (optional; the default Nest body is acceptable)
 - Prisma errors handled (P2002 → 409, P2025 → 404). Prisma 7 + driver adapter: P2002 has no `meta.target`; code reading it silently never matches. Never echo `meta` to clients
 - No swallowed exceptions (empty catch blocks)
 - All async operations in try-catch or with proper error propagation
@@ -72,7 +72,7 @@
 **6. Resilience Patterns**
 - All external calls (DB, HTTP, Redis) have circuit breaker protection
 - Timeout configured on all external calls
-- Database fallback service used for critical reads
+- Read fallbacks are opt-in, bounded in staleness and marked degraded; otherwise the error surfaces (503). Never `null`/empty on failure
 - Request context propagated via AsyncLocalStorage
 
 **7. Performance**
@@ -100,8 +100,8 @@
 - Configuration externalized via `@nestjs/config` with fail-fast validation
 - Optional settings have their default once, as `.default()` in the Zod env schema; required settings have none, and no
   `?? literal` or `config.get('KEY', literal)` fallbacks appear in config code
-- Every `getRequired*()` key is either a schema default or a required variable present in the dev `.env`
-- `DATABASE_URL` in `.env` matches `docker-compose.dev.yml` credentials
+- Every `getRequired*()` key is either a schema default or a required variable present in `.env.example`
+- `DATABASE_URL` in `.env.example` matches `docker-compose.dev.yml` credentials
 - Prisma 7.x: `provider = "prisma-client"` (not `prisma-client-js`), no `url` in schema, `prisma.config.ts` present
 - PrismaService uses composition with `@prisma/adapter-pg` (not `extends PrismaClient`)
 - ESM package (`"type": "module"`): relative imports end in `.js`, no `__dirname`/`require()`; a missing extension is a TS2307 under `nodenext`

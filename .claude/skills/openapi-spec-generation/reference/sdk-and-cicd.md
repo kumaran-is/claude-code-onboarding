@@ -142,13 +142,13 @@ jobs:
           file_glob: "openapi.yaml"
 
       - name: Build docs
-        run: npx @redocly/cli build-docs openapi.yaml -o docs/index.html
+        run: npx @redocly/cli build-docs openapi.yaml -o site/index.html
 
       - name: Upload docs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-docs
-          path: docs/
+          path: site/
 ```
 
 ### Extended Pipeline (Validate + Generate + Publish)
@@ -200,13 +200,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build docs
-        run: npx @redocly/cli build-docs openapi.yaml -o docs/index.html
+        run: npx @redocly/cli build-docs openapi.yaml -o site/index.html
 
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./docs
+          publish_dir: ./site   # built page only, never ./docs; Pages can be public for a private repo
 ```
 
 ### Pipeline Checklist

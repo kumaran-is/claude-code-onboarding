@@ -1,7 +1,6 @@
 ---
 name: python-testing-patterns
 description: Comprehensive pytest patterns for Python 3.14 / FastAPI — fixtures, parametrize, mocking, async testing, database fixtures, test markers, coverage config, and CI integration. Use when writing or structuring Python test suites beyond the basic TDD cycle.
-allowed-tools: Read, Write, Edit, Bash
 metadata:
   triggers: pytest, pytest fixtures, parametrize, pytest mocking, async tests, test database, coverage config, pytest markers, Python test suite, conftest.py, GitHub Actions tests, property-based testing, Hypothesis pytest
   related-skills: test-driven-development, python-dev, agentic-ai-dev
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: testing
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

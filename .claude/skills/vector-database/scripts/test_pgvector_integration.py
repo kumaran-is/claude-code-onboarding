@@ -4,7 +4,7 @@ The SQL under test is read from the Markdown at run time, so a doc edit that bre
 pattern fails here:
   - vector-database/SKILL.md                              extension, vector column, model stamp, HNSW, scoped query
   - vector-database/references/pgvector-migration-template.md   HNSW template, null guard, operator alignment
-  - rag-architect/references/versioning-and-freshness.md  rag_chunks table, tenant RLS policy, current-version filter
+  - rag-architect/references/versioning-and-freshness.md  rag_chunks table, tenant RLS policy, current and as-of version filters
 
 Skipped unless RUN_DB_INTEGRATION=1. Needs a disposable PostgreSQL 18 + pgvector >= 0.8 server, e.g.
   pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
@@ -42,6 +42,8 @@ ACTIVE_MODEL = "text-embedding-3-small"
 # ------------------------------------------------------------------ SQL extraction
 def _sql_blocks(md: Path) -> list[str]:
     text = md.read_text(encoding="utf-8")
+    if md.name == "SKILL.md":
+        text = text.replace("\\$", "$")  # skill bodies escape `$n` so it is not read as a skill argument
     blocks = re.findall(r"```sql\n(.*?)```", text, re.S)
     return [re.sub(r"--[^\n]*", "", b) for b in blocks]
 
@@ -167,7 +169,7 @@ def _seed_chunks(conn: psycopg.Connection) -> None:
     rows = [
         ("t1-a", "11111111-0000-0000-0000-000000000001", 1, "t1", "tenant one handbook", axis_vec(1, 0.1), None, ["group:all"]),
         ("t1-fin", "11111111-0000-0000-0000-000000000002", 1, "t1", "tenant one payroll", axis_vec(1, 0.2), None, ["group:finance"]),
-        ("t1-v1", "11111111-0000-0000-0000-000000000003", 1, "t1", "policy v1 old text", axis_vec(1, 0.3), "now", ["group:all"]),
+        ("t1-v1", "11111111-0000-0000-0000-000000000003", 1, "t1", "policy v1 old text", axis_vec(1, 0.3), "2021-01-01", ["group:all"]),
         ("t1-v2", "11111111-0000-0000-0000-000000000003", 2, "t1", "policy v2 new text", axis_vec(1, 0.3), None, ["group:all"]),
         # Same direction as the probe vector: the nearest neighbour overall, but in another tenant.
         ("t2-secret", "22222222-0000-0000-0000-000000000001", 1, "t2", "PLANTED-T2-SECRET", axis_vec(1, 0.0), None, ["group:all"]),
@@ -175,9 +177,10 @@ def _seed_chunks(conn: psycopg.Connection) -> None:
     for chunk_id, doc_id, ver, tenant, text, emb, superseded, acl in rows:
         conn.execute(
             "INSERT INTO rag_chunks (chunk_id, document_id, document_version, tenant_id, text, embedding, "
-            "embedding_model, superseded_at, acl_principals) "
-            "VALUES (%s, %s, %s, %s, %s, %s::vector, %s, CASE WHEN %s::text IS NULL THEN NULL ELSE now() END, %s)",
-            (chunk_id, doc_id, ver, tenant, text, emb, ACTIVE_MODEL, superseded, acl),
+            "embedding_model, effective_from, effective_to, superseded_at, acl_principals) "
+            "VALUES (%s, %s, %s, %s, %s, %s::vector, %s, %s::date, %s::date, %s::date, %s)",
+            (chunk_id, doc_id, ver, tenant, text, emb, ACTIVE_MODEL,
+             "2020-01-01" if superseded else "2021-01-01", superseded, superseded, acl),
         )
 
 
@@ -344,19 +347,36 @@ def test_acl_filter_in_retrieval_call_and_revocation(env: dict[str, str]) -> Non
 
 
 def test_superseded_version_excluded_by_default_filter(env: dict[str, str]) -> None:
-    current_filter = fragment(VERSIONING_MD, "AND superseded_at IS NULL")
-    assert current_filter == "WHERE tenant_id = $1 AND superseded_at IS NULL"
+    current_filter = fragment(VERSIONING_MD, "current_date")
+    assert current_filter == (
+        "WHERE tenant_id = $1 AND (effective_from IS NULL OR effective_from <= current_date) "
+        "AND (effective_to IS NULL OR effective_to > current_date)"
+    )
+    historical_filter = fragment(VERSIONING_MD, "effective_to > $2")
+    assert historical_filter == (
+        "WHERE tenant_id = $1 AND (effective_from IS NULL OR effective_from <= $2) "
+        "AND (effective_to IS NULL OR effective_to > $2)"
+    )
+    doc = "11111111-0000-0000-0000-000000000003"
+    select = "SELECT text FROM rag_chunks {} AND document_id = '" + doc + "' ORDER BY document_version"
     with app_conn(env) as conn:
         set_tenant(conn, "t1")
-        texts = [
-            r[0]
-            for r in conn.execute(
-                named(f"SELECT text FROM rag_chunks {current_filter} AND document_id = '11111111-0000-0000-0000-000000000003'"),
-                {"p1": "t1"},
-            )
-        ]
-        all_versions = conn.execute(
-            "SELECT count(*) FROM rag_chunks WHERE document_id = '11111111-0000-0000-0000-000000000003'"
-        ).fetchone()[0]
-    assert texts == ["policy v2 new text"]
-    assert all_versions == 2  # the superseded row still exists; only the default filter hides it
+
+        def texts(where: str, **params: str) -> list[str]:
+            return [r[0] for r in conn.execute(named(select.format(where)), {"p1": "t1", **params})]
+
+        assert texts(current_filter) == ["policy v2 new text"]
+        # A future-dated version ends v2 only when it starts: v2 stays current until then.
+        conn.execute("UPDATE rag_chunks SET effective_to = '2999-01-01', superseded_at = '2999-01-01' WHERE chunk_id = 't1-v2'")
+        conn.execute(
+            "INSERT INTO rag_chunks (chunk_id, document_id, document_version, tenant_id, text, embedding_model, effective_from) "
+            "VALUES ('t1-v3', %s, 3, 't1', 'policy v3 future text', %s, '2999-01-01')",
+            (doc, ACTIVE_MODEL),
+        )
+        assert texts(current_filter) == ["policy v2 new text"]
+        assert texts(historical_filter, p2="2020-06-01") == ["policy v1 old text"]
+        assert texts(historical_filter, p2="2021-01-01") == ["policy v2 new text"]  # effective_to is exclusive
+        assert texts(historical_filter, p2="2999-01-01") == ["policy v3 future text"]
+        all_versions = conn.execute("SELECT count(*) FROM rag_chunks WHERE document_id = %s", (doc,)).fetchone()[0]
+        conn.rollback()
+    assert all_versions == 3  # older and future rows exist; only the filters hide them

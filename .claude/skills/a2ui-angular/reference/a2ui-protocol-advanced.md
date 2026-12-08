@@ -65,9 +65,9 @@ A2UI uses **JSONL** (newline-delimited JSON) — one complete JSON message per l
 Each line is a complete, independently parseable JSON message:
 
 ```
-{"surfaceUpdate":{"surfaceId":"main","components":[{"id":"root","component":{"type":"Column","children":{"explicitList":["card-1"]}}},{"id":"card-1","component":{"type":"Card","child":"text-1"}},{"id":"text-1","component":{"type":"Text","literalString":"Loading..."}}]}}
+{"surfaceUpdate":{"surfaceId":"main","components":[{"id":"root","component":{"type":"Column","children":{"explicitList":["card-1"]}}},{"id":"card-1","component":{"type":"Card","child":"text-1"}},{"id":"text-1","component":{"type":"Text","text":{"literalString":"Loading..."}}}]}}
 {"dataModelUpdate":{"surfaceId":"main","contents":[{"key":"price","valueString":"$450"}]}}
-{"surfaceUpdate":{"surfaceId":"main","components":[{"id":"text-1","component":{"type":"Text","path":"/price","usageHint":"body"}}]}}
+{"surfaceUpdate":{"surfaceId":"main","components":[{"id":"text-1","component":{"type":"Text","text":{"path":"/price"},"usageHint":"body"}}]}}
 {"beginRendering":{"surfaceId":"main","root":"root"}}
 ```
 

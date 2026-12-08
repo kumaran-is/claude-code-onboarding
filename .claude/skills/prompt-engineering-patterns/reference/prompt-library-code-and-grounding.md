@@ -2,7 +2,7 @@
 
 > Part of the prompt template library (index: `prompt-template-library.md`). Templates that generate code or answers from supplied material: SQL generation, RAG answers, test generation and error analysis. Each has a LangGraph (`SystemMessage`) version and a Google ADK (`LlmAgent`) version.
 
-**Shared rules.** Supplied material (user requests, retrieved documents, code, stack traces) goes in the user turn inside tags, and the system prompt says tag content is data; delimiters lower risk but enforce nothing (`ai-playbook/playbook.md` §2.5). Generated code is model output: it is never executed without validation, a sandbox or review. When code consumes the result as fields rather than text, use the schema pattern in `prompt-library-structured-output.md`. Snippets assume your service provides `llm`, `settings` and `AgentState`.
+**Shared rules.** Supplied material (user requests, retrieved documents, code, stack traces) goes in the user turn inside tags, and the system prompt says tag content is data; delimiters lower risk but enforce nothing (`ai-playbook/playbook.md` §2.5). Every untrusted value passes through `neutralise` so it cannot close its tag: `from <package>.prompts.render import neutralise` (`prompt-templates.md` §2). Generated code is model output: it is never executed without validation, a sandbox or review. When code consumes the result as fields rather than text, use the schema pattern in `prompt-library-structured-output.md`. Snippets assume your service provides `llm`, `settings` and `AgentState`.
 
 ---
 
@@ -40,9 +40,11 @@ Rules:
 
 
 def sql_node(state: AgentState) -> AgentState:
+    tags = frozenset({"schema", "request"})
+    schema, request = neutralise(state["schema"], tags), neutralise(state["nl_query"], tags)
     messages = [
         SQL_GENERATION_SYSTEM,
-        HumanMessage(content=f"<schema>\n{state['schema']}\n</schema>\n\n<request>\n{state['nl_query']}\n</request>"),
+        HumanMessage(content=f"<schema>\n{schema}\n</schema>\n\n<request>\n{request}\n</request>"),
     ]
     response = llm.invoke(messages)
     return {"sql": response.content}
@@ -185,7 +187,7 @@ Rules:
 def test_gen_node(state: AgentState) -> AgentState:
     messages = [
         TEST_GENERATION_SYSTEM,
-        HumanMessage(content=f"Generate tests for:\n<code>\n{state['code']}\n</code>"),
+        HumanMessage(content=f"Generate tests for:\n<code>\n{neutralise(state['code'], frozenset({'code'}))}\n</code>"),
     ]
     response = llm.invoke(messages)
     return {"tests": response.content}
@@ -253,11 +255,12 @@ Rules:
 
 
 def error_analysis_node(state: AgentState) -> AgentState:
+    tags = frozenset({"stack_trace", "context"})
     messages = [
         ERROR_ANALYSIS_SYSTEM,
         HumanMessage(content=(
-            f"<stack_trace>\n{state['stack_trace']}\n</stack_trace>\n\n"
-            f"<context>\n{state.get('context', 'None provided')}\n</context>"
+            f"<stack_trace>\n{neutralise(state['stack_trace'], tags)}\n</stack_trace>\n\n"
+            f"<context>\n{neutralise(state.get('context', 'None provided'), tags)}\n</context>"
         )),
     ]
     response = llm.invoke(messages)

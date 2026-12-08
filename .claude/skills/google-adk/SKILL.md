@@ -1,7 +1,6 @@
 ---
 name: google-adk
-description: "Google ADK (Agent Development Kit) Python skill. Use when building or choosing architecture for Gemini AI agents with google-adk 2.x: LlmAgent, ADK Workflows, JoinNode, Event routes, nested/dynamic ADK Workflows, coordinator teams (mode=chat/task/single_turn), RequestInput HITL, RAG tools, FunctionTool, McpToolset, sessions, memory, FastAPI. SequentialAgent, ParallelAgent, and LoopAgent still run but are deprecated."
-allowed-tools: Bash, Read, Write, Edit
+description: "Google ADK 2.x Gemini agents: LlmAgent, Workflows, coordinator teams, HITL, FunctionTool, McpToolset, sessions, memory."
 metadata:
   triggers: google-adk, ADK, ADK 2, ADK Workflow, JoinNode, FunctionNode, RequestInput, LlmAgent, gemini agent, SequentialAgent, ParallelAgent, LoopAgent, FunctionTool, McpToolset, google genai, adk agent, vertex ai agent
   related-skills: python-dev, agentic-ai-dev, mcp-builder, rag-architect, adk-eval-guide, adk-observability-guide, adk-deploy-guide, multi-agent-patterns
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-26"
+  last-reviewed: "2026-11-26"
 ---
 
 # Google ADK Development Skill — Python + Gemini + FastAPI

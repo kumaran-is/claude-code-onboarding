@@ -1,7 +1,6 @@
 ---
 name: agentic-ai-dev
-description: "This skill provides patterns and templates for building production AI agents with Python 3.14, LangChain v1.5.2, LangGraph v1.2.24, and FastAPI 0.165.0. Use when creating AI agents, RAG systems, graph workflows, tools, memory systems, or agent tests."
-allowed-tools: Bash, Read, Write, Edit
+description: "LangChain / LangGraph agents (Python): graph workflows, tools, memory, RAG retrieval, streaming, agent tests."
 metadata:
   triggers: AI agent, LangChain, LangGraph, RAG system, graph workflow, FastAPI, Python 3.14, LangGraph agent, memory system, agent test
   related-skills: agentic-ai-coding-standard, python-dev, mcp-builder
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-26"
+  last-reviewed: "2026-11-26"
 ---
 
 ## Iron Law
@@ -45,7 +44,7 @@ Pins are the set locked together for this toolkit (`uv lock` + `uv sync --locked
 7. **Add Guardrails** — deterministic boundaries + screening of every untrusted channel (`agentic-guardrails-security.md`)
 8. **Expose API** — principal from auth, server-scoped thread keys, `recursion_limit` + deadline, typed statuses, JSON SSE
 9. **Write Tests** — scripted model through the real route + PostgreSQL; live golden + failure matrix before release
-10. **Deploy** — Docker multi-stage, gunicorn + uvicorn, health checks, Prometheus
+10. **Deploy** — Docker multi-stage, uvicorn `--factory`, health checks, Prometheus
 
 ## Key Patterns
 

@@ -1,7 +1,6 @@
 ---
 name: voice-ai-development
-description: "Optional voice extension for AI features — choosing batch STT vs streaming STT vs live speech-to-speech, secure WebSocket voice sessions (auth before accept, caps, backpressure), turn detection and barge-in, text fallback, voice privacy and logging, async worker pipelines with interrupts, and provider references for Gemini Live API, Gemini TTS, LangGraph and Google ADK. Use when building voice assistants, real-time audio streaming, speech-to-text or text-to-speech features."
-allowed-tools: Bash, Read, Write, Edit, WebFetch
+description: "Optional voice features: batch or streaming speech-to-text (STT), text-to-speech, live audio over WebSocket (Gemini Live), turn detection, barge-in design (the shipped example is half-duplex)."
 metadata:
   triggers: voice AI, real-time voice, voice assistant, voice bot, voice agent, speech to text, STT, text-to-speech, TTS, speech synthesis, audio streaming, WebSocket audio, barge-in, interrupt handling, Gemini Live API, Gemini TTS, voice pipeline, conversational voice, async worker pipeline
   related-skills: streaming-protocols, gemini-api-dev, google-adk, agentic-ai-dev, ai-chat, eval-guide
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # Voice AI Development
@@ -50,9 +49,11 @@ Executed pattern and tests (7 cases): `streaming-protocols/reference/server-stre
 
 ## 3. Turn detection and barge-in
 
+**The shipped worker-pipeline example is half-duplex and non-interruptible:** the user cannot talk over the bot. The points below are what you must build to add barge-in; none of them is implemented or verified there.
+
 - Provider VAD (e.g. Gemini Live) stops generation when the user speaks; you still discard unplayed audio and tell the client (`interrupted` event).
 - Truncate assistant history to what was actually spoken (`update_last_bot_on_cutoff`).
-- Mute the transcriber (send silence, not nothing) while your own TTS plays, to avoid echo.
+- Without client echo cancellation, mute the transcriber (send silence, not nothing) while your own TTS plays; a muted transcriber cannot hear a barge-in.
 - Deliver audio at real-time pace so an interrupt can stop it: `reference/interrupt-handling.md`.
 
 ## 4. Failure → text fallback
@@ -113,9 +114,9 @@ Limits from the provider docs (2026-11-22): audio-only sessions 15 min without c
 | `reference/gemini-live-api.md` | Verified Live API usage, relay across turns, resumption/go_away, proxy rules, errors |
 | `reference/gemini-provider-setup.md` | Auth matrix, settings with no model defaults (executed), audio formats, quotas |
 | `reference/gemini-tts.md` | Single/multi-speaker TTS, style control, WAV/MP3 export (executed), TTS endpoint, retries |
-| `reference/worker-pipeline.md` | Async worker pipeline: base classes, `StreamingConversation` orchestrator, provider selection |
+| `reference/worker-pipeline.md` | Half-duplex, non-interruptible async worker pipeline: base classes, `StreamingConversation` orchestrator, provider selection |
 | `reference/worker-pipeline-gemini.md` | Gemini transcriber (executed), synthesizer, LangGraph/ADK agent workers, FastAPI wiring |
-| `reference/interrupt-handling.md` | State machine, InterruptibleEvent, rate-limited playback, cutoff history, reconnect |
+| `reference/interrupt-handling.md` | Interrupt design, not implemented or verified: state machine, InterruptibleEvent, rate-limited playback, cutoff history; reconnect |
 | `reference/voice-langgraph-integration.md` | LangGraph STT → LLM → TTS graph, endpoint, executed transcription test |
 | `reference/voice-adk-integration.md` | ADK 2.15: STT/TTS in code, text-only agent (executed), `run_live` pointer |
 | `reference/provider-comparison.md` | Provider-neutral selection criteria and decision record |

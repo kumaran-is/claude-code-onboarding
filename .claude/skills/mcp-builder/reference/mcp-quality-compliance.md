@@ -21,6 +21,8 @@ const complianceSchema = z.object({
 | `GDPR_COMPLIANCE_MODE` | Strip or hash all PII fields from logs and audit trail (email, phone, name, address, IP address); reject requests that include PII in tool inputs unless explicitly needed; honor data subject access/erasure requests via admin API |
 | `PCI_COMPLIANCE_MODE` | Redact all payment-adjacent fields (card number, CVV, expiry, bank account); disable response caching for payment-related tools; enforce TLS 1.2+ only; log all access to payment data with full correlation trail |
 
+These flags are house toggles, not a statement of any standard's requirements, and enabling one does not make a deployment compliant. Before implementing or approving payment work, consult the applicable official PCI SSC standard.
+
 ### Implementation Pattern
 
 ```typescript

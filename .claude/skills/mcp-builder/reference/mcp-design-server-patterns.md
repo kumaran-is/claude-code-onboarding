@@ -37,26 +37,17 @@ The name should be general, descriptive of the service being integrated, easy to
 
 ### Intent-Based Tool Consolidation
 
-Consolidate CRUD operations into intent-based tools to reduce agent cognitive load:
+Merge overlapping reads to reduce agent cognitive load. Never merge across a safety boundary: delete and role change each keep their own narrow tool, scope, approval and server-side authorization of the target record.
 
 ```typescript
-// WRONG: 6 separate tools (decision paralysis for agents)
-tools: ["createUser", "readUser", "updateUser", "deleteUser", "getUserById", "searchUsers"]
+// WRONG: one tool whose `action` argument decides between a harmless read and a delete
+tools: ["manageUser", "searchUsers"]   // manageUser = create/read/update/delete with free-form data
 
-// RIGHT: 2 intent-based tools (clear purpose)
-tools: ["manageUser", "searchUsers"]
-
-// manageUser tool definition
-{
-  name: "manageUser",
-  description: "Unified user management (create/read/update/delete)",
-  inputSchema: z.object({
-    action: z.enum(["create", "read", "update", "delete"]),
-    userId: z.string().optional(),
-    data: z.record(z.string(), z.unknown()).optional(),
-  }),
-}
+// RIGHT: one read tool, writes split by what they can damage
+tools: ["query_users", "create_user", "update_user_profile", "set_user_role", "delete_user"]
 ```
+
+Worked example with scopes: `agent-design-patterns-domain.md`.
 
 ### escalate_to_human Tool
 

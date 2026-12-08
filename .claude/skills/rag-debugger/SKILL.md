@@ -1,9 +1,8 @@
 ---
 name: rag-debugger
-description: "Diagnose bad RAG output (hallucination, missing terms, low recall, stale data, citation errors, cross-tenant leakage, latency) by walking a 9-layer chain backward from answer to root cause. Use when a RAG system returns wrong or missing answers."
+description: "Diagnose wrong, missing or stale RAG answers back to root cause."
 metadata:
   triggers: RAG returning wrong answers, hallucinating, can't find document, wrong tenant data, low recall, RAG is slow, missing citations
-allowed-tools: Read, Glob, Grep, Bash
 ---
 
 # RAG Failure Diagnosis
@@ -70,7 +69,7 @@ Wrong answer
 | 2 Chunking | Table broken across chunks | Naive splitter cut the table | Adaptive chunking, preserve tables whole |
 | 3 Filtering | Right chunk filtered out | Metadata mismatch, tenant filter too aggressive, version filter | Audit filter logic; check effective_to / version |
 | 3 Filtering | Post-filter killed recall | Top-k all filtered after retrieval in app code | Move the filter into the retrieval call (`rag-security-reviewer` §1) |
-| 3 Filtering | Small tenant gets 0–few results on pgvector | `WHERE` runs after the HNSW/IVFFlat candidate list (`ef_search` 40) | Iterative scan (pgvector ≥ 0.8), partial index, partition, or exact scan; compare with `SET LOCAL enable_indexscan = off`. Works for 5 calls then returns 0 again → generic-plan trap: a partial index on a bound parameter (`tenant_id = $2`) needs `SET LOCAL plan_cache_mode = force_custom_plan`, or it silently stops being used after 5 prepared executions |
+| 3 Filtering | Small tenant gets 0–few results on pgvector | `WHERE` runs after the HNSW/IVFFlat candidate list (`ef_search` 40) | Iterative scan (pgvector ≥ 0.8), partial index, partition, or exact scan; compare with `SET LOCAL enable_indexscan = off`. Works for 5 calls then returns 0 again → generic-plan trap: a partial index on a bound parameter (`tenant_id = \$2`) needs `SET LOCAL plan_cache_mode = force_custom_plan`, or it silently stops being used after 5 prepared executions |
 | 3 Filtering | Results mix old and new model | No `embedding_model = active` filter during re-embed | Add the active-model filter |
 | 4 Sparse | Exact term not matched | Tokenizer issue, stop-words too aggressive | Check tokenization; rebuild with correct analyzer |
 | 5 Dense | Paraphrase not matched | Domain-weak embedder, chunk size wrong, query/document task mode mismatch | Test domain embedder; adjust chunk size; check task type / prefixes |

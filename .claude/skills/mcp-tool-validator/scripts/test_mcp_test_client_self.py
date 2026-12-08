@@ -1,7 +1,21 @@
 # tests/test_mcp_test_client_self.py
 from types import SimpleNamespace
 
-from mcp_test_client import AssertionEngine, surface_diff, surface_hashes
+from mcp_test_client import AssertionEngine, is_destructive, surface_diff, surface_hashes, target_allowed
+
+
+def test_only_loopback_and_stdio_targets_run_without_opt_in() -> None:
+    assert target_allowed("http://127.0.0.1:8080/mcp", False) and target_allowed("stdio://node s.js", False)
+    assert not target_allowed("https://mcp.example.com/mcp", False)
+    assert target_allowed("https://mcp.example.com/mcp", True)
+
+
+def test_destructive_annotation_is_detected() -> None:
+    assert is_destructive(SimpleNamespace(annotations=SimpleNamespace(destructive_hint=True, read_only_hint=None)))
+    assert is_destructive(SimpleNamespace(annotations=SimpleNamespace(destructive_hint=None, read_only_hint=None)))
+    assert not is_destructive(SimpleNamespace(annotations=SimpleNamespace(destructive_hint=None, read_only_hint=True)))
+    assert not is_destructive(SimpleNamespace(annotations=SimpleNamespace(destructive_hint=False, read_only_hint=None)))
+    assert is_destructive(SimpleNamespace(annotations=None))
 
 
 def _result(text: str, is_error: bool = False) -> SimpleNamespace:

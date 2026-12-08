@@ -38,17 +38,22 @@ automatically at call time — callers never pass it.
 ```python
 from google.adk.tools import ToolContext
 
+ALLOWED_PREFERENCES = frozenset({"theme", "language"})
+
+
 def remember_preference(key: str, value: str, tool_context: ToolContext) -> dict:
     """Store a user preference in session state.
 
     Args:
-        key: Preference name to store.
+        key: 'theme' or 'language'.
         value: Value to associate with the key.
         tool_context: Injected by ADK — do not pass manually.
 
     Returns:
         A dict with 'stored' bool and 'key' str.
     """
+    if key not in ALLOWED_PREFERENCES:  # the model picks the key: never let it write org_id, app: or user:
+        return {"stored": False, "key": key}
     existing = tool_context.state.get(key, None)
     tool_context.state[key] = value
     return {"stored": True, "key": key, "previous": existing}

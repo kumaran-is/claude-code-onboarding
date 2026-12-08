@@ -1,12 +1,10 @@
 ---
 name: ai-decision-record
-description: Fill out the AI Feature Decision Record before building any AI feature. Use when the user explicitly runs /ai-decision-record or asks to "start a new AI feature", "create a decision record", "kick off an AI design", or similar ritual phrasing.
-disable-model-invocation: true
-allowed-tools: Read, Write
-last-reviewed: 2026-11-22
+description: "Write the AI Feature Decision Record before building an AI feature or agent (risk tier, evals, autonomy)."
 metadata:
   triggers: AI decision record, AI feature design doc, should we build this AI feature, AI risk tier
   related-skills: ai-playbook, ai-decision-record, ai-launch-check, ai-incident-response, ai-audit
+  last-reviewed: 2026-11-22
 ---
 
 # AI Feature Decision Record

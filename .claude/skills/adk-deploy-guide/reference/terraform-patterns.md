@@ -41,7 +41,7 @@ resource "google_pubsub_subscription" "trigger" {
       audience              = google_cloud_run_v2_service.app.uri
     }
   }
-  ack_deadline_seconds = 30
+  ack_deadline_seconds = 90   # above the handler's run timeout (event-driven.md)
   retry_policy {
     minimum_backoff = "10s"
     maximum_backoff = "60s"
@@ -157,7 +157,7 @@ State is isolated per project and environment using the repository name + enviro
 Use `--local-state` with `setup-cicd` for single-developer projects:
 
 ```bash
-uvx agent-starter-pack setup-cicd \
+uvx agent-starter-pack==0.41.3 setup-cicd \
   --staging-project STAGING_PROJECT \
   --prod-project PROD_PROJECT \
   --local-state

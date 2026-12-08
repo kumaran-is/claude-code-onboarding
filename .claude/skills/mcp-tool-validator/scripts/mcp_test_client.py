@@ -3,7 +3,11 @@
 Lists every tool, checks the tool-surface lock and scenario coverage, calls each scenario and
 evaluates its assertions.
 Exit codes: 0 GREEN, 1 RED (scenario failures), 2 COVERAGE_GAP, 3 CONNECTION (transport/protocol),
-4 SURFACE_DRIFT (a tool's name, description or input schema differs from the committed lock).
+4 SURFACE_DRIFT (a tool's name, description or input schema differs from the committed lock),
+5 REFUSED_TARGET (non-loopback SERVER_URL without MCP_ALLOW_REMOTE=1).
+
+Every listed tool is CALLED, so point this only at a disposable test backend. Tools annotated
+destructiveHint, or with neither readOnlyHint nor destructiveHint=false, are not called (reported NOT RUN, so the run is RED) unless MCP_ALLOW_DESTRUCTIVE=1.
 """
 
 import argparse
@@ -17,6 +21,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import anyio
 import httpx2
@@ -168,6 +173,19 @@ def surface_diff(locked: dict[str, str], current: dict[str, str]) -> dict[str, l
     return {kind: names for kind, names in diff.items() if names}
 
 
+def target_allowed(url: str, allow_remote: bool) -> bool:
+    """stdio and loopback pass; anything else needs an explicit opt-in."""
+    return allow_remote or url.startswith("stdio://") or urlsplit(url).hostname in {"localhost", "127.0.0.1", "::1"}
+
+
+def is_destructive(tool: Any) -> bool:
+    # MCP spec: destructiveHint defaults to true unless the tool declares readOnlyHint.
+    hints = tool.annotations
+    if hints is None:
+        return True
+    return not hints.read_only_hint and hints.destructive_hint is not False
+
+
 def server_target(url: str) -> StdioServerParameters | str:
     if url.startswith("stdio://"):
         command, *args = shlex.split(url.removeprefix("stdio://"))
@@ -178,6 +196,11 @@ def server_target(url: str) -> StdioServerParameters | str:
 async def run(url: str, scenarios_path: Path, report_path: Path, lock_path: Path | None, update_lock: bool) -> int:
     scenarios = {s["tool"]: s["cases"] for s in yaml.safe_load(scenarios_path.read_text())["scenarios"]}
     engine = AssertionEngine()
+    if not target_allowed(url, os.environ.get("MCP_ALLOW_REMOTE") == "1"):
+        logger.error("refusing non-loopback server: set MCP_ALLOW_REMOTE=1 only for a disposable test backend")
+        report_path.write_text(json.dumps({"verdict": "REFUSED_TARGET"}, indent=2))
+        return 5
+    allow_destructive = os.environ.get("MCP_ALLOW_DESTRUCTIVE") == "1"
     target = server_target(url)
     token = os.environ.get("MCP_TOKEN")
     results: list[dict[str, Any]] = []
@@ -206,8 +229,13 @@ async def run(url: str, scenarios_path: Path, report_path: Path, lock_path: Path
                     report_path.write_text(json.dumps({"verdict": "COVERAGE_GAP", "gaps": gaps}, indent=2))
                     logger.error("coverage gap: %s", gaps)
                     return 2
+                destructive = set() if allow_destructive else {t.name for t in listed if is_destructive(t)}
                 for tool in tools:
                     for case in scenarios[tool]:
+                        if tool in destructive:
+                            results.append({"tool": tool, "scenario": case["name"], "passed": False, "duration_ms": 0.0,
+                                            "failures": ["NOT RUN: destructive tool; set MCP_ALLOW_DESTRUCTIVE=1"]})
+                            continue
                         start = time.perf_counter()
                         result = await client.call_tool(tool, case.get("input", {}))
                         duration_ms = (time.perf_counter() - start) * 1000

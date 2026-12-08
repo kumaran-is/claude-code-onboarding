@@ -84,7 +84,7 @@ await session.send_realtime_input(
 
 **Cause:** Gemini Live API stops generating when it detects user voice (native barge-in). The audio that was already generated may still be in the synthesis queue or being delivered. If the delivery loop is not checking for interrupts, audio already queued continues playing.
 
-**Fix:** Wire `InterruptibleEvent` and check stop condition before every chunk. See `interrupt-handling.md` § Rate-Limited Audio Delivery.
+**Design (not implemented or verified; the shipped example is half-duplex and non-interruptible):** an `InterruptibleEvent` checked before every chunk. See `interrupt-handling.md` § Rate-Limited Audio Delivery.
 
 ```python
 # WRONG — no interrupt check
@@ -107,10 +107,10 @@ async for chunk_result in synthesis_result.chunk_generator:
 
 **Cause:** Transcriber is active while bot is speaking. If the user's microphone picks up the speaker output, the transcriber transcribes the bot's own voice.
 
-**Fix:** Mute the transcriber before sending audio to the output device. Unmute after delivery is complete.
+**Fix:** Mute the transcriber before sending audio and unmute after delivery. This is what the shipped example does (half-duplex: no barge-in). Client echo cancellation can keep the mic open, but does not by itself add barge-in (`interrupt-handling.md`).
 
 ```python
-# In send_speech_to_output:
+# Inside the delivery function:
 transcriber.mute()
 try:
     # ... deliver audio chunks ...
@@ -170,7 +170,7 @@ yield AgentResponse(text=full_response)  # One TTS call
 
 **Cause:** All audio chunks are sent to the client at once, filling the client's buffer. By the time an interrupt arrives, the audio is already queued for playback on the client.
 
-**Fix:** Rate-limit chunk delivery to real-time speed. One chunk is sent, then the loop waits for the chunk's audio duration before sending the next.
+**Fix (needed for barge-in, which also needs a stop check that the shipped example lacks; the `stop_event` lines are design only):** Rate-limit chunk delivery to real-time speed. One chunk is sent, then the loop waits for the chunk's audio duration before sending the next.
 
 ```python
 # WRONG — sends all chunks as fast as possible
@@ -233,7 +233,7 @@ async def conversation_endpoint(websocket):
 
 **Cause:** Agent history still contains the full generated text, not the partial text that was actually spoken.
 
-**Fix:** Call `update_last_bot_on_cutoff(partial_message)` after detecting cutoff:
+**Design (not implemented: the shipped example never cuts off):** call `update_last_bot_on_cutoff(partial_message)` after detecting cutoff:
 
 ```python
 message_sent, cut_off = await send_speech_to_output(...)
@@ -302,11 +302,11 @@ async def heartbeat(websocket: WebSocket) -> None:
 | Wrong SDK | `google-generativeai` instead of `google-genai` | Use `google-genai` only |
 | Live API polling | HTTP instead of WebSocket | `async with client.aio.live.connect(...)`; `send_realtime_input(audio=...)` |
 | Wrong audio format | Wrong sample rate or MIME type | 16kHz PCM, `audio/pcm;rate=16000` |
-| Barge-in not handled | No interrupt check in delivery loop | `InterruptibleEvent` + stop check |
+| Barge-in not handled | No interrupt check in delivery loop | Design only: `InterruptibleEvent` + stop check |
 | Echo feedback | Transcriber active during bot speech | `transcriber.mute()` before delivery |
 | Relay stops / session ends | `receive()` is one turn; connection ~10 min | `while True` around `receive()`; `go_away` + resumption handle |
 | Audio jumping | Multiple TTS calls | Buffer full response before TTS |
-| Interrupts broken | All chunks sent immediately | Rate-limit to real-time speed |
+| Interrupts broken (once built) | All chunks sent immediately | Rate-limit to real-time speed |
 | Memory leaks | No cleanup on disconnect | Always terminate in `finally` |
 | History stale after interrupt | Full text in history, not partial | `update_last_bot_on_cutoff()` |
 | Silent failures | Swallowed exceptions | Log + rethrow in worker loops |

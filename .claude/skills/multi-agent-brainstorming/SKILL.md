@@ -1,7 +1,6 @@
 ---
 name: multi-agent-brainstorming
 description: "Structured design peer review with five constrained sequential roles that surface assumptions and failure modes, producing a Decision Log and APPROVED / REVISE / REJECT verdict. Use to validate a design before implementation. Not for open-ended option generation (/brainstorm)."
-allowed-tools: Read, Write, Glob, Grep
 metadata:
   triggers: validate design, design review, stress test design, challenge design, pre-implementation review, adversarial design review, design validation, review before build
   related-skills: the-fool, plan-mode-review, brainstorm, feature-forge, architecture-design
@@ -9,7 +8,7 @@ metadata:
   role: architect
   scope: review
   output-format: decision-log
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

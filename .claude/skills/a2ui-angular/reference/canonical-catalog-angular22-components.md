@@ -1,6 +1,6 @@
 # Angular 22 GenUI components on the shared contract (compiled and tested 2026-11-23)
 
-Angular 22.3.0, TypeScript 6.0.3, `@a2ui/angular` 0.16.0, `@a2ui/web_core` 0.16.1, zod 3.25.76, Vitest 5.1.1, Playwright 1.65.1 Chromium + `@axe-core/playwright` 4.14.0. The catalogs are the shared `genui-contract` catalogs: v1.0 `https://catalogs.example.com/genui/shared-runtime-a2ui-1_0/v1/catalog.json` (target) and v0.9 `https://catalogs.example.com/genui/shared-runtime/v1/catalog.json` (compatibility path).
+Angular 22.3.0, TypeScript 6.0.3, `@a2ui/angular` 0.16.0, `@a2ui/web_core` 0.16.1, zod 3.25.76, Vitest 5.1.1, Playwright 1.65.1 Chromium + `@axe-core/playwright` 4.14.0. The catalogs are the shared `genui-contract` catalogs: v1.0 `https://catalogs.example.com/genui/canonical-a2ui-1_0/v1/catalog.json` (target) and v0.9 `https://catalogs.example.com/genui/canonical/v1/catalog.json` (compatibility path). The results below were recorded before the component names and catalog IDs were corrected to the canonical ones: **not re-run** since.
 
 | Check | Result |
 |---|---|
@@ -41,14 +41,14 @@ import * as v09 from '@a2ui/web_core/v0_9';
 import * as v10 from '@a2ui/web_core/v1_0';
 
 /** Catalog ids from the shared GenUI contract (one per wire version). */
-export const GENUI_CATALOG_ID_V09 = 'https://catalogs.example.com/genui/shared-runtime/v1/catalog.json';
-export const GENUI_CATALOG_ID_V10 = 'https://catalogs.example.com/genui/shared-runtime-a2ui-1_0/v1/catalog.json';
+export const GENUI_CATALOG_ID_V09 = 'https://catalogs.example.com/genui/canonical/v1/catalog.json';
+export const GENUI_CATALOG_ID_V10 = 'https://catalogs.example.com/genui/canonical-a2ui-1_0/v1/catalog.json';
 
 /** Per-component action allowlist (contract `allowedActions`). */
 export const ALLOWED_ACTIONS = {
   ActionCard: ['item.open', 'item.dismiss'],
-  EditableForm: ['form.submit', 'form.cancel'],
-  ApprovalRequest: ['approval.approve', 'approval.reject'],
+  InputForm: ['form.submit', 'form.cancel'],
+  ApprovalForm: ['approval.approve', 'approval.reject'],
 } as const;
 
 interface VersionSchemas {
@@ -109,8 +109,8 @@ function buildApis<S extends VersionSchemas>(s: S) {
       .strict(),
   };
 
-  const EditableForm = {
-    name: 'EditableForm',
+  const InputForm = {
+    name: 'InputForm',
     schema: z
       .object({
         ...s.common,
@@ -139,8 +139,8 @@ function buildApis<S extends VersionSchemas>(s: S) {
       .strict(),
   };
 
-  const ApprovalRequest = {
-    name: 'ApprovalRequest',
+  const ApprovalForm = {
+    name: 'ApprovalForm',
     schema: z
       .object({
         ...s.common,
@@ -156,7 +156,7 @@ function buildApis<S extends VersionSchemas>(s: S) {
       .strict(),
   };
 
-  return { ActionCard, EditableForm, ApprovalRequest };
+  return { ActionCard, InputForm, ApprovalForm };
 }
 
 export const V09_APIS = buildApis({
@@ -173,8 +173,8 @@ export const V10_APIS = buildApis({
 });
 
 export type ActionCardApi = typeof V09_APIS.ActionCard;
-export type EditableFormApi = typeof V09_APIS.EditableForm;
-export type ApprovalRequestApi = typeof V09_APIS.ApprovalRequest;
+export type InputFormApi = typeof V09_APIS.InputForm;
+export type ApprovalFormApi = typeof V09_APIS.ApprovalForm;
 ```
 
 ## Action dispatch: allowlist, then resolve and dispatch
@@ -311,13 +311,13 @@ export class GenuiActionCard extends CatalogComponent<ActionCardApi> {
 }
 ```
 
-## ApprovalRequest (human-in-the-loop, one decision, bound comment)
+## ApprovalForm (human-in-the-loop, one decision, bound comment)
 
 ```typescript
-// approval-request.ts
+// approval-form.ts
 import { Component, ErrorHandler, computed, inject, signal } from '@angular/core';
 import { A2uiRendererService, CatalogComponent } from '@a2ui/angular';
-import { ALLOWED_ACTIONS, type ApprovalRequestApi } from './genui-apis';
+import { ALLOWED_ACTIONS, type ApprovalFormApi } from './genui-apis';
 import { dispatchA2uiAction } from './genui-action';
 
 type Decision = 'approve' | 'reject';
@@ -325,7 +325,7 @@ type Decision = 'approve' | 'reject';
 /** Human-in-the-loop approval. One decision per request; the server re-authorizes it. */
 @Component({
   selector: 'app-genui-approval-request',
-  host: { 'data-genui': 'ApprovalRequest', role: 'group', '[attr.aria-labelledby]': 'headingId()', class: 'block space-y-2' },
+  host: { 'data-genui': 'ApprovalForm', role: 'group', '[attr.aria-labelledby]': 'headingId()', class: 'block space-y-2' },
   template: `
     <h3 [id]="headingId()" class="text-lg font-semibold">{{ title() }}</h3>
     <p>{{ summary() }}</p>
@@ -357,7 +357,7 @@ type Decision = 'approve' | 'reject';
     }
   `,
 })
-export class GenuiApprovalRequest extends CatalogComponent<ApprovalRequestApi> {
+export class GenuiApprovalForm extends CatalogComponent<ApprovalFormApi> {
   private readonly renderer = inject(A2uiRendererService);
   private readonly errors = inject(ErrorHandler);
   protected readonly title = computed(() => this.props().title?.value() ?? '');
@@ -387,7 +387,7 @@ export class GenuiApprovalRequest extends CatalogComponent<ApprovalRequestApi> {
         this.renderer,
         { surfaceId: this.surfaceId(), componentId: this.componentId(), dataContextPath: this.dataContextPath() },
         action,
-        ALLOWED_ACTIONS.ApprovalRequest,
+        ALLOWED_ACTIONS.ApprovalForm,
       );
       this.sent.set(decision);
     } catch (e) {
@@ -400,15 +400,15 @@ export class GenuiApprovalRequest extends CatalogComponent<ApprovalRequestApi> {
 }
 ```
 
-## EditableForm (Signal Forms, nested bindings)
+## InputForm (Signal Forms, nested bindings)
 
 ```typescript
-// editable-form.ts
+// input-form.ts
 import { Component, ErrorHandler, computed, inject, linkedSignal, signal } from '@angular/core';
 import { FormField, applyEach, form, maxLength, required } from '@angular/forms/signals';
 import { A2uiRendererService, CatalogComponent } from '@a2ui/angular';
 import { DataContext } from '@a2ui/web_core';
-import { ALLOWED_ACTIONS, type EditableFormApi } from './genui-apis';
+import { ALLOWED_ACTIONS, type InputFormApi } from './genui-apis';
 import { bindingPath, dispatchA2uiAction } from './genui-action';
 
 function toText(value: unknown): string {
@@ -429,7 +429,7 @@ const INPUT_TYPES: Record<string, string> = {
 @Component({
   selector: 'app-genui-editable-form',
   imports: [FormField],
-  host: { 'data-genui': 'EditableForm', class: 'block' },
+  host: { 'data-genui': 'InputForm', class: 'block' },
   template: `
     <form (submit)="onSubmit($event)" [attr.aria-labelledby]="headingId()" novalidate class="space-y-2">
       <h3 [id]="headingId()" class="text-lg font-semibold">{{ title() }}</h3>
@@ -473,7 +473,7 @@ const INPUT_TYPES: Record<string, string> = {
     </form>
   `,
 })
-export class GenuiEditableForm extends CatalogComponent<EditableFormApi> {
+export class GenuiInputForm extends CatalogComponent<InputFormApi> {
   private readonly renderer = inject(A2uiRendererService);
   private readonly errors = inject(ErrorHandler);
   protected readonly title = computed(() => this.props().title?.value() ?? '');
@@ -532,7 +532,7 @@ export class GenuiEditableForm extends CatalogComponent<EditableFormApi> {
       : undefined;
     const path = bindingPath(rawField?.value);
     if (!surface || !path) {
-      this.errors.handleError(new Error(`EditableForm field "${name}" has no data binding`));
+      this.errors.handleError(new Error(`InputForm field "${name}" has no data binding`));
       this.error.set('This field could not be saved.');
       return;
     }
@@ -561,7 +561,7 @@ export class GenuiEditableForm extends CatalogComponent<EditableFormApi> {
         this.renderer,
         { surfaceId: this.surfaceId(), componentId: this.componentId(), dataContextPath: this.dataContextPath() },
         action,
-        ALLOWED_ACTIONS.EditableForm,
+        ALLOWED_ACTIONS.InputForm,
       );
     } catch (e) {
       this.errors.handleError(e);

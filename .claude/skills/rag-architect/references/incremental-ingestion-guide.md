@@ -76,10 +76,10 @@ def content_hash(text: str) -> str:
 ```
 1.  Load latest document
 2.  Parse document into text
-3.  Normalize full document text
-4.  Compute document hash
-5.  If document hash is unchanged → skip document entirely
-6.  If document hash changed → split into chunks using stable chunking
+3.  Compute document hash (over a normalized copy) and metadata hash (ACL included)
+4.  If metadata hash changed → update metadata on all existing chunks and invalidate caches
+5.  If document hash is unchanged → skip parsing into chunks and embedding
+6.  If document hash changed → split the parsed original text into chunks using stable chunking
 7.  Compute chunk hash for each chunk
 8.  Load previous chunk records for this doc_id from metadata store
 9.  Build lookup: old_chunks_by_id = {chunk.chunk_id: chunk for chunk in old_chunks}
@@ -98,14 +98,24 @@ def content_hash(text: str) -> str:
 ```python
 def ingest_document(doc_id: str, raw_content: str, metadata: dict) -> str:
     parsed_text = parse_document(raw_content)
-    normalized_doc = normalize_text(parsed_text)
-    new_doc_hash = content_hash(normalized_doc)
+    # normalization is for hashing only: chunk, embed, store and cite the parsed original
+    new_doc_hash = content_hash(parsed_text)
+    new_meta_hash = hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()  # import json
 
     old_doc = get_document_record(doc_id)
+    # ACL/metadata changes apply even when the text is unchanged, or revoked access stays retrievable
+    meta_changed = old_doc is not None and old_doc.meta_hash != new_meta_hash
+    if meta_changed:
+        update_document_chunks_metadata(doc_id, metadata)  # every chunk of this doc
+        invalidate_caches(doc_id)                          # retrieval and answer caches
     if old_doc and old_doc.doc_hash == new_doc_hash:
+        if meta_changed:
+            update_document_record(doc_id=doc_id, doc_hash=new_doc_hash, meta_hash=new_meta_hash,
+                                   doc_version=metadata.get("doc_version"))
+            return "metadata updated: content unchanged"
         return "skipped: document unchanged"
 
-    new_chunks = chunk_document(normalized_doc, doc_id=doc_id)
+    new_chunks = chunk_document(parsed_text, doc_id=doc_id)
     old_chunks = get_existing_chunks(doc_id)
     old_by_chunk_id = {c.chunk_id: c for c in old_chunks}
     new_chunk_ids = set()
@@ -137,10 +147,13 @@ def ingest_document(doc_id: str, raw_content: str, metadata: dict) -> str:
     update_document_record(
         doc_id=doc_id,
         doc_hash=new_doc_hash,
+        meta_hash=new_meta_hash,
         doc_version=metadata.get("doc_version"),
     )
     return "ingestion complete"
 ```
+
+A corpus ingested from normalized (lower-cased, single-line) text must be re-ingested once: the hashes still match, so a normal run will not repair it.
 
 ---
 

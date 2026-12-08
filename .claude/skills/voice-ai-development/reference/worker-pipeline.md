@@ -1,6 +1,6 @@
 # Worker Pipeline — BaseWorker Pattern + Gemini Implementations
 
-Async worker pipeline (optional voice extension): base classes, Gemini workers, FastAPI wiring. Executed: `GeminiTranscriberWorker` against a real `google-genai` 3.6.1 `AsyncSession` on a scripted websocket (interim + final transcripts across two turns, `go_away`). `ADKAgentWorker` session handling executed on google-adk 2.15.0 (DeprecationWarning as error; the old try/except pattern created 0 sessions because `get_session` returns `None`). Dependency boundary: google-adk 2.15.1 requires `google-genai>=2.34,<3`, so a service that includes the ADK worker resolves google-genai 2.x, not 3.6.1; the Live calls used here have the same signatures on 2.34 (signature-checked, not executed). The rest is illustrative wiring, not executed; `admit` = `streaming-protocols/reference/server-stream-lifecycle.md` §3, `make_genai_client` = `gemini-provider-setup.md`.
+Async worker pipeline (optional voice extension): base classes, Gemini workers, FastAPI wiring. **Half-duplex and non-interruptible:** there is no barge-in. Executed: `GeminiTranscriberWorker` against a real `google-genai` 3.6.1 `AsyncSession` on a scripted websocket (interim + final transcripts across two turns, `go_away`). `ADKAgentWorker` session handling executed on google-adk 2.15.0 (DeprecationWarning as error; the old try/except pattern created 0 sessions because `get_session` returns `None`). Dependency boundary: google-adk 2.15.1 requires `google-genai>=2.34,<3`, so a service that includes the ADK worker resolves google-genai 2.x, not 3.6.1; the Live calls used here have the same signatures on 2.34 (signature-checked, not executed). Changed after those runs: response modality AUDIO, utterance accumulation, `watch`/`on_failure` supervision, final-only filtering and `user_id`/`session_id` arguments; the transcriber, agent-base and orchestrator changes were re-run with fakes (no Google endpoint). The rest is illustrative wiring, not executed; `admit` = `streaming-protocols/reference/server-stream-lifecycle.md` §3, `make_genai_client` = `gemini-provider-setup.md`.
 
 ---
 
@@ -13,7 +13,7 @@ Async worker pipeline (optional voice extension): base classes, Gemini workers, 
 import asyncio
 import structlog
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, Callable
 
 log = structlog.get_logger()
 
@@ -33,13 +33,24 @@ class BaseWorker(ABC):
         self.output_queue = output_queue
         self.active = False
         self._task: asyncio.Task | None = None
+        self.on_failure: Callable[[], None] = lambda: None   # set by the orchestrator before start()
         self._log = log.bind(worker=self.__class__.__name__)
 
     def start(self) -> None:
         """Start the worker's processing loop as a background asyncio task."""
         self.active = True
         self._task = asyncio.create_task(self._run_loop())
+        self.watch(self._task)
         self._log.info("worker_started")
+
+    def watch(self, task: asyncio.Task) -> None:
+        """Supervise a task this worker owns: a crash is logged and reported, never silent."""
+        task.add_done_callback(self._report)
+
+    def _report(self, task: asyncio.Task) -> None:
+        if not task.cancelled() and (exc := task.exception()) is not None:
+            self._log.error("worker_task_failed", error_type=type(exc).__name__)
+            self.on_failure()
 
     MAX_CONSECUTIVE_FAILURES = 3
 
@@ -47,7 +58,7 @@ class BaseWorker(ABC):
         """Main processing loop — runs until terminate() is called.
 
         One failed item is logged and skipped; N failures in a row end the worker with
-        WorkerFailedError. The orchestrator watches worker tasks and turns that into ONE
+        WorkerFailedError. The orchestrator (on_failure) turns that into ONE
         client error frame (fixed code, e.g. VOICE_UNAVAILABLE) so the client switches to
         text input. Never loop forever on a broken provider.
         """
@@ -105,15 +116,21 @@ class BaseTranscriber(BaseWorker):
     """
     Receives raw PCM audio chunks, produces Transcription objects.
     Supports mute/unmute to prevent echo during bot speech.
+
+    Pick one mode: half-duplex (default; muted while the bot speaks, so NO voice barge-in)
+    or full duplex (client_cancels_echo=True: the client runs acoustic echo cancellation,
+    the mic stays open). Neither mode gives barge-in with the StreamingConversation below:
+    it never interrupts playback (interrupt-handling.md).
     """
 
-    def __init__(self, output_queue: asyncio.Queue) -> None:
+    def __init__(self, output_queue: asyncio.Queue, *, client_cancels_echo: bool = False) -> None:
         # Transcriber's input queue receives audio bytes
         super().__init__(
             input_queue=asyncio.Queue(),
             output_queue=output_queue,
         )
         self.is_muted = False
+        self.client_cancels_echo = client_cancels_echo
 
     def send_audio(self, chunk: bytes) -> None:
         """Called by the WebSocket receiver with each incoming audio chunk."""
@@ -125,6 +142,8 @@ class BaseTranscriber(BaseWorker):
 
     def mute(self) -> None:
         """Mute transcriber when bot starts speaking — prevents echo feedback."""
+        if self.client_cancels_echo:
+            return  # full duplex: keep hearing the user
         self.is_muted = True
         self._log.debug("transcriber_muted")
 
@@ -172,7 +191,7 @@ class ConversationHistory:
         self.messages.append({"role": "assistant", "content": text})
 
     def update_last_bot_on_cutoff(self, partial_text: str) -> None:
-        """Called when bot is interrupted — update history with what was actually spoken."""
+        """For a future interrupt path: keep only what was spoken. Nothing here calls it."""
         for msg in reversed(self.messages):
             if msg["role"] == "assistant":
                 msg["content"] = partial_text
@@ -191,23 +210,20 @@ class BaseAgent(BaseWorker):
         self._current_task: asyncio.Task | None = None
 
     def cancel_current_task(self) -> None:
-        """Cancel in-flight generation on interrupt."""
+        """Cancel in-flight generation when a newer final transcript arrives (not audio barge-in)."""
         if self._current_task and not self._current_task.done():
             self._current_task.cancel()
             self._log.info("agent_task_cancelled")
 
     async def process(self, transcription: Transcription) -> None:
+        if not transcription.is_final:
+            return  # interim text is display-only: it must not start (or cancel) a paid generation
         self.cancel_current_task()
         self.history.add_human(transcription.message)
         self._current_task = asyncio.create_task(
             self._generate_and_enqueue(transcription), name="agent-generation"
         )
-        # the task is held on self (strong reference); its failure must not vanish unobserved
-        self._current_task.add_done_callback(self._on_generation_done)
-
-    def _on_generation_done(self, task: asyncio.Task[None]) -> None:
-        if not task.cancelled() and task.exception() is not None:
-            self._log.error("agent_generation_task_failed", error_type=type(task.exception()).__name__)
+        self.watch(self._current_task)   # held on self; a failed turn is reported (BaseWorker.watch)
 
     async def _generate_and_enqueue(self, transcription: Transcription) -> None:
         try:
@@ -223,7 +239,7 @@ class BaseAgent(BaseWorker):
             await self.output_queue.put(response)
         except asyncio.CancelledError:
             self._log.info("agent_generation_cancelled")
-            raise  # barge-in cancels this task; never swallow CancelledError
+            raise  # a newer turn or shutdown cancels this task; never swallow CancelledError
 
     @abstractmethod
     async def generate_response(
@@ -320,10 +336,25 @@ class StreamingConversation:
         self._synthesis_queue = synthesis_queue
         self._is_human_speaking = True
         self._output_task: asyncio.Task | None = None
+        self._failure_task: asyncio.Task | None = None
         self._log = log.bind(component="StreamingConversation")
+
+    def _fail(self) -> None:
+        """First failure of any supervised task wins: one error frame, then close."""
+        if self._failure_task is None:
+            self._failure_task = asyncio.create_task(self._send_failure())
+
+    async def _send_failure(self) -> None:
+        try:
+            await self._ws.send_text('{"type":"error","code":"VOICE_UNAVAILABLE"}')  # client → text input
+            await self._ws.close(code=1011)   # ends the receive loop, which calls terminate()
+        except Exception as exc:  # the socket may already be gone
+            self._log.warning("failure_frame_not_sent", error_type=type(exc).__name__)
 
     async def start(self) -> None:
         """Connect transcriber and start all workers."""
+        for worker in (self._transcriber, self._agent, self._synthesizer):
+            worker.on_failure = self._fail
         await self._transcriber.connect()
         self._transcriber.start()
         self._agent.start()
@@ -345,11 +376,11 @@ class StreamingConversation:
                 raise
             except Exception as exc:
                 self._log.error("output_loop_error", error_type=type(exc).__name__)
-                await self._ws.send_text('{"type":"error","code":"VOICE_UNAVAILABLE"}')  # client → text input
+                self._fail()
                 raise
 
     async def _send_speech(self, result: SynthesisResult) -> None:
-        """Rate-limited audio delivery with interrupt check. See interrupt-handling.md."""
+        """Rate-limited audio delivery. NO interrupt check: barge-in is not supported (interrupt-handling.md)."""
         self._transcriber.mute()
         self._is_human_speaking = False
         chunk_idx = 0

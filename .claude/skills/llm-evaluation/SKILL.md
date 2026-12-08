@@ -1,7 +1,6 @@
 ---
 name: llm-evaluation
 description: "Canonical eval metric formulas and statistics: Recall@K, Precision@K, MRR, nDCG, BLEU/ROUGE/BERTScore, paired A/B and McNemar tests, power and sample size, fail-closed regression detection, trajectory scoring. Use when writing or reviewing metric code or comparing models/prompts. Tooling and CI → eval-guide."
-allowed-tools: Bash, Read, Write, Edit
 metadata:
   triggers: BLEU, ROUGE, BERTScore, MRR, NDCG, Recall@K, Precision@K, metric formula, paired t-test, Wilcoxon, McNemar, bootstrap CI, sample size, statistical significance, A/B test prompts, compare models, regression detector, trajectory score
   related-skills: agentic-ai-dev, google-adk, adk-eval-guide, python-testing-patterns, vector-database
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

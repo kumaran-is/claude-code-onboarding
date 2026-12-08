@@ -2,7 +2,7 @@
 
 > Part of the prompt template library (index: `prompt-template-library.md`). Templates whose output a **person reads**: summaries, API documentation drafts, decision analyses, refactoring plans and release notes. Each has a LangGraph (`SystemMessage`) version and a Google ADK (`LlmAgent`) version.
 
-**Shared rules.** Source material (documents, code, options, commit messages) goes in the user turn inside tags, and the system prompt says tag content is data; delimiters lower risk but enforce nothing (`ai-playbook/playbook.md` §2.5). These outputs are Markdown for people. If code starts consuming one as fields, switch to the schema pattern in `prompt-library-structured-output.md`. Snippets assume your service provides `llm`, `settings` and `AgentState`.
+**Shared rules.** Source material (documents, code, options, commit messages) goes in the user turn inside tags, and the system prompt says tag content is data; delimiters lower risk but enforce nothing (`ai-playbook/playbook.md` §2.5). Every untrusted value passes through `neutralise` so it cannot close its tag: `from <package>.prompts.render import neutralise` (`prompt-templates.md` §2). These outputs are Markdown for people. If code starts consuming one as fields, switch to the schema pattern in `prompt-library-structured-output.md`. Snippets assume your service provides `llm`, `settings` and `AgentState`.
 
 ---
 
@@ -40,7 +40,7 @@ Rules:
 def summarize_node(state: AgentState) -> AgentState:
     messages = [
         SUMMARIZATION_SYSTEM,
-        HumanMessage(content=f"Summarize:\n<document>\n{state['document']}\n</document>"),
+        HumanMessage(content=f"Summarize:\n<document>\n{neutralise(state['document'], frozenset({'document'}))}\n</document>"),
     ]
     response = llm.invoke(messages)
     return {"summary": response.content}
@@ -103,7 +103,7 @@ Rules:
 def api_doc_node(state: AgentState) -> AgentState:
     messages = [
         API_DOC_SYSTEM,
-        HumanMessage(content=f"Document this endpoint:\n<endpoint>\n{state['endpoint_code']}\n</endpoint>"),
+        HumanMessage(content=f"Document this endpoint:\n<endpoint>\n{neutralise(state['endpoint_code'], frozenset({'endpoint'}))}\n</endpoint>"),
     ]
     response = llm.invoke(messages)
     return {"documentation": response.content}
@@ -162,8 +162,8 @@ def decision_node(state: AgentState) -> AgentState:
     messages = [
         DECISION_MAKER_SYSTEM,
         HumanMessage(content=(
-            f"<requirements>\n{state['requirements']}\n</requirements>\n\n"
-            f"<options>\n{state['options']}\n</options>"
+            f"<requirements>\n{neutralise(state['requirements'], frozenset({'requirements', 'options'}))}\n</requirements>\n\n"
+            f"<options>\n{neutralise(state['options'], frozenset({'requirements', 'options'}))}\n</options>"
         )),
     ]
     response = llm.invoke(messages)
@@ -223,7 +223,7 @@ Rules:
 - Flag any refactoring that could break public API contracts""")
 ```
 
-Pass the code as `HumanMessage(content=f"<code>\n{state['code']}\n</code>")`, as in the other templates.
+Pass the code as `HumanMessage(content=f"<code>\n{neutralise(state['code'], frozenset({'code'}))}\n</code>")`, as in the other templates.
 
 **ADK:**
 ```python
@@ -276,7 +276,7 @@ Rules:
 - Mark items with [BETA] if not fully rolled out""")
 ```
 
-Pass the commits as `HumanMessage(content=f"<commits>\n{commit_log}\n</commits>")`. For conventional-commit parsing and CHANGELOG upkeep, see the `changelog-generator` skill.
+Pass the commits as `HumanMessage(content=f"<commits>\n{neutralise(commit_log, frozenset({'commits'}))}\n</commits>")`. For conventional-commit parsing and CHANGELOG upkeep, see the `changelog-generator` skill.
 
 **ADK:**
 ```python

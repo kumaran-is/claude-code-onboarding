@@ -1,11 +1,10 @@
 ---
 name: ai-governance
-description: "Enterprise AI governance records and controls: risk classification (Low-Critical), autonomy levels A0-A4 with quantitative promotion gates, human approval records, control effectiveness register, control evidence, AI BOM, production readiness, regulatory register, AI incident records, scorecard KPIs. Use when assessing AI risk, declaring or promoting autonomy, building governance evidence, auditing governance readiness or validating governance JSON records. Not for eval metrics (eval-guide) or runtime guardrail code (ai-playbook)."
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash
-last-reviewed: 2026-11-23
+description: "AI risk classification, autonomy levels and promotion, approval records, AI BOM, readiness and incident records. Not eval metrics."
 metadata:
   triggers: AI governance, risk assessment, autonomy level, A0-A4, promotion gate, control register, control evidence, AI BOM, production readiness, regulatory register, governance audit, forced unsafe release, shadow AI
   related-skills: ai-audit, ai-playbook, ai-decision-record, ai-launch-check, ai-incident-response, eval-guide, threat-modeling, security-reviewer
+  last-reviewed: 2026-11-23
 ---
 
 # AI Governance

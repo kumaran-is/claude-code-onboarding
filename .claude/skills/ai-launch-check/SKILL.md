@@ -1,13 +1,11 @@
 ---
 name: ai-launch-check
 model: opus
-description: Run the unified pre-production launch checklist for an AI feature before shipping it. Use when the user explicitly runs /ai-launch-check or asks to "review my AI feature for launch", "is this ready to ship", "pre-production review", or similar ritual phrasing.
-disable-model-invocation: true
-allowed-tools: Read, Write
-last-reviewed: 2026-11-22
+description: "Pre-production launch checklist for an AI feature: ready to ship, evals, guardrails, observability."
 metadata:
   triggers: AI launch check, ready to ship AI feature, pre-production AI review, AI kill switch test
   related-skills: ai-playbook, ai-decision-record, ai-launch-check, ai-incident-response, ai-audit
+  last-reviewed: 2026-11-22
 ---
 
 # AI Feature Launch Check

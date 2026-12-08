@@ -93,6 +93,7 @@ export interface A2UIComponentDef {
   value?: A2UIValue;              // path -> boolean
   // Image
   url?: A2UIValue;
+  alt?: A2UIValue;                // renderer extension; absent = decorative
   // Icon
   name?: A2UIValue;
   // Tabs
@@ -119,6 +120,7 @@ export interface SurfaceUpdateMsg {
 export type DataModelContentsEntry =
   | { key: string; valueString: string }
   | { key: string; valueNumber: number }
+  | { key: string; valueBoolean: boolean }
   | { key: string; valueMap: DataModelContentsEntry[] };
 
 // dataModelUpdate message (agent -> client)

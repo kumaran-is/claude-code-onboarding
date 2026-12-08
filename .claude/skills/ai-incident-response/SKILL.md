@@ -2,11 +2,12 @@
 name: ai-incident-response
 description: Run the AI incident response procedure when something is going wrong in production AI. Use when the user explicitly runs /ai-incident-response or says "AI incident", "model is broken", "production AI is failing", "we're seeing weird outputs in prod", "hallucination in production", or similar urgent phrasing.
 disable-model-invocation: true
-allowed-tools: Read, Write, Bash
-last-reviewed: 2026-11-24
+allowed-tools:
+  - Bash(python3 .claude/skills/ai-governance/scripts/validate_governance_record.py *)
 metadata:
   triggers: AI incident, model is broken, hallucination in production, AI outage, provider quota exhausted
   related-skills: ai-playbook, ai-decision-record, ai-launch-check, ai-audit, ai-governance
+  last-reviewed: 2026-11-24
 ---
 
 # AI Incident Response

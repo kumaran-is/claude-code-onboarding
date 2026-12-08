@@ -1,7 +1,6 @@
 ---
 name: eval-guide
-description: "AI eval process and infrastructure: golden datasets, prompt registry, CI eval tiers (R1–R4), promotion gates, verdict precedence, judge trials, fake-model test layers, pytest harness; DeepEval, Ragas, Giskard, Promptfoo, Langfuse, Phoenix, adk eval, Vertex GenAI Eval. Use when writing eval code or eval CI. Metric formulas → llm-evaluation."
-allowed-tools: Bash, Read, Write, Edit
+description: "AI eval infrastructure: golden datasets, CI eval tiers, promotion gates, judges, DeepEval, Ragas, Promptfoo, adk eval."
 metadata:
   triggers: deepeval, ragas, giskard, promptfoo, langfuse, phoenix, PromptRegistry, prompt registry, golden dataset, evalset, redteam, MCPUseMetric, Faithfulness, ToolCallAccuracy, hallucinations_v1, tests/golden, dataset_manifest, R1 gate, R2 nightly, R3 pre-release, R4 canary, ci tier, eval threshold, ArenaGEval, set_default_generator, promptfooconfig.yaml, Scenario, Suite, eval-reviewer, golden case, asyncio_mode, InMemoryRunner, fake model, scripted model, judge trials, median-of-3, evidence accounting, prompt regression, promotion gate, memory isolation test, prompt lifecycle
   related-skills: llm-evaluation, rag-evaluator, adk-eval-guide, google-adk, agentic-ai-dev, python-dev, adk-observability-guide
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: evaluation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # Eval Guide

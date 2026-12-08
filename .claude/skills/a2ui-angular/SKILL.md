@@ -1,7 +1,6 @@
 ---
 name: a2ui-angular
 description: "A2UI (Agent-to-User Interface) renderer development for Angular 22.x. Use when building A2UI component renderers, agent-driven UIs, A2UI catalogs, action handlers, or streaming A2UI payloads. Covers protocol implementation, security validation, component mapping, and agent integration."
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch, mcp__angular-cli__get_best_practices, mcp__angular-cli__search_documentation, mcp__context7__resolve-library-id, mcp__context7__query-docs
 metadata:
   triggers: A2UI, agent-to-user interface, agent UI, A2UI renderer, A2UI catalog, A2UI component, agent-driven UI, declarative UI protocol
   related-skills: genui-contract, angular-spa, frontend-design, ui-standards-tokens, ai-chat
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # A2UI Angular Renderer Development Skill
@@ -24,7 +23,7 @@ Verified 2026-11-23 by execution in an Angular 22.3.0 app on the shared `genui-c
 
 | Wire | Import from | Catalog | Status on Angular |
 |---|---|---|---|
-| **v1.0** (`"version": "1.0"`, not `"v1.0"`) — **target** | `@a2ui/angular` (package root) | `new AngularCatalog(id, '1.0', [...BASIC_COMPONENTS, ...custom], BASIC_FUNCTIONS)` or root `BasicCatalog`, with `useUniversalComponents: true` | **Proven for the shared ActionCard, EditableForm and ApprovalRequest plus the basic catalog only**: render, `@path` bindings, `@accessibility`, actions, required-field validation, SDK rejection of unknown types, axe 0 violations. Other custom components need their own proof. |
+| **v1.0** (`"version": "1.0"`, not `"v1.0"`) — **target** | `@a2ui/angular` (package root) | `new AngularCatalog(id, '1.0', [...BASIC_COMPONENTS, ...custom], BASIC_FUNCTIONS)` or root `BasicCatalog`, with `useUniversalComponents: true` | **Proven for the shared ActionCard, InputForm and ApprovalForm plus the basic catalog only**: render, `@path` bindings, `@accessibility`, actions, required-field validation, SDK rejection of unknown types, axe 0 violations. Other custom components need their own proof. |
 | **v0.9** (`"version": "v0.9"`) — compatibility path | `@a2ui/angular/v0_9` for v0.9 `BASIC_COMPONENTS`/`BASIC_FUNCTIONS`; services from the root | `new AngularCatalog(id, '0.9', …)` | Proven with the same tests. Use it for agents that cannot send 1.0, and for CopilotKit (its A2UI path is v0.9 only). |
 | v0.8 | `@a2ui/angular/v0_8` | v0.8 catalog | LEGACY. Hand-built renderer docs (`a2ui-renderer-patterns.md`, `a2ui-renderer-template.md`) use it. |
 
@@ -131,7 +130,7 @@ Detailed patterns are in `reference/`:
 
 ### Angular Implementation
 - `canonical-catalog-angular.md` — Canonical catalog → Angular components, ingest guard order + error codes, action gateway (allowlist, idempotency header, server-held approval), topology runtime config, AG-UI `HttpAgent` adapter
-- `canonical-catalog-angular22-components.md` — Angular 22 components on the shared contract (tested): component APIs for both wire versions, dispatch allowlist, ActionCard, ApprovalRequest, EditableForm
+- `canonical-catalog-angular22-components.md` — Angular 22 components on the shared contract (tested): component APIs for both wire versions, dispatch allowlist, ActionCard, ApprovalForm, InputForm
 - `canonical-catalog-angular22-session.md` — Angular 22 stream session (contract gate, size cap, cancellation, bounded reconnect), providers per wire version, lazy routes
 - `copilotkit-angular.md` — CopilotKit Angular 0.6.0 on Angular 22: provider config, human-in-the-loop renderer (compiled + tested), streaming state, interrupts, its v0.9 A2UI path
 - `a2ui-renderer-patterns.md` — LEGACY v0.8 hand-built renderer: architecture, models, catalog service, URL policy (https + host allowlist), cycle/depth guard

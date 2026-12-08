@@ -181,29 +181,22 @@ CREATE INDEX CONCURRENTLY {table}_embedding_v2_hnsw_idx
 -- Run: python scripts/re_embed.py --table {table} --from-col embedding --to-col embedding_v2
 
 
--- Phase 3: Contract (swap columns, drop old)
+-- Phase 3: Contract (drop old). IRREVERSIBLE.
+-- Keep this file OUTSIDE the migrations folder until the recall gate passed, reads use embedding_v2,
+-- and a person approved the drop; a file in that folder runs on the next deploy.
 -- V{N+1}__contract_embedding_{table}_v2.sql
 
 ALTER TABLE {table}
   DROP COLUMN embedding,
   DROP COLUMN embedding_model;
+-- No rename: the application already reads embedding_v2, and renaming under running instances breaks them.
 
-ALTER TABLE {table}
-  RENAME COLUMN embedding_v2 TO embedding;
-
-ALTER TABLE {table}
-  RENAME COLUMN embedding_model_v2 TO embedding_model;
-
--- Down (revert contract — restore the two-column structure)
--- NOTE: the old vectors are gone after contract; the restored column is empty until
--- re-embedded or restored from backup. Contract only after the recall gate passed.
-ALTER TABLE {table} RENAME COLUMN embedding TO embedding_v2;
-ALTER TABLE {table} RENAME COLUMN embedding_model TO embedding_model_v2;
+-- Down: the old vectors are gone; the restored column is empty until re-embedded or restored from backup.
 ALTER TABLE {table}
   ADD COLUMN embedding        vector({old_dims}),
   ADD COLUMN embedding_model  varchar(100);
 ```
-(Verified on PG16 + pgvector 0.6.2 and again on PostgreSQL 18.7 + pgvector 0.8.7 with 2,000 rows: expand → `CREATE INDEX CONCURRENTLY` → backfill → contract → down round-trips without error and keeps the 2,000 re-embedded vectors. The previous down added `embedding_v2` before renaming onto the same name and failed.)
+(Expand, `CREATE INDEX CONCURRENTLY` and backfill were verified on PostgreSQL 18.7 + pgvector 0.8.7 with 2,000 rows. The drop-only contract and its down script have not been re-run.)
 
 ---
 

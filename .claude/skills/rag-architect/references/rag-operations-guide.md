@@ -348,7 +348,7 @@ Investigate hot chunks: are they duplicates? generic boilerplate? navigation tex
 | Problem | Detection | Fix |
 |---|---|---|
 | **Near-duplicate documents** | Canonical dedup rule: exact dup = same `content_hash`; near dup = MinHash Jaccard ≥ 0.9 on shingles OR embedding cosine ≥ 0.95 across different doc IDs — never compare a Jaccard score to a cosine threshold; tune on a labelled sample | Keep canonical version; soft-delete or exclude duplicates from index |
-| **Draft + final versions both indexed** | `doc_version` field present but no `superseded_at` filter applied | Apply `superseded_at IS NULL` filter; see `versioning-and-freshness.md §3` |
+| **Draft + final versions both indexed** | `doc_version` field present but no `superseded_at` filter applied | Apply the in-force-today version filter; see `versioning-and-freshness.md §3` |
 | **Outdated policy docs** | `effective_to` date in the past but `is_active = true` | Run periodic sweep: mark expired docs inactive |
 | **Copied content across folders** | Same `content_hash` under different `source_uri` | Dedup on `content_hash` at ingestion; keep highest-authority source |
 | **Generic boilerplate chunks** | High retrieval frequency across unrelated queries | Tag with `is_boilerplate = true`; exclude from retrieval or downweight in reranker |

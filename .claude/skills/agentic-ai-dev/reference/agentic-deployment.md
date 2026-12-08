@@ -56,18 +56,12 @@ EXPOSE 8000
 # Switch to non-root user
 USER agent
 
-# gunicorn + uvicorn workers for production
-# uvicorn.workers.UvicornWorker is deprecated: install the `uvicorn-worker` package and use its class
-# (see docker/reference/dockerfiles.md); for a single process per container, run uvicorn --factory instead
-CMD ["gunicorn", "my_agent_service.main:create_app()", \
-     "--worker-class", "uvicorn_worker.UvicornWorker", \
+# uvicorn's own process manager (a listed dependency). For gunicorn, add and pin `gunicorn` and
+# `uvicorn-worker` first (see docker/reference/dockerfiles.md).
+CMD ["uvicorn", "my_agent_service.main:create_app", "--factory", \
+     "--host", "0.0.0.0", "--port", "8000", \
      "--workers", "4", \
-     "--bind", "0.0.0.0:8000", \
-     "--timeout", "120", \
-     "--graceful-timeout", "30", \
-     "--max-requests", "1000", \
-     "--max-requests-jitter", "100", \
-     "--access-logfile", "-"]
+     "--timeout-graceful-shutdown", "30"]
 ```
 
 ## Docker Compose (Production-like)
@@ -184,7 +178,7 @@ scrape_configs:
 
 ## Health Checks
 
-Use the readiness/liveness routes in `agentic-templates-core.md` §Health Check Route (executed): liveness returns without touching dependencies; readiness runs `SELECT 1` on the checkpointer pool and returns `503` with per-dependency status names (no error text) when a dependency fails.
+Use the readiness/liveness routes in `agentic-templates-core.md` §Health Check Route: liveness returns without touching dependencies; readiness runs `SELECT 1` on `app.state.db_pool` (same database as the checkpointer) and returns `503` with per-dependency status names (no error text) when a dependency fails.
 
 - No LLM "ping" in health checks: every probe would bill a model call, and a provider blip would take every replica out of rotation at once. Track provider health with metrics and alerts (`agentic-observability.md`).
 - No exception text in health responses (`"error": str(e)` leaks hostnames and driver messages to anything that can reach the probe). Log with `log_exception`, return a status code.

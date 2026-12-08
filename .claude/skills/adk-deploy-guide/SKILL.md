@@ -1,7 +1,6 @@
 ---
 name: adk-deploy-guide
 description: "MUST READ before deploying any ADK agent to Google Cloud — covers Cloud Run, Agent Engine, Vertex AI, event-driven agents, and ADK CI/CD pipelines. Use when deploying ADK agents to production, not for agent code patterns (use google-adk) or project scaffolding."
-allowed-tools: Bash, Read, Write, Edit
 metadata:
   triggers: deploy ADK agent, Cloud Run, Agent Engine, Vertex AI deployment, ADK production, ADK CI/CD
   related-skills: google-adk, agentic-ai-dev, python-dev
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # ADK Deployment Guide
@@ -154,7 +153,7 @@ Grant `secretmanager.secretAccessor` to `app_sa` (Cloud Run) or `service-PROJECT
 **Steps:**
 1. If prototype, first add Terraform/CI-CD files using the Agent Starter Pack CLI:
    ```bash
-   uvx agent-starter-pack enhance . --cicd-runner github_actions -y -s
+   uvx agent-starter-pack==0.41.3 enhance . --cicd-runner github_actions -y -s
    ```
 
 2. Ensure you're logged in to GitHub CLI:
@@ -162,18 +161,17 @@ Grant `secretmanager.secretAccessor` to `app_sa` (Cloud Run) or `service-PROJECT
    gh auth login  # (skip if already authenticated)
    ```
 
-3. Run setup-cicd:
+3. Run setup-cicd. It creates a repository and applies IAM/WIF to staging **and production**, so get the user's approval first and keep the confirmation prompts (no `--auto-approve`):
    ```bash
-   uvx agent-starter-pack setup-cicd \
+   uvx agent-starter-pack==0.41.3 setup-cicd \
      --staging-project YOUR_STAGING_PROJECT \
      --prod-project YOUR_PROD_PROJECT \
      --repository-name YOUR_REPO_NAME \
      --repository-owner YOUR_GITHUB_USERNAME \
-     --auto-approve \
      --create-repository
    ```
 
-4. Push code to trigger deployments
+4. Open a pull request; merging it triggers the deployments
 
 ### Key `setup-cicd` Flags
 
@@ -182,7 +180,7 @@ Grant `secretmanager.secretAccessor` to `app_sa` (Cloud Run) or `service-PROJECT
 | `--staging-project` | GCP project ID for staging environment |
 | `--prod-project` | GCP project ID for production environment |
 | `--repository-name` / `--repository-owner` | GitHub repository name and owner |
-| `--auto-approve` | Skip Terraform plan confirmation prompts |
+| `--auto-approve` | Skips the confirmation prompts. Do not use it against a production project |
 | `--create-repository` | Create the GitHub repo if it doesn't exist |
 | `--cicd-project` | Separate GCP project for CI/CD infrastructure. Defaults to prod project |
 | `--local-state` | Store Terraform state locally instead of in GCS |
@@ -208,21 +206,22 @@ The pipeline has three stages:
 3. **Production CD** — Triggered after successful staging deploy. May require **manual approval** before deploying to production.
    > **Approving:** Go to GitHub Actions → the production workflow run → click "Review deployments" → approve the pending `production` environment. This is GitHub's environment protection rules.
 
-**IMPORTANT**: `setup-cicd` creates infrastructure but doesn't deploy automatically. Push code to trigger the pipeline:
+**IMPORTANT**: `setup-cicd` creates infrastructure but doesn't deploy automatically. Merging to `main` triggers the pipeline; go through a feature branch and a pull request, staging named files (never `git add .`, which can pick up secrets):
 
 ```bash
-git add . && git commit -m "Initial agent implementation"
-git push origin main
+git switch -c feature/<ticket>-initial-agent
+git add app/ tests/ deployment/ .github/ pyproject.toml uv.lock   # then check `git status`
+git commit -m "feat: initial agent implementation"
+git push -u origin HEAD && gh pr create --fill
 ```
 
-To approve production deployment:
+**Production approval is a human-only action.** The agent never approves a pending production deployment; it reports what is waiting and the human approves it:
+
+- GitHub Actions: repository Actions tab (environment protection rules)
+- Cloud Build: the human reviews and approves the pending build in the Console. The agent may only list it:
 
 ```bash
-# GitHub Actions: Approve via repository Actions tab (environment protection rules)
-
-# Cloud Build: Find pending build and approve
 gcloud builds list --project=PROD_PROJECT --region=REGION --filter="status=PENDING"
-gcloud builds approve BUILD_ID --project=PROD_PROJECT
 ```
 
 ### Service Account Architecture

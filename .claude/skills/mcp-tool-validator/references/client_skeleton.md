@@ -28,6 +28,7 @@ uv add --dev mcp==2.3.0 pyyaml==6.0.4
 | 2 | COVERAGE_GAP | a listed tool lacks a `happy_path` case, an `invalid_input` case or a third case, or a scenario names a tool the server does not list |
 | 3 | CONNECTION | transport or protocol failure |
 | 4 | SURFACE_DRIFT | with `--surface-lock`: a tool was added, removed, or its name + description + input schema hash differs from the committed lock (checked before any tool is called) |
+| 5 | REFUSED_TARGET | non-loopback `SERVER_URL` without `MCP_ALLOW_REMOTE=1` (nothing is contacted) |
 | 10 / 11 / 12 | infra (orchestrator) | Docker build / start / health-check timeout |
 
 ## Tool-surface lock

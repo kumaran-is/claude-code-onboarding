@@ -355,12 +355,14 @@ import logging
 from contextlib import asynccontextmanager
 from io import BytesIO
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from .deps import CurrentUser                  # verified-token dependency (python-dev fastapi-auth-security.md)
+from .rate_limit import build_limiter, rate_limit, user_key   # python-dev fastapi-rate-limiting.md §1
 from .settings import settings  # TTS_MODEL_FAST, TTS_MODEL_QUALITY, TTS_ALLOWED_VOICES
 
 logger = logging.getLogger(__name__)
@@ -384,6 +386,7 @@ class TTSRequest(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("TTS API server starting")
+    app.state.rate_limiter = build_limiter(settings.RATE_LIMIT_STORAGE_URI)
     yield
     logger.info("TTS API server shutting down")
 
@@ -391,13 +394,14 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 
-@app.post("/tts", response_class=StreamingResponse)
-async def text_to_speech(request: TTSRequest) -> StreamingResponse:
+@app.post("/tts", response_class=StreamingResponse,   # every call is billed
+          dependencies=[Depends(rate_limit("30/minute", scope="tts", key=user_key))])
+async def text_to_speech(request: TTSRequest, user: CurrentUser) -> StreamingResponse:
     """
     Synthesize speech from text.
 
     Returns WAV audio (the model returns raw PCM; wrap it in a WAV header).
-    Authenticate and rate-limit this route: every call is billed.
+    Authenticated and rate-limited per user (app.state.rate_limiter is set in lifespan).
     """
     import asyncio
     from .synthesize import pcm_to_wav, synthesize_speech  # your synthesis helpers

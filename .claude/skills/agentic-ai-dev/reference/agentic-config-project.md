@@ -100,8 +100,10 @@ LANGSMITH_PROJECT=my-agent-service
 LANGSMITH_TRACING=true
 
 # === Database ===
-DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/agents
-CHECKPOINT_DB_URI=postgresql://postgres:postgres@localhost:5432/agents
+# Choose a local value (URL-safe characters); never commit .env
+POSTGRES_PASSWORD=
+DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@localhost:5432/agents
+CHECKPOINT_DB_URI=postgresql://postgres:${POSTGRES_PASSWORD}@localhost:5432/agents
 
 # === Vector Store ===
 # CHROMA_HOST=localhost
@@ -159,6 +161,7 @@ class Settings(BaseSettings):
     langsmith_tracing: bool = True
 
     # --- Database ---
+    postgres_password: SecretStr | None = None  # expanded into the URLs; also read by docker compose
     database_url: str
     checkpoint_db_uri: str
 
@@ -349,15 +352,12 @@ ENV PYTHONUNBUFFERED=1
 
 EXPOSE 8000
 
-# Use gunicorn with uvicorn workers for production
-# uvicorn.workers.UvicornWorker is deprecated: install the `uvicorn-worker` package and use its class
-# (see docker/reference/dockerfiles.md); for a single process per container, run uvicorn --factory instead
-CMD ["gunicorn", "my_agent_service.main:create_app()", \
-     "--worker-class", "uvicorn_worker.UvicornWorker", \
+# uvicorn's own process manager (a listed dependency). For gunicorn, add and pin `gunicorn` and
+# `uvicorn-worker` first (see docker/reference/dockerfiles.md).
+CMD ["uvicorn", "my_agent_service.main:create_app", "--factory", \
+     "--host", "0.0.0.0", "--port", "8000", \
      "--workers", "4", \
-     "--bind", "0.0.0.0:8000", \
-     "--timeout", "120", \
-     "--graceful-timeout", "30"]
+     "--timeout-graceful-shutdown", "30"]
 ```
 
 **File:** `docker-compose.dev.yml`
@@ -387,7 +387,7 @@ services:
     image: pgvector/pgvector:pg17
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: agents
     ports:
       - "5432:5432"

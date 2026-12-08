@@ -1,7 +1,6 @@
 ---
 name: adk-observability-guide
 description: "ADK observability, Cloud Trace, prompt logging, agent analytics, BigQuery agent logs, ADK monitoring, ADK telemetry. Use when configuring tracing, logging, or analytics for ADK agents, debugging production agent behavior, or setting up monitoring for a deployed agent."
-allowed-tools: Bash, Read, Write, Edit, WebFetch
 metadata:
   triggers: ADK observability, Cloud Trace, prompt logging, agent analytics, BigQuery agent logs, ADK monitoring, ADK telemetry
   related-skills: google-adk, agentic-ai-dev, python-dev
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: observability
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # ADK Observability Guide
@@ -85,8 +84,10 @@ See `reference/cloud-trace-and-logging.md` for full infrastructure list, env var
 
 ```bash
 # Enable at scaffold time
-uvx agent-starter-pack create . --bq-analytics
+uvx agent-starter-pack==0.41.3 create . --bq-analytics
 ```
+
+**This plugin stores user content.** By default it writes prompts and responses to BigQuery, and the three capture variables above do not configure it. Before enabling it, set `content_formatter` (redaction) or an event allow/deny list on `BigQueryLoggerConfig`, and record the same retention, access and deletion decision as Tier 2.
 
 See `reference/bigquery-agent-analytics.md` for post-scaffold manual setup and key features.
 

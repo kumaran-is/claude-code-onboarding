@@ -96,7 +96,9 @@ curl -X POST "$SERVICE_URL/run_sse" \
   }'
 ```
 
-> **Auth required by default.** Cloud Run deploys with `--no-allow-unauthenticated`. A 403 without the Bearer token is expected. To allow public access, redeploy with `--allow-unauthenticated`.
+> **Auth required by default.** Cloud Run deploys with `--no-allow-unauthenticated`. A 403 without the Bearer token is expected.
+
+> **Never make these built-in routes public.** They take `user_id` and `session_id` from the caller, so `--allow-unauthenticated` lets anyone read and write any user's sessions. For public access, deploy your own authenticated app that derives `user_id` from the verified token and mints session ids server-side (`google-adk` skill, `reference/adk-fastapi-integration.md`), and keep the built-in routes unexposed.
 
 > **Common 422 mistake:** Using `{"message": "Hello!"}` instead of `{"new_message": {"role": "user", "parts": [{"text": "Hello!"}]}}`. Use the schema shown above.
 

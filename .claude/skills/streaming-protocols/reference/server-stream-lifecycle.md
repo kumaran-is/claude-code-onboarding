@@ -59,9 +59,14 @@ async def chat_stream(request: Request, req: ChatRequest, user: ChatUser) -> Asy
         log_exception(logger, "stream_failed", exc, subject=user.subject)
         yield ServerSentEvent(data={"code": "STREAM_ERROR"}, event="error")  # never str(exc)
     finally:
-        await model.aclose()                       # cancels/finalizes the provider call
-        with anyio.CancelScope(shield=True):       # this await runs while being cancelled
-            await save_answer(req.message_id, "".join(parts), status)
+        # Both awaits run while being cancelled: each is shielded (unshielded, the first await re-raises
+        # CancelledError) and time-bounded so a hung close cannot block shutdown.
+        try:
+            with anyio.move_on_after(CLEANUP_BUDGET_S, shield=True):
+                await model.aclose()               # cancels/finalizes the provider call
+        finally:
+            with anyio.move_on_after(CLEANUP_BUDGET_S, shield=True):
+                await save_answer(req.message_id, "".join(parts), status)
 ```
 
 The route is an async generator with `response_class=EventSourceResponse`. Dependencies (authn, authz)

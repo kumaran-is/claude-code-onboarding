@@ -1,11 +1,10 @@
 ---
 name: ai-playbook
-description: "Decision framework and lifecycle router for AI features, workflows and agents: whether to use AI, model routing, RAG, tools, evals, prompt-injection defence, guardrails, observability. Use when designing, building, reviewing or debugging anything that calls an LLM, embeds, retrieves or runs an agent. Not for non-AI code, Claude Code tooling questions or conceptual AI questions with no applied design."
-allowed-tools: Read
-last-reviewed: 2026-11-22
+description: "Router for AI features and agents: whether to use AI, model routing, RAG, tools, evals, prompt-injection defence, guardrails. Not for non-AI code."
 metadata:
   triggers: AI feature design, should I use AI, build an agent, RAG design, LLM call, prompt injection, AI lifecycle, AI guardrails, AI observability
   related-skills: ai-playbook, ai-decision-record, ai-launch-check, ai-incident-response, ai-audit, ai-governance
+  last-reviewed: 2026-11-22
 ---
 
 # AI Application Playbook
@@ -139,7 +138,7 @@ Fast triage:
 → AI is appropriate. Pattern: workflow (single model call + output contract).
    NOT an agent. Routing: Layer 2 §2.9 (model selection) + §2.14 (eval set: 100–300, precision/recall per class).
 
-User: "I want to auto-approve expense reports under $100 using an LLM."
+User: "I want to auto-approve expense reports under \$100 using an LLM."
 
 Fast triage:
 1. Is input messy/unstructured? PARTIAL — structured form but free-text justification.

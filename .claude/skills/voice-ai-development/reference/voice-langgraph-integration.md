@@ -1,7 +1,7 @@
 # LangGraph + Gemini Voice Agent
 
 > Framework: LangGraph 1.2.24 + langchain-core 1.8.4 + langchain-google-genai 4.5.2 (requires google-genai >= 3.3, so not in the same project as google-adk 2.15) + FastAPI 0.165.0. Graph assembly (section 5) and the `ChatGoogleGenerativeAI` constructor were re-run on these versions with stub nodes (Python 3.14.10; the only DeprecationWarning came from langsmith internals); the LLM call itself was not executed.
-> Optional voice extension. Model ids and voices come from settings (`LIVE_MODEL`, `AGENT_MODEL`, `TTS_MODEL_FAST`, `LIVE_VOICE`), never literals. Executed: `voice_input_node` and its test (section 8) against a real `google-genai` 3.6.1 `AsyncSession` on a scripted websocket. Other snippets: illustrative.
+> Optional voice extension. Model ids and voices come from settings (`LIVE_MODEL`, `AGENT_MODEL`, `TTS_MODEL_FAST`, `LIVE_VOICE`), never literals. Executed: `voice_input_node` and its test (section 8) against a real `google-genai` 3.6.1 `AsyncSession` on a scripted websocket (before its response modality changed from TEXT to AUDIO; not re-run since). Other snippets: illustrative.
 > Logging: stdlib `logging` with `error_type` only; in a service use `log_exception` (`deployment-ci-cd/reference/python-observability.md` §2). Never log transcripts, response text or audio.
 > Python: 3.14 + asyncio
 
@@ -66,7 +66,9 @@ async def voice_input_node(state: VoiceAgentState) -> VoiceAgentState:
     Transcribe one recorded user turn with Live API INPUT transcription.
 
     `input_audio_transcription` returns what the user said. Asking the model to
-    "transcribe" in TEXT mode returns the model's reply, not a transcript.
+    "transcribe" returns the model's reply, not a transcript. Native-audio Live models
+    accept only the AUDIO response modality; the reply audio is ignored here (it is
+    still billed: for transcription alone prefer a non-Live STT, provider-comparison.md).
     """
     audio_input = state.get("audio_input", b"")
     session_id = state.get("session_id", "unknown")
@@ -79,7 +81,7 @@ async def voice_input_node(state: VoiceAgentState) -> VoiceAgentState:
         raise ValueError("audio_input must not be empty")
 
     config = types.LiveConnectConfig(
-        response_modalities=[types.Modality.TEXT],
+        response_modalities=[types.Modality.AUDIO],
         input_audio_transcription=types.AudioTranscriptionConfig(),  # what the USER said
     )
 
@@ -327,10 +329,12 @@ import logging
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, WebSocket, HTTPException
+from fastapi import Depends, FastAPI, WebSocket, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from .deps import CurrentUser                  # verified-token dependency (python-dev fastapi-auth-security.md)
+from .rate_limit import build_limiter, rate_limit, user_key   # python-dev fastapi-rate-limiting.md §1
 from .ws_admission import admit   # streaming-protocols/reference/server-stream-lifecycle.md §3
 
 logger = logging.getLogger(__name__)
@@ -340,6 +344,7 @@ MAX_TURN_BYTES = 960_000          # ~30 s of 16 kHz PCM16 per turn
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Voice agent API starting — graph compiled")
+    app.state.rate_limiter = build_limiter(settings.RATE_LIMIT_STORAGE_URI)
     yield
     logger.info("Voice agent API shutting down")
 
@@ -349,12 +354,14 @@ app = FastAPI(lifespan=lifespan)
 
 class VoiceTurnRequest(BaseModel):
     """For HTTP turn-based voice (non-streaming)."""
-    audio_base64: str  # Base64-encoded PCM bytes
-    session_id: str = ""
+    # Base64-encoded PCM bytes, capped; also cap the raw body at the proxy / ASGI server.
+    audio_base64: str = Field(max_length=(MAX_TURN_BYTES + 2) // 3 * 4)
+    # no session_id: the server mints it; a caller never names a session
 
 
-@app.post("/voice/turn")
-async def voice_turn(request: VoiceTurnRequest) -> dict:
+@app.post("/voice/turn",   # every call is billed: authenticated and limited per user
+          dependencies=[Depends(rate_limit("20/minute", scope="voice-turn", key=user_key))])
+async def voice_turn(request: VoiceTurnRequest, user: CurrentUser) -> dict:
     """
     Single-turn voice interaction: audio in -> audio out.
 
@@ -363,7 +370,7 @@ async def voice_turn(request: VoiceTurnRequest) -> dict:
     """
     import base64
 
-    session_id = request.session_id or str(uuid.uuid4())
+    session_id = f"{user.id}:{uuid.uuid4()}"
 
     try:
         audio_bytes = base64.b64decode(request.audio_base64)

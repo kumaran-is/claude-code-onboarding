@@ -1,6 +1,8 @@
 # Interrupt Handling — State Machine, InterruptibleEvent, and Graceful Shutdown
 
-Interrupt handling is non-negotiable in voice AI. Without it, users must wait for the bot to finish every sentence before speaking — a fatal UX flaw. This reference covers the full interrupt system.
+Interrupt handling is non-negotiable in voice AI. Without it, users must wait for the bot to finish every sentence before speaking — a fatal UX flaw. This reference is a design for that system; the shipped example does not implement it.
+
+> **NOT IMPLEMENTED, NOT VERIFIED. The shipped example (`worker-pipeline.md`, `worker-pipeline-gemini.md`) is half-duplex and non-interruptible.** Its `StreamingConversation` has no `broadcast_interrupt()` and its `_send_speech` never checks for an interrupt, so audio plays to the end. The code below is an unexecuted design sketch. Do not wire `TranscriptionsWorker` to the shipped class (it raises `AttributeError`), and do not tell users they can talk over the bot until you have built and tested it, including dropping speech already queued for synthesis and delivery.
 
 ---
 
@@ -24,8 +26,10 @@ LISTENING ──── (user speaks) ────> PROCESSING
 |-------|-------------|-------|-------------|
 | LISTENING | Active, unmuted | Idle | Idle |
 | PROCESSING | Active, unmuted | Generating | Idle |
-| SPEAKING | Active, **muted** | Idle | Streaming audio |
+| SPEAKING | Full duplex: unmuted. Half-duplex: **muted** | Idle | Streaming audio |
 | INTERRUPTED | Active, unmuted | Cancelling task | Stopping stream |
+
+**Choose the duplex mode first.** A muted transcriber receives silence, so it can never hear a barge-in. Voice barge-in would need full duplex (client acoustic echo cancellation: browser `getUserMedia` `echoCancellation: true` or the platform's voice-processing mode, or client-side VAD that sends an interrupt control frame) plus orchestrator code that does not exist yet: a `broadcast_interrupt()` method, a per-chunk stop check and a worker like the `TranscriptionsWorker` sketch below. `client_cancels_echo=True` only keeps the mic open. The shipped example stays half-duplex: tell users they cannot talk over the bot.
 
 ---
 
@@ -39,8 +43,8 @@ Gemini Live API handles Voice Activity Detection (VAD) natively. When the user s
 **What this means for your pipeline:**
 - You do NOT need to implement VAD yourself
 - You DO still need to stop sending already-generated audio to the client
-- You DO still need to mute the transcriber to prevent echo from any separate TTS playback
-- The `InterruptibleEvent` pattern handles the client-side audio stop
+- You DO still need to prevent echo from any separate TTS playback (echo cancellation, or half-duplex muting)
+- The `InterruptibleEvent` design below is meant to handle that stop (not implemented)
 
 ---
 
@@ -81,7 +85,7 @@ class InterruptibleEvent:
 
 ## broadcast_interrupt
 
-The conversation orchestrator calls `broadcast_interrupt()` when a new transcription arrives while the bot is speaking.
+Design only: an orchestrator would call `broadcast_interrupt()` when a new transcription arrives while the bot is speaking. The shipped class has no such method.
 
 ```python
 # src/conversation.py (interrupt section)
@@ -126,6 +130,8 @@ class StreamingConversation:
 ---
 
 ## Rate-Limited Audio Delivery with Interrupt Check
+
+Design only: the shipped `_send_speech` rate-limits but has no interrupt check.
 
 This is the critical function. Without rate limiting, all audio chunks are delivered instantly to the client, making interrupts impossible (the audio is already in the client's buffer).
 
@@ -196,7 +202,7 @@ async def send_speech_to_output(
 
 ## Wiring Interrupts in TranscriptionsWorker
 
-The transcriptions worker detects when a new transcription arrives while the bot is speaking and triggers an interrupt.
+Design only: this worker would detect a transcription that arrives while the bot is speaking. It calls `broadcast_interrupt()`, which you would have to write first.
 
 ```python
 # src/workers/transcriptions_worker.py
@@ -245,7 +251,7 @@ class TranscriptionsWorker(BaseWorker):
 When the bot is interrupted mid-sentence, the conversation history must be updated to reflect only what was actually spoken (not the full generated text).
 
 ```python
-# In StreamingConversation._send_speech (after audio delivery):
+# Design only: would follow audio delivery once a cut_off result exists
 if cut_off:
     # Update agent's conversation history with partial message
     self._agent.history.update_last_bot_on_cutoff(message_sent)
@@ -304,13 +310,13 @@ async def terminate(self) -> None:
 
 ## Interrupt Checklist
 
-Before shipping any voice engine, verify:
+Before claiming barge-in works, build and test every interrupt item below (the shipped example does not meet them):
 
 - [ ] `TranscriptionsWorker` detects and flags interrupts
 - [ ] `broadcast_interrupt()` cancels both queued events and current agent task
 - [ ] Audio chunks are rate-limited (`asyncio.sleep` between chunks)
 - [ ] Interrupt is checked BEFORE each chunk is sent
-- [ ] Transcriber is muted before bot speaks, unmuted after
+- [ ] Duplex mode chosen: echo cancellation + open mic (barge-in tested on a real device), or half-duplex muting (no barge-in)
 - [ ] History is updated with partial message on cutoff
 - [ ] Gemini Live session reconnects on timeout
 - [ ] All workers terminate cleanly on disconnect

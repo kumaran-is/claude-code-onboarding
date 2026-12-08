@@ -1,7 +1,6 @@
 ---
 name: adk-eval-guide
 description: "Use when evaluating ADK agents, running adk eval, writing evalsets, configuring eval metrics, or debugging evaluation results. Covers the 13 documented criteria (trajectory, response match, coherence, semantic match, rubric-based, hallucinations, safety, user-simulator and multi-turn criteria) with score scales and directions, eval schema, LLM-as-judge configuration, user simulation, multimodal evaluation, and common eval failure causes."
-allowed-tools: Bash, Read, Write, Edit
 metadata:
   triggers: adk eval, adk evaluation, evalset, tool_trajectory_avg_score, response_match_score, final_response_match_v2, rubric_based, hallucinations_v1, safety_v1, LLM-as-judge, eval criteria, eval config
   related-skills: google-adk, agentic-ai-dev, python-dev
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: evaluation
   output-format: code
-last-reviewed: "2026-11-26"
+  last-reviewed: "2026-11-26"
 ---
 
 # ADK Evaluation Guide

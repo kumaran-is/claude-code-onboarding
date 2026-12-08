@@ -84,22 +84,32 @@ Every eval test carries exactly one tier mark (module-level `pytestmark = [...]`
 # .github/workflows/eval-r1.yml
 name: Eval R1
 on:
-  pull_request:
-    paths:
-      - '<agent-src>/**'
-      - 'prompts/**'
-      - 'tests/golden/**'
-      - 'tests/eval/**'
-      - 'tests/conftest.py'
-      - 'pyproject.toml'
-      - 'uv.lock'
+  pull_request:   # no `paths:` filter: auth, tool, migration or model-config changes must not skip the gate
 jobs:
   r1:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@<full-commit-sha>  # vX.Y.Z — SHA-pinned per python-ci-supply-chain.md
-      - name: R1 deterministic gate
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@<full-commit-sha>  # vX.Y.Z
+      - name: Golden data integrity
+        run: |
+          mkdir -p reports
+          uv run --script .claude/skills/eval-guide/scripts/validate_golden.py tests/golden --json reports/golden.json
+      - name: R1 routing
+        run: |
+          git diff --name-only "origin/${{ github.base_ref }}...HEAD" > reports/changed.txt
+          uv run --script .claude/skills/eval-guide/scripts/eval_gate.py route \
+            --routing tests/eval/r1-routing.yaml --changed-files reports/changed.txt --json reports/route.json
+      - name: R1 suites (deterministic)
         run: uv run pytest -m r1 --tb=short --junit-xml=reports/pytest-r1.xml
+      - name: Threshold + baseline gate
+        run: |
+          uv run --script .claude/skills/eval-guide/scripts/eval_gate.py check \
+            --thresholds tests/eval/thresholds.yaml --results reports/evals/*.json \
+            --baseline-current tests/golden/baselines/current.json \
+            --baseline-anchor tests/golden/baselines/anchor.json --json reports/gate.json
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@<full-commit-sha>  # vX.Y.Z

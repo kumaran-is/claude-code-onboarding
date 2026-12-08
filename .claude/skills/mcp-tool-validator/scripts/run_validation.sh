@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build → deploy → wait for health → validate every tool.
-# Exit: 0 GREEN, 1 RED, 2 COVERAGE_GAP, 3 CONNECTION (from the client); 10 build, 11 deploy, 12 health timeout.
+# Exit: 0 GREEN, 1 RED, 2 COVERAGE_GAP, 3 CONNECTION, 4 SURFACE_DRIFT, 5 REFUSED_TARGET (from the client); 10 build, 11 deploy, 12 health timeout.
 # HEALTH_URL="" skips Docker entirely (stdio servers: SERVER_URL="stdio://<command> <args>").
 set -euo pipefail
 

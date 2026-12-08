@@ -37,7 +37,7 @@ Attach a `docstore`. LlamaIndex maps `doc_id` → content hash:
 
 - Same `doc_id`, same hash → skip
 - Same `doc_id`, different hash, `vector_store` attached → re-process and upsert
-- Deletes: remove from docstore **and** vector store, then probe-retrieve (`versioning-and-freshness.md` §8). Soft-delete with `is_active=false` plus a retrieval filter is the shared default.
+- Deletes: remove from docstore **and** vector store, then probe-retrieve (`versioning-and-freshness.md` §8). Soft-delete with `is_active="false"` (a string; `MetadataFilter` rejects bools) plus a retrieval filter is the shared default.
 
 Set `Document.doc_id` yourself. Random ids per run duplicate vectors.
 
@@ -62,7 +62,7 @@ from llama_index.core.postprocessor import SimilarityPostprocessor
 filters = MetadataFilters(
     filters=[
         MetadataFilter(key="tenant_id", value=ctx.tenant_id, operator=FilterOperator.EQ),
-        MetadataFilter(key="is_active", value=True, operator=FilterOperator.EQ),
+        MetadataFilter(key="is_active", value="true", operator=FilterOperator.EQ),
     ],
 )
 retriever = index.as_retriever(similarity_top_k=50, filters=filters)

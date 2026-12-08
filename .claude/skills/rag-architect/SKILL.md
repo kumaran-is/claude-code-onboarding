@@ -1,9 +1,8 @@
 ---
 name: rag-architect
-description: "Design or change a RAG pipeline: whether RAG fits, chunking, embedding model, retrieval method, hybrid fusion (RRF), reranking, abstention, multi-tenancy, framework=auto|google-adk|llamaindex|langchain. Use for \"design a RAG system\", chunking or reranker choices. Not for vector schema/index work (vector-database), LlamaIndex APIs (llamaindex), or debugging bad answers (rag-debugger)."
+description: "Design a RAG pipeline: chunking, embeddings, hybrid retrieval, reranking, tenancy. Not schemas or debugging."
 metadata:
   triggers: design a RAG system, build retrieval, RAG architecture, should I use RAG, chunking strategy, hybrid retrieval, reranker choice, vector database, embedding model selection, framework=auto
-allowed-tools: Read, Glob, Grep
 ---
 
 # RAG Architect

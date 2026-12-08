@@ -1,7 +1,6 @@
 ---
 name: genui-contract
-description: "Framework-neutral GenUI contract targeting A2UI 1.0 with a versioned v0.9.x compatibility path: canonical component catalog (1.0 + v0.9 documents), action allowlist and payload schemas, fixtures and the deterministic dual-version validator shared by Angular, React, Flutter and backends. Use when deciding whether a workflow should use GenUI, changing a GenUI catalog, component or action, choosing A2UI vs AG-UI vs CopilotKit, checking cross-platform parity or migrating v0.9→1.0."
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch, mcp__context7__resolve-library-id, mcp__context7__query-docs
+description: "Generative UI / A2UI contract: component catalog, actions, A2UI vs AG-UI, Angular/React/Flutter parity."
 metadata:
   triggers: GenUI contract, generative UI, should this use GenUI, GenUI suitability, A2UI catalog, A2UI 1.0, A2UI v0.9, canonical catalog, component catalog, catalogId, action allowlist, golden action payload, A2UI fixtures, contract-first, cross-platform GenUI, AG-UI, CopilotKit, A2UI vs AG-UI, catalog versioning, A2UI v1.0 migration
   related-skills: a2ui-angular, flutter-genui, react-spa, streaming-protocols, security-reviewer, agentic-ai-dev, google-adk
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: design
   output-format: specification
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # GenUI Contract: one A2UI catalog for every platform (target 1.0, compatibility v0.9.x)

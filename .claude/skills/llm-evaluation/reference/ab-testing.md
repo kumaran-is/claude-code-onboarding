@@ -133,6 +133,7 @@ Release mechanics (shadow/dual-run, canary, rollback): `deployment-ci-cd/referen
 ## Section 3: RegressionDetector (fail closed)
 
 ```python
+import math
 from dataclasses import dataclass
 
 
@@ -145,9 +146,11 @@ class Baseline:
 class RegressionDetector:
     """Absolute-drop regression check against a versioned baseline. Fails closed."""
 
-    def __init__(self, baseline: Baseline | None, max_drop: dict[str, float]) -> None:
+    def __init__(self, baseline: Baseline | None, max_drop: dict[str, float],
+                 lower_is_better: frozenset[str] = frozenset()) -> None:
         self.baseline = baseline
-        self.max_drop = max_drop
+        self.max_drop = max_drop      # largest tolerated move in the worse direction
+        self.lower_is_better = lower_is_better  # e.g. {"latency_p95_ms", "hallucination_rate", "toxicity"}
 
     def check(self, run_key: dict[str, str], current: dict[str, float]) -> list[str]:
         if self.baseline is None:
@@ -160,13 +163,17 @@ class RegressionDetector:
             cur = current.get(metric)
             if base is None or cur is None:
                 failures.append(f"{metric}: missing from {'baseline' if base is None else 'run'}")
-            elif cur < base - drop:
+            elif not (math.isfinite(base) and math.isfinite(cur)):
+                failures.append(f"{metric}: not a finite number (baseline={base}, run={cur})")
+            elif metric in self.lower_is_better and cur > base + drop:
+                failures.append(f"{metric}: {cur:.3f} > baseline {base:.3f} + {drop}")
+            elif metric not in self.lower_is_better and cur < base - drop:
                 failures.append(f"{metric}: {cur:.3f} < baseline {base:.3f} - {drop}")
         return failures
 ```
 
 - Baselines are versioned files keyed by dataset version (manifest hash), judge model + rubric version and tier; a baseline is written only by an explicit, reviewed step and never overwritten in place.
-- A missing baseline, a key mismatch or a metric missing on either side is a failure, never a skip. A 0.0 baseline is compared absolutely.
+- A missing baseline, a key mismatch or a metric missing on either side is a failure, never a skip. A 0.0 baseline is compared absolutely. NaN or infinity fails. Name every lower-is-better metric in `lower_is_better`, or a rise passes.
 - Absolute drops of 0.02 on 50-200 cases are inside sampling noise; combine the detector with per-case flips and Section 1's paired test. Gate implementation with verdict precedence and accounting: `eval-guide/reference/ci-tiers.md`.
 
 ---

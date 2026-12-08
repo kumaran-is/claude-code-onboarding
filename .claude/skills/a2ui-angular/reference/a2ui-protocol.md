@@ -103,14 +103,14 @@ Defines or updates a surface's component tree. Components are stored as a flat a
         "id": "btn-label",
         "component": {
           "type": "Text",
-          "literalString": "Book Now"
+          "text": {"literalString": "Book Now"}
         }
       },
       {
         "id": "text-1",
         "component": {
           "type": "Text",
-          "literalString": "Price valid until March 15",
+          "text": {"literalString": "Price valid until March 15"},
           "usageHint": "body"
         }
       }

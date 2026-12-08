@@ -219,8 +219,8 @@ import { BASIC_COMPONENTS as BASIC_V09, BASIC_FUNCTIONS as FUNCTIONS_V09 } from 
 import { STRICT_VALIDATION } from '@a2ui/web_core';
 import { GENUI_CATALOG_ID_V09, GENUI_CATALOG_ID_V10, V09_APIS, V10_APIS } from './genui-apis';
 import { GenuiActionCard } from './action-card';
-import { GenuiApprovalRequest } from './approval-request';
-import { GenuiEditableForm } from './editable-form';
+import { GenuiApprovalForm } from './approval-form';
+import { GenuiInputForm } from './input-form';
 import { GENUI_STREAM_CONFIG, GenuiSession } from './genui-session';
 import { GenuiOutbox } from './genui-outbox';
 
@@ -234,15 +234,15 @@ function createCatalog(version: GenuiWireVersion): AngularCatalog {
     return new AngularCatalog(GENUI_CATALOG_ID_V10, '1.0', [
       ...BASIC_V10,
       { ...V10_APIS.ActionCard, component: GenuiActionCard },
-      { ...V10_APIS.EditableForm, component: GenuiEditableForm },
-      { ...V10_APIS.ApprovalRequest, component: GenuiApprovalRequest },
+      { ...V10_APIS.InputForm, component: GenuiInputForm },
+      { ...V10_APIS.ApprovalForm, component: GenuiApprovalForm },
     ], FUNCTIONS_V10);
   }
   return new AngularCatalog(GENUI_CATALOG_ID_V09, '0.9', [
     ...BASIC_V09,
     { ...V09_APIS.ActionCard, component: GenuiActionCard },
-    { ...V09_APIS.EditableForm, component: GenuiEditableForm },
-    { ...V09_APIS.ApprovalRequest, component: GenuiApprovalRequest },
+    { ...V09_APIS.InputForm, component: GenuiInputForm },
+    { ...V09_APIS.ApprovalForm, component: GenuiApprovalForm },
   ], FUNCTIONS_V09);
 }
 

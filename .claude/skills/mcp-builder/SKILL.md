@@ -1,11 +1,6 @@
 ---
 name: mcp-builder
-description: Use when building, testing, or designing MCP (Model Context Protocol) servers to
-  integrate external APIs and services. Covers tool design, schema validation, error handling,
-  security, resilience patterns, and production evaluations for Python (MCP SDK v2 `MCPServer`,
-  formerly FastMCP) and Node/TypeScript (MCP SDK v2) on protocol revision 2026-07-28 over stdio
-  or Streamable HTTP.
-allowed-tools: Read, Write, Edit, Bash, Glob, Grep, WebFetch, WebSearch
+description: "Build, test or design MCP servers (TypeScript or Python SDK v2): tool schemas (Zod), Fastify HTTP or stdio transports, auth, evals."
 metadata:
   triggers: MCP server, Model Context Protocol, MCP integration, FastMCP, MCPServer, MCP tool, MCP resource, build MCP
   related-skills: agentic-ai-dev, python-dev
@@ -13,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-12-07"
+  last-reviewed: "2026-12-07"
 ---
 
 ## Iron Law

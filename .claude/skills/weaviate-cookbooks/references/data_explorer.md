@@ -76,6 +76,7 @@ Keep these boundaries:
 - FastAPI async app with lifespan.
 - Async Weaviate client initialized in lifespan and closed on shutdown.
 - Ensure no async blocking operations.
+- Every endpoint except `GET /health` requires a verified principal (`/env_check` and `/collections` included; `/collections` returns only the allowlist). Only a loopback-only local demo may skip this, and it must say so.
 - Not a full CRUD implementation - this is only for viewing data in a Weaviate collection.
 - Endpoints for:
   - `GET /health`
@@ -162,6 +163,8 @@ Check what environment variables the backend has access to, used to verify the u
 
 ```python
 import os
+from typing import Annotated
+from fastapi import Depends
 from pydantic import BaseModel
 
 class EnvCheckResponse(BaseModel):
@@ -169,7 +172,9 @@ class EnvCheckResponse(BaseModel):
     weaviate_api_key: bool
 
 @app.get("/env_check", tags=["health"])
-async def env_check() -> EnvCheckResponse:
+async def env_check(
+    principal: Annotated[Principal, Depends(current_principal)],  # your verified-token dependency (401 on failure)
+) -> EnvCheckResponse:
     logger.info("Environment check requested")
     return EnvCheckResponse(
         weaviate_url = os.getenv("WEAVIATE_URL") is not None,
@@ -179,9 +184,11 @@ async def env_check() -> EnvCheckResponse:
 
 ### GET /collections
 
-Check what collections are available. For example:
+Return the explorable collections that exist. For example:
 
 ```python
+from typing import Annotated
+from fastapi import Depends
 from pydantic import BaseModel
 from weaviate.client import WeaviateAsyncClient
 
@@ -189,14 +196,16 @@ class CollectionsResponse(BaseModel):
     collections: list[str]
 
 @app.get("/collections", tags=["collections"])
-async def collections() -> CollectionsResponse:
+async def collections(
+    principal: Annotated[Principal, Depends(current_principal)],
+) -> CollectionsResponse:
 
     # include client management to import async client here
 
     logger.info("Collections requested")
-    collections = await client.collections.list_all()
+    existing = await client.collections.list_all()
     return CollectionsResponse(
-        collections = list(collections.keys())
+        collections = [name for name in existing if name in EXPLORABLE]  # server-side allowlist, never list_all()
     )
 ```
 
@@ -221,9 +230,13 @@ Retrieve data from a collection, using pagination, sorting and filters.
 
 ```python
 from weaviate.collections import CollectionAsync
-from fastapi import Query
+from weaviate.classes.query import Sort
+from fastapi import Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from typing import Any
+from typing import Annotated, Any
+
+# current_principal: your verified-token dependency (401 on failure); principal.tenant_id comes from the token
+# EXPLORABLE: server-side allowlist of collection names, from settings
 
 async def get_collection_data_types(collection: CollectionAsync) -> dict[str, str]:
     config = await collection.config.get()
@@ -234,9 +247,10 @@ class GetDataResponse(BaseModel):
     data_types: dict[str, str]
     items: list[dict[str, Any]]
 
-@router.post("/data/{collection_name}")
+@router.get("/data/{collection_name}")
 async def get_data(
     collection_name: str,
+    principal: Annotated[Principal, Depends(current_principal)],
     page_size: int = Query(default=10, ge=1, le=100),
     page_number: int = Query(default=1, ge=1),
     query: str = Query(default=""),
@@ -246,8 +260,12 @@ async def get_data(
 
     # include client management to import async client here
 
-    collection = await client.collections.use(collection_name)
-    data_types = await async_get_collection_data_types(collection)
+    if collection_name not in EXPLORABLE:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown collection")
+    collection = client.collections.use(collection_name)
+    data_types = await get_collection_data_types(collection)
+    if (await collection.config.get()).multi_tenancy_config.enabled:
+        collection = collection.with_tenant(principal.tenant_id)   # from the token, never from the request
 
     if query != "":
         response = await collection.query.bm25(
@@ -270,25 +288,7 @@ async def get_data(
     return GetDataResponse(data_types = data_types, items = [obj.properties for obj in response.objects])
 ```
 
-Tip: some collections can have multi-tenancy.
-Consider adding the tenant as an optional query parameter to `get_data`, e.g.
-
-```python
-async def get_data(
-    ... # existing args
-    tenant: str | None = Query(default=None)
-):
-    base_collection = await client.collections.use(collection_name)
-    data_types = await async_get_collection_data_types(collection)
-
-    config = await collection.config.get()
-    if config.multi_tenancy_config.enabled and tenant and tenant.strip():
-        collection = base_collection.with_tenant(tenant)
-    else:
-        collection = base_collection
-
-    # ...existing code
-```
+Never accept the tenant as a query parameter, header or body field: whoever can type it can read that tenant. A single-tenant collection on the allowlist is visible to every authenticated user, so list only collections for which that is intended.
 
 ### Post-Env Hand-Holding (Required)
 

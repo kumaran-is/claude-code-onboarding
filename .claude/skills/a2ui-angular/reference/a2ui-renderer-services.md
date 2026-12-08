@@ -142,7 +142,7 @@ import { Service, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, Subject } from 'rxjs';
 import { map } from 'rxjs/operators';
-import { A2UIMessage, SurfaceState, UserAction } from '../models/a2ui.model';
+import { A2UIMessage, DataModelContentsEntry, SurfaceState, UserAction } from '../models/a2ui.model';
 
 @Service()
 export class A2UIAgentService {
@@ -200,13 +200,16 @@ export class A2UIAgentService {
         }
       }
       if (msg.dataModelUpdate) {
-        const base = msg.dataModelUpdate.path ?? '';
-        for (const entry of msg.dataModelUpdate.contents) {
-          const fullKey = base ? `${base}/${entry.key}` : entry.key;
-          if ('valueString' in entry) state.dataModel[fullKey] = entry.valueString;
-          else if ('valueNumber' in entry) state.dataModel[fullKey] = entry.valueNumber;
-          else if ('valueMap' in entry) state.dataModel[fullKey] = entry.valueMap;
-        }
+        // Keys are absolute JSON Pointers ('/a/b'); maps are flattened so bindings and templates can reach them.
+        const put = (prefix: string, entry: DataModelContentsEntry): void => {
+          const key = `${prefix}/${entry.key}`;
+          if ('valueString' in entry) state.dataModel[key] = entry.valueString;
+          else if ('valueNumber' in entry) state.dataModel[key] = entry.valueNumber;
+          else if ('valueBoolean' in entry) state.dataModel[key] = entry.valueBoolean;
+          else entry.valueMap.forEach(child => put(key, child));
+        };
+        const base = (msg.dataModelUpdate.path ?? '').split('/').filter(Boolean).map(part => `/${part}`).join('');
+        msg.dataModelUpdate.contents.forEach(entry => put(base, entry));
       }
       if (msg.beginRendering) {
         state.surfaceId = msg.beginRendering.surfaceId;
@@ -237,7 +240,9 @@ For the SDK path, test the ingest guard and the action gateway instead (`canonic
 ```typescript
 // components/a2ui-renderer/a2ui-renderer.component.spec.ts
 
+import { ErrorHandler } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { A2UIRendererComponent } from './a2ui-renderer.component';
 import { SurfaceState, UserAction } from '../../models/a2ui.model';
 
@@ -274,7 +279,8 @@ describe('A2UIRendererComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Hello World');
   });
 
-  it('should skip unknown component types', () => {
+  it('should show a placeholder and report unknown component types', () => {
+    const report = vi.spyOn(TestBed.inject(ErrorHandler), 'handleError').mockImplementation(() => {});
     const surface = makeSurface({
       componentMap: new Map([
         ['root', { type: 'malicious-script' }],
@@ -284,7 +290,8 @@ describe('A2UIRendererComponent', () => {
     fixture.componentRef.setInput('componentId', 'root');
     fixture.detectChanges();
     expect(fixture.nativeElement.innerHTML).not.toContain('malicious-script');
-    expect(fixture.nativeElement.children.length).toBe(0);
+    expect(fixture.nativeElement.textContent).toContain("This content can't be displayed.");
+    expect(report).toHaveBeenCalled();
   });
 
   it('should emit UserAction with resolved context on button click', () => {

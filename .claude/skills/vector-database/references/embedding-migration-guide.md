@@ -43,17 +43,26 @@ Re-index rules (blue/green; mandatory):
 -- up
 ALTER TABLE {table}
   ADD COLUMN embedding_v2        vector({new_dims}),
-  ADD COLUMN embedding_model_v2  varchar(100) DEFAULT '{new_model}';
+  ADD COLUMN embedding_model_v2  varchar(100);  -- no DEFAULT: the re-embed writer stamps each row
 
-CREATE INDEX {table}_embedding_v2_hnsw_idx
+-- down
+ALTER TABLE {table}
+  DROP COLUMN IF EXISTS embedding_v2,
+  DROP COLUMN IF EXISTS embedding_model_v2;
+```
+
+Build the index in its own non-transactional migration: `CONCURRENTLY` does not block writes and cannot run inside a transaction block.
+
+```sql
+-- V{N}_1__index_embedding_v2_{table}.sql  (run outside a transaction)
+
+-- up
+CREATE INDEX CONCURRENTLY {table}_embedding_v2_hnsw_idx
   ON {table} USING hnsw (embedding_v2 vector_cosine_ops)
   WITH (m = 16, ef_construction = 64);
 
 -- down
-DROP INDEX IF EXISTS {table}_embedding_v2_hnsw_idx;
-ALTER TABLE {table}
-  DROP COLUMN IF EXISTS embedding_v2,
-  DROP COLUMN IF EXISTS embedding_model_v2;
+DROP INDEX CONCURRENTLY IF EXISTS {table}_embedding_v2_hnsw_idx;
 ```
 
 ### Phase 2 — Re-embed (run script, see below)
@@ -85,7 +94,9 @@ WHERE embedding IS NOT NULL AND embedding_v2 IS NOT NULL
 LIMIT 20;
 ```
 
-### Phase 4 — Contract (swap, drop old)
+### Phase 4 — Contract (drop old)
+
+**Irreversible.** Keep this file out of the migrations folder until verification and the recall gate pass, reads use the new column, and a person approves the drop.
 
 ```sql
 -- V{N+1}__contract_embedding_{table}.sql
@@ -98,21 +109,13 @@ ALTER TABLE {table}
   DROP COLUMN embedding,
   DROP COLUMN embedding_model,
   DROP COLUMN IF EXISTS reembedding_status;
-
-ALTER TABLE {table}
-  RENAME COLUMN embedding_v2 TO embedding;
-
-ALTER TABLE {table}
-  RENAME COLUMN embedding_model_v2 TO embedding_model;
-
--- Also rename the index for clarity
-ALTER INDEX {table}_embedding_v2_hnsw_idx
-  RENAME TO {table}_embedding_hnsw_idx;
+-- No rename: the application already reads embedding_v2 (column names come from configuration),
+-- and renaming under running instances breaks their queries.
 
 -- down (data loss warning — restore from backup)
 ALTER TABLE {table}
-  ADD COLUMN embedding_legacy vector({old_dims}),
-  ADD COLUMN embedding_model_legacy varchar(100);
+  ADD COLUMN embedding vector({old_dims}),
+  ADD COLUMN embedding_model varchar(100);
 -- NOTE: old vector data is gone after contract phase. Restore from pre-migration backup.
 ```
 
@@ -140,9 +143,10 @@ client.collections.create(
 
 # Step 2: Re-ingest every object (per tenant) through the embedding chokepoint, stable uuid5 ids
 # Step 3: Recall gate on the golden set (shadow Recall@k >= baseline - 0.02), then switch reads via config/alias
-# Step 4: Delete the old collection only after the rollback window
-client.collections.delete("{CollectionName}")
+# Step 4: Keep the old collection for the rollback window. Deleting it is a separate, manually approved step.
 ```
+
+After the rollback window, and only with explicit approval and a confirmed backup, a person runs `client.collections.delete("{CollectionName}")`. It is not part of the migration script.
 `old_config = client.collections.use("{CollectionName}").config.get()`. Collection aliases (`client.alias.create(alias_name=..., target_collection=...)` / `client.alias.update(alias_name=..., new_target_collection=...)` in weaviate-client 4.24.1; the server must support aliases — check your version) let the application keep one name across the switch; otherwise switch the collection name in configuration.
 
 ---

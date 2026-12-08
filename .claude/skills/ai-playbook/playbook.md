@@ -372,7 +372,7 @@ Answer in writing before launch:
 | GDPR / UK GDPR | Lawful basis, DSAR/deletion, DPIA, cross-border transfer, minimization |
 | HIPAA | BAA with the model provider, PHI minimization, audit trail, breach notification |
 | SOC 2 | Documented controls, evidence, supplier management |
-| PCI DSS | Card data never in prompts/logs/evals; segmentation |
+| PCI DSS | House rule: card data never in prompts/logs/evals. Take scope and controls from the official PCI SSC standard |
 | DORA | ICT risk management, third-party oversight, resilience testing, incident reporting |
 | EU AI Act | Risk classification, transparency, human oversight, technical docs |
 | Sector-specific | FERPA, GLBA, FCRA, etc. |

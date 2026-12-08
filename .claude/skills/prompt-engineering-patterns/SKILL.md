@@ -1,7 +1,6 @@
 ---
 name: prompt-engineering-patterns
-description: "Prompt engineering and PromptOps for production LLM applications (LangGraph, Google ADK, any stack): six-part prompt anatomy, untrusted-content delimiting, safe rendering, few-shot governance, prompt cards in Git with a validator, change-to-eval matrix, registry labels, drift detection, review checklist; plus few-shot, chain-of-thought and optimization techniques. Use when writing, reviewing, versioning, promoting or debugging prompts or agent instructions."
-allowed-tools: Bash, Read, Write, Edit
+description: "Write, version or debug prompts and agent instructions: PromptOps, delimiting untrusted content, few-shot."
 metadata:
   triggers: prompt engineering, PromptOps, prompt card, prompt registry, prompt label, prompt drift, prompt review, prompt injection delimiting, few-shot, chain of thought, tree of thought, self-consistency, system prompt design, prompt optimization, prompt template, CoT, ToT, agent instruction, prompt versioning, prompt rollback
   related-skills: agentic-ai-dev, google-adk, agentic-ai-coding-standard, gemini-api-dev, eval-guide, ai-playbook
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

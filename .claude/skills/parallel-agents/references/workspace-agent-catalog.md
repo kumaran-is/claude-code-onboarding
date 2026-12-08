@@ -100,33 +100,6 @@ Last verified: 2026-03-15
 
 ## Selecting Agents for Common Orchestration Tasks
 
-### NestJS feature review
-```
-nestjs-reviewer + security-reviewer + silent-failure-hunter + pr-test-analyzer
-```
+Pick reviewers from `.claude/SKILLS_GUIDE.md` → "Reviewer agents by domain" (it is the only routing table). AI, LLM, RAG and agent code needs `ai-security-reviewer` for prompt injection; ADK code uses `adk-reviewer`; Python uses `python-reviewer`.
 
-### Spring Boot feature review
-```
-spring-boot-reviewer + security-reviewer + silent-failure-hunter + postgresql-database-reviewer (if DB touched)
-```
-
-### Flutter feature review
-```
-riverpod-reviewer + flutter-security-expert + accessibility-auditor + ui-standards-expert
-```
-
-### Python/FastAPI feature review
-```
-code-reviewer + security-reviewer + silent-failure-hunter + pr-test-analyzer
-```
-
-### LangGraph agent review
-```
-agentic-ai-reviewer + security-reviewer + rag-implementation-reviewer (if RAG) + silent-failure-hunter
-```
-
-### Pre-merge full audit
-```
-[stack-specific reviewer] + security-reviewer + silent-failure-hunter + pr-test-analyzer
-```
 Optional advisory: `output-evaluator` (never the merge verdict; the merge verdict comes from synthesis under the Review Severity Policy, and `reality-checker` is the evidence gate for UI/user-visible work).

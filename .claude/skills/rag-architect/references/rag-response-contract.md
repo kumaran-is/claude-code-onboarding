@@ -208,12 +208,14 @@ A canonical event model. SSE (browser) and NDJSON (backend-to-backend) are two e
 
 | Event | Emitted when |
 |---|---|
-| `status` | Once, at the start |
-| `answer_delta` | Repeatedly, during generation |
+| `status` | Once, at the start; provisional until `done` |
+| `answer_delta` | Repeatedly. Grounded or high-stakes paths: only after §10 passes (buffer, then send) |
 | `citation` | As citations resolve |
 | `warning_flag` | As the pipeline detects issues |
 | `answer_span` | After generation is complete — see note below |
 | `done` | Once, at the end; carries finalized full response |
+
+**Validation comes before display.** §10 can strip claims or turn the answer into `NOT_FOUND` / `HUMAN_REVIEW`, and text already on screen cannot be unsent. On grounded or high-stakes paths, buffer generation, validate, then stream the validated text. A path that streams unvalidated tokens must be a deliberate low-risk choice: deltas are marked provisional, and `done` carries the final `status` and full `answer`, which the client MUST render in place of the deltas.
 
 **Do not emit `answer_span` mid-stream.** UTF-16 offsets into a partial string shift as the LLM produces more tokens. Compute spans once the answer text is finalized, then emit them before `done`.
 

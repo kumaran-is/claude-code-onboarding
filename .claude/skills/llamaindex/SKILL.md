@@ -1,11 +1,10 @@
 ---
 name: llamaindex
-description: "Use when implementing LlamaIndex RAG with document loading, IngestionPipeline, VectorStoreIndex, node parsers, LiteParse, or LlamaParse. Official ingest, index, and retrieve APIs. Triggers: LlamaIndex, IngestionPipeline, VectorStoreIndex, LlamaParse, LiteParse, SimpleDirectoryReader, SentenceSplitter, Node parser."
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash
-last-reviewed: "2026-11-27"
+description: "LlamaIndex RAG APIs: IngestionPipeline, VectorStoreIndex, node parsers, LiteParse, LlamaParse."
 metadata:
   triggers: LlamaIndex, IngestionPipeline, VectorStoreIndex, LlamaParse, LiteParse, SimpleDirectoryReader, SentenceSplitter, Node parser
   related-skills: rag-architect, vector-database, rag-security-reviewer, google-adk, agentic-ai-dev
+  last-reviewed: "2026-11-27"
 ---
 
 # LlamaIndex RAG
@@ -65,7 +64,7 @@ doc = Document(
         "acl": tenant_id,
         "document_id": "policy:refunds",
         "document_version": "3",
-        "is_active": True,
+        "is_active": "true",  # a string: MetadataFilter rejects bool values
         "embedding_model": embed_model.model_name,
     },
 )
@@ -113,7 +112,7 @@ index = VectorStoreIndex.from_vector_store(vector_store, embed_model=embed_model
 filters = MetadataFilters(
     filters=[
         MetadataFilter(key="tenant_id", value=ctx.tenant_id, operator=FilterOperator.EQ),
-        MetadataFilter(key="is_active", value=True, operator=FilterOperator.EQ),
+        MetadataFilter(key="is_active", value="true", operator=FilterOperator.EQ),
         MetadataFilter(key="embedding_model", value=embed_model.model_name, operator=FilterOperator.EQ),
     ],
 )

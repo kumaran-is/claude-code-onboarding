@@ -1,7 +1,6 @@
 ---
 name: parallel-agents
 description: "Patterns for dispatching several Claude Code subagents in parallel (multi-perspective review, cross-domain features, parallel analysis) using only agents that exist in .claude/agents/. Use when coordinating 2+ agents. Plan-driven sequential work → subagent-driven-development."
-allowed-tools: Read, Glob, Grep
 metadata:
   triggers: comprehensive review, multi-perspective analysis, parallel agents, orchestrate agents, coordinate agents, run multiple agents, full audit, cross-domain implementation
   related-skills: subagent-driven-development, multi-agent-patterns, multi-agent-brainstorming, architecture-design
@@ -9,7 +8,7 @@ metadata:
   role: architect
   scope: design
   output-format: report
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
@@ -95,6 +94,8 @@ Load `references/workspace-agent-catalog.md` for full descriptions. Quick refere
 
 ## Orchestration Patterns
 
+`TeamCreate` is not offered in every session; without it dispatch plain sub-agents in parallel.
+
 Load `references/orchestration-patterns.md` for full pattern details.
 
 ### Pattern 1: Comprehensive Feature Review
@@ -136,12 +137,7 @@ silent-failure-hunter     → error handling in async code
 
 ### Pattern 4: Agentic AI System Review
 
-```
-agentic-ai-reviewer       → graph correctness, guardrails
-security-reviewer         → prompt injection, input validation
-rag-implementation-reviewer     → chunking, model pinning (if RAG used)
-silent-failure-hunter     → tool error handling
-```
+Pick reviewers from `.claude/SKILLS_GUIDE.md` → "Reviewer agents by domain" (it is the only routing table). AI, LLM, RAG and agent code needs `ai-security-reviewer` for prompt injection; ADK code uses `adk-reviewer`; Python uses `python-reviewer`.
 
 ---
 

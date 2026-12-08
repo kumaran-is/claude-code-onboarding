@@ -109,7 +109,7 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    status: Literal["ANSWERED", "TIMEOUT", "LIMIT_REACHED", "MODEL_UNAVAILABLE", "AGENT_ERROR"]
+    status: Literal["ANSWERED", "EMPTY_OR_BLOCKED", "TIMEOUT", "LIMIT_REACHED", "MODEL_UNAVAILABLE", "AGENT_ERROR"]
     message: str
     session_id: str
 
@@ -151,12 +151,17 @@ def failure_status(exc: Exception) -> FailureStatus:
     return "AGENT_ERROR"
 
 
+def is_blocked(event) -> bool:
+    """Safety block, MAX_TOKENS and similar: not an answer, even if some text arrived."""
+    return bool(event.error_code) or event.finish_reason not in (None, types.FinishReason.STOP)
+
+
 @router.post("/chat")
 async def chat(body: ChatRequest, request: Request, principal: PrincipalDep) -> ChatResponse:
     runner: Runner = request.app.state.runner
     settings: Settings = request.app.state.settings
     session = await owned_session(runner.session_service, principal, body.session_id)
-    text = ""
+    text, blocked = "", False
     try:
         async with asyncio.timeout(settings.agent_timeout_s):
             async for event in runner.run_async(
@@ -165,12 +170,16 @@ async def chat(body: ChatRequest, request: Request, principal: PrincipalDep) -> 
                 new_message=types.UserContent(parts=[types.Part(text=body.message)]),
                 run_config=RunConfig(max_llm_calls=settings.max_llm_calls),
             ):
+                blocked = blocked or (event.author == ROOT_AGENT and is_blocked(event))
                 if event.is_final_response() and event.author == ROOT_AGENT and event.content:
                     text = "".join(p.text for p in event.content.parts or [] if p.text)
     except Exception as exc:  # every failure maps to a typed status
         status = failure_status(exc)
         log_exception(logger, "agent_run_failed", exc, session_id=session.id, status=status)
         return ChatResponse(status=status, message="", session_id=session.id)
+    if blocked or not text:
+        logger.warning("agent_empty_or_blocked", session_id=session.id)
+        return ChatResponse(status="EMPTY_OR_BLOCKED", message="", session_id=session.id)
     return ChatResponse(status="ANSWERED", message=text, session_id=session.id)
 ```
 
@@ -200,6 +209,7 @@ async def stream(body: ChatRequest, request: Request, principal: PrincipalDep) -
     session = await owned_session(runner.session_service, principal, body.session_id)  # before streaming
 
     async def events() -> AsyncIterator[str]:
+        sent, blocked = False, False
         try:
             async with asyncio.timeout(settings.agent_timeout_s):
                 async for event in runner.run_async(
@@ -208,14 +218,20 @@ async def stream(body: ChatRequest, request: Request, principal: PrincipalDep) -
                     new_message=types.UserContent(parts=[types.Part(text=body.message)]),
                     run_config=RunConfig(streaming_mode=StreamingMode.SSE, max_llm_calls=settings.max_llm_calls),
                 ):
+                    blocked = blocked or (event.author == ROOT_AGENT and is_blocked(event))
                     if event.partial and event.author == ROOT_AGENT and event.content:
                         for part in event.content.parts or []:
                             if part.text:
+                                sent = True
                                 yield sse("content", {"text": part.text})
         except Exception as exc:
             status = failure_status(exc)
             log_exception(logger, "agent_stream_failed", exc, session_id=session.id, status=status)
             yield sse("error", {"code": status})  # no "done" after an error
+            return
+        if blocked or not sent:
+            logger.warning("agent_empty_or_blocked", session_id=session.id)
+            yield sse("error", {"code": "EMPTY_OR_BLOCKED"})  # the client discards partial text
             return
         yield sse("done", {"session_id": session.id})
 

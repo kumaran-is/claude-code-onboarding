@@ -1,7 +1,6 @@
 ---
 name: vector-database
-description: "Vector database work: pgvector schema and indexes (HNSW vs IVFFlat), Weaviate collections, embedding model selection and migration, re-embedding, RAG pipeline scaffolding. Use whenever vectors, embeddings or similarity search are involved. RAG architecture choices → rag-architect."
-allowed-tools: Read, Glob, Grep
+description: "pgvector and Weaviate schemas and indexes (HNSW/IVFFlat), embeddings, similarity search, re-embedding."
 metadata:
   triggers: pgvector, weaviate, embedding, vector search, RAG pipeline, semantic search, hybrid search, vector index, re-embedding, ANN index, HNSW, IVFFlat, quantization, INT8, product quantization, binary quantization, HNSW benchmark, vector memory, index benchmarking
   related-skills: weaviate, weaviate-cookbooks, agentic-ai-dev, database-schema-designer
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # Vector Database Skill
@@ -111,13 +110,13 @@ CREATE INDEX CONCURRENTLY documents_embedding_ivf ON documents
 ```sql
 BEGIN;
 SET LOCAL hnsw.ef_search = 100;          -- SET LOCAL: a plain SET leaks to the next request on a pooled connection
-SELECT d.id, d.title, 1 - (d.embedding <=> $1::vector) AS similarity
+SELECT d.id, d.title, 1 - (d.embedding <=> \$1::vector) AS similarity
 FROM documents d
-WHERE d.tenant_id = $2                   -- from the verified auth context
-  AND d.embedding_model = $3             -- active model only; never compare across models
+WHERE d.tenant_id = \$2                   -- from the verified auth context
+  AND d.embedding_model = \$3             -- active model only; never compare across models
   AND d.is_current
   AND d.embedding IS NOT NULL
-ORDER BY d.embedding <=> $1::vector
+ORDER BY d.embedding <=> \$1::vector
 LIMIT 10;
 COMMIT;
 ```

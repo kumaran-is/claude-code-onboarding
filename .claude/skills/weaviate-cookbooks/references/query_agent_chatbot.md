@@ -75,6 +75,8 @@ Keep these boundaries:
 - FastAPI async app with lifespan.
 - Async Weaviate client initialized in lifespan and closed on shutdown.
 - Query Agent service layer (`ask` + `ask_stream`).
+- Authentication: `/chat` and `/chat/stream` require a verified principal (they read your data and are billed); rate-limit them. Only a loopback-only local demo may skip this, and it must say so.
+- Collections come from the server's `COLLECTIONS` allowlist, never from the request. Multi-tenant collections: scope the agent to the principal's tenant (`QueryAgentCollectionConfig(name=..., tenant=principal.tenant_id)`), never a tenant sent by the client.
 - For async FastAPI backends, use `AsyncQueryAgent` (not `QueryAgent`) so `await agent.ask(...)` and `async for ... in agent.ask_stream(...)` work correctly.
 - Endpoints:
   - `GET /health`

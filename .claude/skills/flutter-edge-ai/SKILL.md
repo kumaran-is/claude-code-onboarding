@@ -1,7 +1,6 @@
 ---
 name: flutter-edge-ai
-description: "Use when deciding D0–D5 placement for Google AI Edge, LiteRT, LiteRT-LM, MediaPipe Tasks, Gemma or EmbeddingGemma local models, AICore or Gemini Nano, Apple Foundation Models, hybrid local/cloud intelligence, on-device specialized ML (image classification, object detection, OCR, local embeddings), model quantization (quantize), hardware acceleration, on-device model benchmark, local LLM model lifecycle, or Flutter on-device speech-to-text / STT / local transcription / on-device voice input (flutter_edge_ai_speech, speech_to_text, Whisper, Moonshine, Parakeet, VAD). Triggers: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma, EmbeddingGemma, AICore, Foundation Models, hybrid intelligence, local inference, on-device LLM, on-device ML, quantization, quantize, benchmark, Model Explorer, speech-to-text, STT, local transcription, on-device voice input, flutter_edge_ai_speech, speech_to_text, Whisper, Moonshine, Parakeet, VAD."
-allowed-tools: Read, Grep, Glob
+description: "On-device AI only (not cloud/backend): D0-D5 placement, LiteRT, LiteRT-LM, MediaPipe, Gemma, EmbeddingGemma, AICore/Gemini Nano, Apple Foundation Models, hybrid local/cloud, local inference, image classification, object detection, OCR, quantize, benchmark, model lifecycle, on-device speech-to-text/STT (Whisper, Moonshine, Parakeet, VAD)."
 metadata:
   triggers: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma, EmbeddingGemma, AICore, Gemini Nano, Foundation Models, hybrid intelligence, local inference, on-device LLM, on-device ML, quantization, quantize, benchmark, Model Explorer, model lifecycle, speech-to-text, STT, local transcription, on-device voice input, flutter_edge_ai_speech, speech_to_text, Whisper, Moonshine, Parakeet, VAD
   related-skills: flutter-mobile, ai-playbook, ai-decision-record, flutter-security-expert, accessibility-audit, ai-chat, eval-guide, voice-ai-development
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: document
-last-reviewed: "2026-12-07"
+  last-reviewed: "2026-12-07"
 ---
 
 ## Iron Law

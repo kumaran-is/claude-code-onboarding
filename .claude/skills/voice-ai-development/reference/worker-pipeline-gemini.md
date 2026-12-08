@@ -1,6 +1,6 @@
 # Worker Pipeline — Gemini Implementations + FastAPI Wiring
 
-Concrete workers for the base classes in `worker-pipeline.md` (BaseWorker, BaseTranscriber, BaseAgent, BaseSynthesizer) and the FastAPI WebSocket server that wires them. Execution evidence and the dependency boundary (google-adk 2.15.1 requires `google-genai>=2.34,<3`) are stated in the header of `worker-pipeline.md`; `StreamingConversation` and provider selection stay there.
+Concrete workers for the base classes in `worker-pipeline.md` (BaseWorker, BaseTranscriber, BaseAgent, BaseSynthesizer) and the FastAPI WebSocket server that wires them. Execution evidence and the dependency boundary (google-adk 2.15.1 requires `google-genai>=2.34,<3`) are stated in the header of `worker-pipeline.md`; `StreamingConversation` and provider selection stay there. The pipeline is half-duplex and non-interruptible.
 
 ---
 
@@ -27,8 +27,9 @@ class GeminiTranscriberWorker(BaseTranscriber):
     API shapes: gemini-live-api.md (verified against google-genai 3.6.1).
     """
 
-    def __init__(self, output_queue: asyncio.Queue, client: genai.Client, *, model: str) -> None:
-        super().__init__(output_queue=output_queue)
+    def __init__(self, output_queue: asyncio.Queue, client: genai.Client, *, model: str,
+                 client_cancels_echo: bool = False) -> None:
+        super().__init__(output_queue=output_queue, client_cancels_echo=client_cancels_echo)
         self._client = client
         self._model = model
         self._stack = contextlib.AsyncExitStack()
@@ -39,7 +40,7 @@ class GeminiTranscriberWorker(BaseTranscriber):
     async def connect(self) -> None:
         """Open the Live session (an async context manager). Call before start()."""
         config = types.LiveConnectConfig(
-            response_modalities=[types.Modality.TEXT],
+            response_modalities=[types.Modality.AUDIO],   # native-audio models: AUDIO only; reply audio ignored
             input_audio_transcription=types.AudioTranscriptionConfig(),
         )
         self._session = await self._stack.enter_async_context(
@@ -47,19 +48,25 @@ class GeminiTranscriberWorker(BaseTranscriber):
         )
         self._log.info("gemini_live_connected", model=self._model)
         self._receiver_task = asyncio.create_task(self._receive_loop())
+        self.watch(self._receiver_task)   # a dead receiver ends the session (BaseWorker.watch)
 
     async def _receive_loop(self) -> None:
         assert self._session is not None
+        parts: list[str] = []   # transcription arrives in increments: accumulate the utterance
         try:
             while True:  # receive() yields ONE model turn, then stops
                 async for msg in self._session.receive():
                     content = msg.server_content
                     heard = content.input_transcription if content else None
-                    if heard and heard.text and heard.text.strip():
-                        await self.output_queue.put(
-                            Transcription(message=heard.text.strip(), is_final=bool(heard.finished))
-                        )
-                        self._log.info("transcribed", chars=len(heard.text), final=bool(heard.finished))
+                    if heard and heard.text:
+                        parts.append(heard.text)
+                    final = bool((heard and heard.finished) or (content and content.turn_complete))
+                    text = "".join(parts).strip()
+                    if text and (final or (heard and heard.text)):
+                        await self.output_queue.put(Transcription(message=text, is_final=final))
+                        self._log.info("transcribed", chars=len(text), final=final)
+                    if final:
+                        parts.clear()
                     if msg.go_away is not None:
                         self._log.warning("gemini_live_go_away")   # orchestrator reconnects
                         return
@@ -164,7 +171,7 @@ class GeminiSynthesizerWorker(BaseSynthesizer):
         audio_bytes: bytes = parts[0].inline_data.data
         self._log.info("tts_synthesized", bytes=len(audio_bytes))
 
-        # Build message-up-to function for interrupt handling
+        # Partial-text estimate for a future cutoff path; the half-duplex orchestrator never calls it
         chars_per_second = len(text) / max(len(audio_bytes) / _BYTES_PER_SAMPLE / _SAMPLE_RATE, 0.001)
 
         def get_message_up_to(seconds: float) -> str:
@@ -308,11 +315,13 @@ class ADKAgentWorker(BaseAgent):
         system_prompt: str = "You are a helpful voice assistant. Keep responses concise.",
         *,
         gemini_model: str,                  # settings value — never a literal
+        user_id: str,                       # verified principal from admit(), never client-supplied
+        session_id: str,                    # server-issued conversation id (unique across processes)
     ) -> None:
         super().__init__(input_queue=input_queue, output_queue=output_queue)
         self._app_name = app_name
-        self._session_id = f"voice-session-{id(self)}"
-        self._user_id = "voice-user"
+        self._session_id = session_id
+        self._user_id = user_id
         self._log = log.bind(worker="ADKAgentWorker")
 
         self._agent = LlmAgent(

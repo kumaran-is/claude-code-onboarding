@@ -79,11 +79,14 @@ try {
   const result = performOperation();
   return { content: [{ type: "text", text: result }] };
 } catch (error) {
+  const correlationId = randomUUID(); // from node:crypto
+  logger.error({ errorType: error instanceof Error ? error.name : typeof error, correlationId }, "operation failed");
   return {
     isError: true,
     content: [{
       type: "text",
-      text: `Error: ${error.message}. Try using filter='active_only' to reduce results.`
+      // stable code + safe message: never the upstream error text
+      text: `OPERATION_FAILED (ref ${correlationId}). Try using filter='active_only' to reduce results.`
     }]
   };
 }

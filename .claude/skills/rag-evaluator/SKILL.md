@@ -1,7 +1,6 @@
 ---
 name: rag-evaluator
 description: Use when designing, building, or operating RAG evaluation — golden sets, retrieval metrics (Recall@K, NDCG, MRR), answer metrics (faithfulness, citation accuracy), LLM-as-judge setup and calibration, CI gates for RAG, eval at scale, production sampling, drift detection. Triggers on phrases like "evaluate RAG", "golden set", "RAG metrics", "RAGAS", "faithfulness evaluation", "regression test RAG", "RAG CI".
-allowed-tools: Read, Grep, Glob, Bash, Write, Edit
 metadata:
   triggers: evaluate RAG, golden set, RAG metrics, RAGAS, faithfulness evaluation, regression test RAG, RAG CI, context precision, judge calibration, abstention eval, citation quality
   related-skills: llm-evaluation, eval-guide, rag-architect, rag-debugger, vector-database
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: evaluation
   output-format: guidance
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # RAG Evaluation

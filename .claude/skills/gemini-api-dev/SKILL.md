@@ -1,7 +1,6 @@
 ---
 name: gemini-api-dev
-description: "Direct Gemini API development with google-genai (Python) and @google/genai (TypeScript). Use when building multimodal applications, function calling, structured output, context caching, embeddings, or code execution with Gemini models — without the ADK framework overhead."
-allowed-tools: Bash, Read, Write, Edit, WebFetch
+description: "Direct Gemini API (google-genai, @google/genai): multimodal, function calling, structured output, caching. Not ADK."
 metadata:
   triggers: Gemini API, google-genai, google-genai 3, @google/genai, multimodal, Gemini embeddings, context caching, code execution sandbox, Gemini function calling, Gemini structured output, direct Gemini, HttpRetryOptions, thinking_level
   related-skills: google-adk, agentic-ai-dev, python-dev, nestjs-api
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

@@ -23,9 +23,9 @@ Add four fields to every chunk's metadata:
 | Field | Type | Description |
 |---|---|---|
 | `document_version` | int | Monotonically increasing per document (1, 2, 3…) |
-| `effective_from` | date | Date this version became active |
-| `effective_to` | date \| null | Date this version was superseded (null = still current) |
-| `superseded_at` | timestamp \| null | When this chunk was replaced (null = current) |
+| `effective_from` | date | Date this version becomes active (may be in the future) |
+| `effective_to` | date \| null | First date this version no longer applies (exclusive; null = open) |
+| `superseded_at` | timestamp \| null | When the replacing version takes effect (null = nothing replaces it) |
 
 ### Stable Chunk ID Scheme with Versioning
 ```
@@ -42,28 +42,15 @@ Never reuse a chunk ID across versions. Old IDs must remain in the database for 
 **Always** filter to current chunks unless the query explicitly asks for historical content.
 
 ```python
-# Default filter — applied at the pre-filter chokepoint
-DEFAULT_VERSION_FILTER = {
-    "superseded_at": None,  # null = still current
-    "effective_to": None,   # null = no end date = still active
-}
-
-# Merge with tenant filter
+# Applied at the pre-filter chokepoint. Default = the version in force today; historical = at as_of_date.
 def build_filters(tenant_id: str, as_of_date: date | None = None) -> dict:
-    if as_of_date:
-        # Historical query — return version in effect at that date
-        return {
-            "tenant_id": tenant_id,
-            "effective_from": {"$lte": as_of_date},
-            "$or": [
-                {"effective_to": None},
-                {"effective_to": {"$gte": as_of_date}},
-            ]
-        }
-    # Default — current only
+    on = as_of_date or date.today()
     return {
         "tenant_id": tenant_id,
-        "superseded_at": None,
+        "$and": [
+            {"$or": [{"effective_from": None}, {"effective_from": {"$lte": on}}]},  # hides future versions
+            {"$or": [{"effective_to": None}, {"effective_to": {"$gt": on}}]},       # exclusive end
+        ],
     }
 ```
 
@@ -71,12 +58,13 @@ def build_filters(tenant_id: str, as_of_date: date | None = None) -> dict:
 ```sql
 -- Current version filter (default)
 WHERE tenant_id = $1
-  AND superseded_at IS NULL
+  AND (effective_from IS NULL OR effective_from <= current_date)
+  AND (effective_to IS NULL OR effective_to > current_date)
 
 -- Historical version filter (as_of_date query)
 WHERE tenant_id = $1
-  AND effective_from <= $2
-  AND (effective_to IS NULL OR effective_to >= $2)
+  AND (effective_from IS NULL OR effective_from <= $2)
+  AND (effective_to IS NULL OR effective_to > $2)
 ```
 
 ---
@@ -86,9 +74,11 @@ WHERE tenant_id = $1
 Versioned sources carry `doc_id` (stable), `doc_version` (monotonic), `effective_from`, `superseded_at`, `is_current`:
 
 ```text
-default filter:     is_current AND (effective_from IS NULL OR effective_from <= now)
+default filter:     (effective_from IS NULL OR effective_from <= now) AND (superseded_at IS NULL OR superseded_at > now)
 historical filter:  effective_from <= :as_of AND (superseded_at IS NULL OR superseded_at > :as_of)
 ```
+
+A stored `is_current` flag cannot express a future-dated change unless a scheduled job flips it; filter on the dates.
 
 - The default filter also excludes future-dated versions (`effective_from > now`).
 - Historical retrieval is an explicit path chosen by routing (`query-classification-taxonomy.md` §2), never the default.
@@ -144,26 +134,28 @@ When a document is updated, the old and new versions must be swapped atomically.
 ### Required Pattern
 ```python
 async def ingest_new_version(
+    tenant_id: str,                  # from the verified auth context
     document_id: str,
     new_content: bytes,
     effective_from: date,
     db: AsyncConnection,
 ) -> None:
     async with db.transaction():
-        # Step 1: Supersede ALL current chunks for this document
+        # Step 1: End the older versions when the new one STARTS, not now: a future-dated
+        # version must not hide the one still in force.
         await db.execute("""
             UPDATE rag_chunks
-            SET superseded_at = NOW(),
-                effective_to = $1
-            WHERE document_id = $2
-              AND superseded_at IS NULL
-        """, effective_from, document_id)
+            SET superseded_at = $1::date,
+                effective_to = $1::date
+            WHERE tenant_id = $2 AND document_id = $3
+              AND (effective_to IS NULL OR effective_to > $1::date)
+        """, effective_from, tenant_id, document_id)
 
         # Step 2: Get new document version number
         new_version = await db.fetchval("""
             SELECT COALESCE(MAX(document_version), 0) + 1
-            FROM rag_chunks WHERE document_id = $1
-        """, document_id)
+            FROM rag_chunks WHERE tenant_id = $1 AND document_id = $2
+        """, tenant_id, document_id)
 
         # Step 3: Insert new chunks (same transaction)
         new_chunks = chunk_document(new_content)
@@ -172,10 +164,10 @@ async def ingest_new_version(
             await db.execute("""
                 INSERT INTO rag_chunks
                   (chunk_id, document_id, document_version, text, embedding,
-                   effective_from, effective_to, superseded_at, ...)
-                VALUES ($1, $2, $3, $4, $5, $6, NULL, NULL, ...)
+                   effective_from, effective_to, superseded_at, tenant_id, ...)
+                VALUES ($1, $2, $3, $4, $5, $6, NULL, NULL, $7, ...)
             """, chunk_id, document_id, new_version, chunk.text, chunk.embedding,
-                effective_from)
+                effective_from, tenant_id)
 
     # Transaction commits both steps atomically — no window of inconsistency
 ```
@@ -224,7 +216,7 @@ CREATE TABLE rag_chunks (
     embedding_model   varchar(100) NOT NULL,
     effective_from    date,
     effective_to      date,          -- NULL = no end date / still active
-    superseded_at     timestamptz,   -- NULL = current version
+    superseded_at     timestamptz,   -- when the replacing version takes effect; NULL = not replaced
     content_hash      varchar(64),
     source_uri        varchar(500),
     created_at        timestamptz DEFAULT NOW()
@@ -232,8 +224,7 @@ CREATE TABLE rag_chunks (
 
 -- Indexes for common filter patterns
 CREATE INDEX rag_chunks_current_idx
-    ON rag_chunks (tenant_id, document_id)
-    WHERE superseded_at IS NULL;
+    ON rag_chunks (tenant_id, document_id, effective_to);   -- "current" depends on today: not a partial index
 
 CREATE INDEX rag_chunks_historical_idx
     ON rag_chunks (tenant_id, effective_from, effective_to)
@@ -259,21 +250,32 @@ Erasure is **not** supersession: superseded versions still hold the text. An era
 ### Step 1 — one database transaction: tombstone, delete, outbox, audit
 ```sql
 -- $1 = tenant_id (from the verified auth context), $2 = document_id
-WITH tomb AS (
-    INSERT INTO erasure_tombstones (tenant_id, document_id) VALUES ($1, $2)
+WITH held AS (
+    SELECT 1 FROM legal_holds
+    WHERE tenant_id = $1 AND document_id = $2 AND released_at IS NULL
+), tomb AS (
+    INSERT INTO erasure_tombstones (tenant_id, document_id)
+    SELECT $1, $2 WHERE NOT EXISTS (SELECT 1 FROM held)
     ON CONFLICT DO NOTHING                       -- ingestion skips tombstoned ids
 ), gone AS (
     DELETE FROM rag_chunks WHERE tenant_id = $1 AND document_id = $2   -- every version
+      AND NOT EXISTS (SELECT 1 FROM held)
     RETURNING chunk_id
 ), outbox AS (
     INSERT INTO erasure_outbox (tenant_id, document_id, chunk_ids)
     SELECT $1, $2, coalesce(array_agg(chunk_id), '{}') FROM gone
+    HAVING NOT EXISTS (SELECT 1 FROM held)
 )
 INSERT INTO deletion_audit_log (tenant_id, document_id, deleted_chunk_count, reason)
-SELECT $1, $2, count(*), 'erasure_request' FROM gone
-RETURNING deleted_chunk_count;
+SELECT $1, $2, count(*),
+       CASE WHEN EXISTS (SELECT 1 FROM held) THEN 'legal_hold' ELSE 'erasure_request' END
+FROM gone
+RETURNING deleted_chunk_count, reason;
 ```
-`DELETE … RETURNING COUNT(*)` is invalid ("aggregate functions are not allowed in RETURNING") — count rows from a CTE instead. Verified on PG16 with RLS forced and a non-owner role: 3 of 3 `t1` rows deleted across versions, the other tenant's row with the same `document_id` untouched, outbox row created with the 3 chunk ids. The audit row stores ids and counts only — never the erased text.
+Anything that places a hold must lock against this statement (for example both take `pg_advisory_xact_lock` on the document first), or a hold committed mid-erasure is missed.
+
+
+`DELETE … RETURNING COUNT(*)` is invalid ("aggregate functions are not allowed in RETURNING") — count rows from a CTE instead. Verified on PG16 with RLS forced and a non-owner role, before the `legal_holds` branch was added: 3 of 3 `t1` rows deleted across versions, the other tenant's row with the same `document_id` untouched, outbox row created with the 3 chunk ids. The statement with the hold check was re-run on PGlite (no RLS): held → nothing deleted and a `legal_hold` audit row; released → deleted. The audit row stores ids and counts only — never the erased text.
 
 ### Step 2 — a retryable worker drains the outbox
 External stores are not inside the database transaction. A worker (idempotent, retried with backoff, alert on age) for each outbox row:

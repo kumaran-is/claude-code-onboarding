@@ -10,7 +10,7 @@ For event-driven workloads, add custom endpoints to `fast_api_app.py`. The ADK `
 
 ```python
 # fast_api_app.py
-import asyncio, base64, json, uuid
+import asyncio, base64, json, os, uuid
 import structlog
 from fastapi import FastAPI, Request, HTTPException
 from google.adk.agents import RunConfig
@@ -19,6 +19,8 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 from my_agent.agent import root_agent  # ADK convention: agent.py defines root_agent
+from my_agent.event_claims import event_claims  # durable claim store, see "Event idempotency" below
+from my_agent.logging import log_exception  # python-observability.md §2
 
 APP_NAME = "my_agent"
 
@@ -28,10 +30,12 @@ _trigger_runner = Runner(
     agent=root_agent, app_name=APP_NAME, session_service=_trigger_session_service,
 )
 
-app: FastAPI = get_fast_api_app(agents_dir=..., session_service_uri=...,)
+app: FastAPI = get_fast_api_app(  # `web` has no default
+    agents_dir=os.environ["AGENTS_DIR"], session_service_uri=os.environ["SESSION_SERVICE_URI"], web=False,
+)
 
 logger = structlog.get_logger(__name__)
-TRIGGER_TIMEOUT_S = 60.0   # below the subscription ack deadline / BQ timeout
+TRIGGER_TIMEOUT_S = 60.0   # keep below ack_deadline_seconds (90) and the BQ timeout
 TRIGGER_MAX_LLM_CALLS = 20
 
 
@@ -49,7 +53,37 @@ async def _run_agent(message_text: str, user_id: str = "trigger") -> list:
         ):
             events.append(event)
     return events
+
+
+async def _run_once(event_id: str, message_text: str, user_id: str) -> None:
+    """A redelivered finished event is a no-op; a concurrent delivery gets 409 and is retried later."""
+    if not event_id:
+        raise HTTPException(status_code=400, detail={"error_code": "EVENT_ID_MISSING"})
+    state = await event_claims.claim(event_id)  # "claimed" | "busy" | "done"
+    if state == "done":
+        return
+    if state == "busy":
+        raise HTTPException(status_code=409, detail={"error_code": "EVENT_IN_PROGRESS"})
+    try:
+        await _run_agent(message_text, user_id=user_id)
+    except BaseException:
+        await event_claims.release(event_id)  # let the redelivery run it
+        raise
+    await event_claims.complete(event_id)
 ```
+
+### Event idempotency
+
+`event_claims` must be shared by all instances (an in-process set does not dedupe across Cloud Run). On PostgreSQL, `claim` is one atomic statement; a row returned means `"claimed"`, otherwise read `done_at` to answer `"done"` or `"busy"`. `complete` sets `done_at`; `release` deletes the unfinished row.
+
+```sql
+INSERT INTO processed_events (event_id, claimed_at) VALUES ($1, now())
+ON CONFLICT (event_id) DO UPDATE SET claimed_at = now()
+  WHERE processed_events.done_at IS NULL AND processed_events.claimed_at < now() - interval '90 seconds'
+RETURNING event_id;
+```
+
+A crash between a tool's effect and `complete` still redelivers, so every side-effecting tool also passes the event id downstream as its idempotency key.
 
 > **Production hardening:** Add an `asyncio.Semaphore` to cap concurrent invocations. Model retries are configured once in the client (`HttpRetryOptions`, `gemini-api-dev` skill) — do not stack another retry loop on top of the broker's redelivery.
 >
@@ -71,7 +105,9 @@ async def trigger_pubsub(request: Request):
 
     message_id = msg.get("messageId", "")
     try:
-        await _run_agent(text, user_id=body.get("subscription", "pubsub"))
+        await _run_once(message_id, text, user_id=body.get("subscription", "pubsub"))
+    except HTTPException:
+        raise
     except Exception as exc:
         log_exception(logger, "pubsub_trigger_failed", exc, message_id=message_id)
         # non-2xx on purpose: Pub/Sub redelivers; configure a dead-letter topic for poison messages
@@ -91,7 +127,7 @@ resource "google_pubsub_subscription" "trigger" {
       audience              = google_cloud_run_v2_service.app.uri
     }
   }
-  ack_deadline_seconds = 30
+  ack_deadline_seconds = 90   # above TRIGGER_TIMEOUT_S, or a slow run is redelivered while it still runs
   retry_policy {
     minimum_backoff = "10s"
     maximum_backoff = "60s"
@@ -124,10 +160,13 @@ async def trigger_eventarc(request: Request):
         text = json.dumps(body)
 
     source = body.get("source") or request.headers.get("ce-source", "eventarc")
+    event_id = request.headers.get("ce-id") or body.get("id") or body.get("message", {}).get("messageId", "")
     try:
-        await _run_agent(text, user_id=source)
+        await _run_once(event_id, text, user_id=source)
+    except HTTPException:
+        raise
     except Exception as exc:
-        log_exception(logger, "eventarc_trigger_failed", exc, event_id=request.headers.get("ce-id", ""))
+        log_exception(logger, "eventarc_trigger_failed", exc, event_id=event_id)
         raise HTTPException(status_code=500, detail={"error_code": "AGENT_RUN_FAILED"}) from None
     return {"status": "ok"}
 ```

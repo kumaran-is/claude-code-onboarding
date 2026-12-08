@@ -104,7 +104,7 @@ async def relay_model_to_client(session: live.AsyncSession, client: ClientChanne
             content = msg.server_content
             if content is None:
                 continue
-            if content.interrupted:               # barge-in: client drops unplayed audio
+            if content.interrupted:               # provider cut the turn: your client must drop unplayed audio
                 await client.send_event("interrupted")
                 continue
             if msg.data:
@@ -179,4 +179,4 @@ Log fields: `error_type`, `code`, `status`, mime type, byte count, duration, att
 
 Voice names come from the provider's prebuilt-voice list (the docs list about 30; their examples use names such as `Kore` and `Puck`). Do not hard-code a list here: it changes. Steer style through the system instruction ("speak calmly and briefly"). Custom voices, if your provider offers them, have their own consent and licensing requirements: check the provider's voices API docs before using one.
 
-Framework wiring: LangGraph → `voice-langgraph-integration.md`; ADK → `voice-adk-integration.md`; worker pipeline with interrupts → `worker-pipeline.md`, `interrupt-handling.md`.
+Framework wiring: LangGraph → `voice-langgraph-integration.md`; ADK → `voice-adk-integration.md`; half-duplex, non-interruptible worker pipeline → `worker-pipeline.md`; interrupt design (not implemented) → `interrupt-handling.md`.

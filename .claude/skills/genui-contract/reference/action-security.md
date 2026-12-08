@@ -44,7 +44,7 @@ So the SDK check is a structural gate, not a policy gate. The server still needs
 
 ## Tenant isolation and human approval (tested shape)
 
-The sandbox shared backend (21 LIVE-PROTOCOL tests) enforces, in order: bearer identity → surface owned by the caller's tenant (`404 SURFACE_NOT_FOUND` for another tenant's surface or a missing one) → role → strict context schema (`422`) → HITL. A sensitive `form.submit` never executes: it returns an `ApprovalRequest` surface whose text the server writes. `approval.approve` must come from an approver in the same tenant who is not the requester (`403 APPROVAL_SELF`), for a pending request id the server issued (`404` for forged or other-tenant ids), and only once (`409` on replay). Removing the HITL branch or the idempotency store made their tests fail.
+The sandbox shared backend (21 LIVE-PROTOCOL tests) enforces, in order: bearer identity → surface owned by the caller's tenant (`404 SURFACE_NOT_FOUND` for another tenant's surface or a missing one) → role → strict context schema (`422`) → HITL. A sensitive `form.submit` never executes: it returns an `ApprovalForm` surface whose text the server writes. `approval.approve` must come from an approver in the same tenant who is not the requester (`403 APPROVAL_SELF`), for a pending request id the server issued (`404` for forged or other-tenant ids), and only once (`409` on replay). Removing the HITL branch or the idempotency store made their tests fail.
 
 ## Authorization comes from the server, never the model
 

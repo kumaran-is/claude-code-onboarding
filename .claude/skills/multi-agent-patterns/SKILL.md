@@ -1,7 +1,6 @@
 ---
 name: multi-agent-patterns
 description: "Architectural reference for multi-agent system design — covers Supervisor/Orchestrator, Peer-to-Peer/Swarm, and Hierarchical patterns with token economics, context isolation strategies, consensus mechanisms, and failure mitigation. Primary use: building production LangGraph/LangChain/ADK agents and designing Claude Code agent orchestration."
-allowed-tools: Read, Glob, Grep
 metadata:
   triggers: multi-agent architecture, design multi-agent system, supervisor pattern, swarm architecture, coordinate agents, agent handoffs, parallel agent execution, context isolation, agent orchestration design
   related-skills: agentic-ai-dev, google-adk, subagent-driven-development, parallel-agents, architecture-design
@@ -9,7 +8,7 @@ metadata:
   role: architect
   scope: design
   output-format: architecture
-last-reviewed: "2026-11-26"
+  last-reviewed: "2026-11-26"
 ---
 
 ## Iron Law

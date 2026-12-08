@@ -3,7 +3,6 @@ name: mcp-tool-validator
 description: "Validate every tool of an MCP server end-to-end after a change (tools/list, tools/call, rebuild, health check, fix-and-retest loop) before a PR. Use when building, modifying or deploying an MCP server. Not for non-MCP APIs or unit tests; MCP server design lives in mcp-builder."
 metadata:
   triggers: MCP server, MCP tools, tool validation, tools/list, tools/call, validate MCP tools, MCP redeploy and re-test
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
 ---
 
 # MCP Tool Validator
@@ -15,6 +14,8 @@ Works for both **single-repo** and **monorepo** layouts. Override the defaults t
 ## Iron Law
 
 Never report an MCP server as working because it started: list the tools (`tools/list`), call every one (`tools/call`) and show each result. A tool that was not called is NOT RUN, never PASS.
+
+Calls are real: run only against a disposable test backend with seeded fixtures, never production. The client refuses a non-loopback `SERVER_URL` (exit 5) unless `MCP_ALLOW_REMOTE=1`, and calls only tools annotated `readOnlyHint` or `destructiveHint: false`; others, including un-annotated ones, are reported NOT RUN (run is RED) unless `MCP_ALLOW_DESTRUCTIVE=1`.
 
 ## Configuration defaults (override per project)
 

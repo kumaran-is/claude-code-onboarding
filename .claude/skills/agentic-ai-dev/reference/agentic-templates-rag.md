@@ -101,9 +101,9 @@ Query routing + document grading + web search fallback. The agent decides whethe
 ```python
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Literal
 
-from langchain_core.messages import AIMessage
 from langgraph.graph import END, StateGraph
 from pydantic import BaseModel, Field
 
@@ -111,6 +111,20 @@ from ..state import RAGState
 from ...core.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+class ScopedRAGState(RAGState):
+    org_id: str    # set by the route from the verified principal, never by the model or request body
+    status: Literal["OK", "INSUFFICIENT_EVIDENCE"]
+    attempts: int  # Pattern 3 regenerate counter
+
+
+async def scoped_retrieve(retriever, query: str, org_id: str) -> list:
+    """Pattern 1's scope rule for async retrieval; Patterns 2, 3, 5 and 6 all go through it."""
+    if not org_id:
+        raise PermissionError("org_id required")
+    docs = await retriever.ainvoke(query, org_id=org_id)  # the retriever filters by org_id
+    return [d for d in docs if (d.metadata or {}).get("acl") == org_id]  # post-check: untagged is dropped
 
 
 class RouteDecision(BaseModel):
@@ -125,8 +139,15 @@ class GradeDocuments(BaseModel):
     is_relevant: Literal["yes", "no"] = Field(description="Is this document relevant to the query?")
 
 
-def build_agentic_rag(llm, retriever, web_search_tool, checkpointer=None):
-    """Build an agentic RAG graph with query routing and document grading."""
+def build_agentic_rag(
+    llm, retriever, web_search_tool, checkpointer=None,
+    web_egress_allowed: Callable[[str, str], bool] | None = None,
+):
+    """Build an agentic RAG graph with query routing and document grading.
+
+    The query leaves your boundary on web fallback, so it is denied unless `web_egress_allowed(org_id, query)`
+    (tenant policy plus your PII/secret check) says yes.
+    """
 
     structured_router = llm.with_structured_output(RouteDecision)
     structured_grader = llm.with_structured_output(GradeDocuments)
@@ -141,9 +162,9 @@ def build_agentic_rag(llm, retriever, web_search_tool, checkpointer=None):
         logger.info("rag_route", source=decision.source, query_len=len(query))
         return {"query": query}
 
-    async def retrieve_node(state: RAGState) -> dict:
+    async def retrieve_node(state: ScopedRAGState) -> dict:
         """Retrieve documents from vector store."""
-        docs = await retriever.ainvoke(state["query"])
+        docs = await scoped_retrieve(retriever, state["query"], state.get("org_id", ""))
         return {"documents": [{"content": d.page_content, "metadata": d.metadata} for d in docs]}
 
     async def grade_documents_node(state: RAGState) -> dict:
@@ -160,8 +181,11 @@ def build_agentic_rag(llm, retriever, web_search_tool, checkpointer=None):
         logger.info("rag_graded", total=len(state["documents"]), relevant=len(relevant_docs))
         return {"documents": relevant_docs}
 
-    async def web_search_node(state: RAGState) -> dict:
-        """Fall back to web search when vectorstore results are insufficient."""
+    async def web_search_node(state: ScopedRAGState) -> dict:
+        """Fall back to web search when vectorstore results are insufficient and egress policy allows."""
+        if not (web_egress_allowed and web_egress_allowed(state["org_id"], state["query"])):
+            logger.info("rag_web_egress_denied")
+            return {"status": "INSUFFICIENT_EVIDENCE", "generation": ""}
         results = await web_search_tool.ainvoke(state["query"])
         web_docs = [{"content": r, "metadata": {"source": "web"}} for r in results]
         return {"documents": [*state["documents"], *web_docs]}
@@ -188,7 +212,7 @@ def build_agentic_rag(llm, retriever, web_search_tool, checkpointer=None):
         return "generate" if state.get("documents") else "__end__"
 
     # --- Graph ---
-    graph = StateGraph(RAGState)
+    graph = StateGraph(ScopedRAGState)
     graph.add_node("route", route_query_node)
     graph.add_node("retrieve", retrieve_node)
     graph.add_node("grade", grade_documents_node)
@@ -220,13 +244,36 @@ class AnswerGrade(BaseModel):
     is_useful: Literal["yes", "no"] = Field(description="Does this answer address the question?")
 
 
+MAX_ATTEMPTS = 2  # generations per question, then abstain
+
+
 def build_self_rag(llm, retriever, checkpointer=None):
-    """Self-RAG: generate, check hallucination, check usefulness, retry if needed."""
+    """Self-RAG: generate, check hallucination, check usefulness; bounded retry, then abstain."""
 
     grounded_checker = llm.with_structured_output(HallucinationGrade)
     answer_checker = llm.with_structured_output(AnswerGrade)
 
-    async def check_hallucination_node(state: RAGState) -> dict:
+    async def start_node(state: ScopedRAGState) -> dict:
+        # reset per turn: a checkpointed thread must not inherit the last turn's counter
+        return {"query": state["messages"][-1].content, "attempts": 0}
+
+    async def retrieve_node(state: ScopedRAGState) -> dict:
+        docs = await scoped_retrieve(retriever, state["query"], state.get("org_id", ""))
+        return {"documents": [{"content": d.page_content, "metadata": d.metadata} for d in docs]}
+
+    async def generate_node(state: ScopedRAGState) -> dict:
+        context = "\n\n".join(doc["content"] for doc in state["documents"])
+        response = await llm.ainvoke([
+            {"role": "system", "content": "Answer using ONLY the user-supplied context. Do not invent facts."},
+            {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {state['query']}"},
+        ])
+        # not appended to messages until it passes both checks
+        return {"generation": response.content, "attempts": state["attempts"] + 1}
+
+    async def abstain_node(state: ScopedRAGState) -> dict:
+        return {"status": "INSUFFICIENT_EVIDENCE", "generation": ""}
+
+    async def check_hallucination_node(state: ScopedRAGState) -> dict:
         context = "\n".join(doc["content"] for doc in state["documents"])
         grade = await grounded_checker.ainvoke([
             {"role": "system", "content": "Is this answer grounded in the documents?"},
@@ -234,47 +281,94 @@ def build_self_rag(llm, retriever, checkpointer=None):
         ])
         return {"is_grounded": grade.is_grounded == "yes"}
 
-    async def check_answer_node(state: RAGState) -> dict:
+    async def check_answer_node(state: ScopedRAGState) -> dict:
         grade = await answer_checker.ainvoke([
             {"role": "system", "content": "Does this answer address the original question?"},
             {"role": "user", "content": f"Question: {state['query']}\nAnswer: {state['generation']}"},
         ])
         if grade.is_useful == "no":
-            return {"messages": [AIMessage(content="Let me search for more information...")]}
-        return {}
+            return {"status": "INSUFFICIENT_EVIDENCE", "generation": ""}
+        return {"status": "OK", "messages": [AIMessage(content=state["generation"])]}
 
-    def hallucination_router(state: RAGState) -> str:
-        if not state["is_grounded"]:
-            logger.warning("hallucination_detected", query_len=len(state["query"]))
-            return "retrieve"  # Re-retrieve and regenerate
-        return "check_answer"
+    def after_retrieve(state: ScopedRAGState) -> str:
+        return "generate" if state["documents"] else "abstain"
 
-    # Compose into graph with: retrieve → grade → generate → check_hallucination → check_answer → END
+    def hallucination_router(state: ScopedRAGState) -> str:
+        if state["is_grounded"]:
+            return "check_answer"
+        logger.warning("hallucination_detected", attempts=state["attempts"])
+        return "retrieve" if state["attempts"] < MAX_ATTEMPTS else "abstain"
+
+    graph = StateGraph(ScopedRAGState)
+    graph.add_node("start", start_node)
+    graph.add_node("retrieve", retrieve_node)
+    graph.add_node("generate", generate_node)
+    graph.add_node("check_hallucination", check_hallucination_node)
+    graph.add_node("check_answer", check_answer_node)
+    graph.add_node("abstain", abstain_node)
+    graph.add_edge(START, "start")
+    graph.add_edge("start", "retrieve")
+    graph.add_conditional_edges("retrieve", after_retrieve, ["generate", "abstain"])
+    graph.add_edge("generate", "check_hallucination")
+    graph.add_conditional_edges("check_hallucination", hallucination_router, ["check_answer", "retrieve", "abstain"])
+    graph.add_edge("check_answer", END)
+    graph.add_edge("abstain", END)
+    return graph.compile(checkpointer=checkpointer)
 ```
+
+Imports and `ScopedRAGState` / `scoped_retrieve` are Pattern 2's (add `from langchain_core.messages import AIMessage` and `START`).
 
 ## Pattern 4: Graph RAG
 
 Entity-relationship queries using a graph database (Neo4j).
 
 ```python
-async def graph_rag_retrieve(query: str, graph_db, llm) -> list[dict]:
-    """Use LLM to generate Cypher query, then retrieve from Neo4j."""
-    cypher_prompt = f"""Generate a Cypher query for Neo4j to answer: {query}
-    Schema: (Person)-[:WORKS_AT]->(Company), (Person)-[:KNOWS]->(Person)
-    Return ONLY the Cypher query."""
+import asyncio
+from typing import Literal
 
-    cypher = await llm.ainvoke([{"role": "user", "content": cypher_prompt}])
-    results = graph_db.query(cypher.content)
+from pydantic import BaseModel, Field
+
+# Code owns every query. The model only picks one and supplies a value; it never writes Cypher.
+CYPHER_TEMPLATES = {
+    "colleagues": (
+        "MATCH (:Person {name: $name, tenant_id: $tenant_id})-[:WORKS_AT]->(c:Company {tenant_id: $tenant_id})"
+        "<-[:WORKS_AT]-(other:Person {tenant_id: $tenant_id}) "
+        "RETURN other.name AS name, c.name AS company LIMIT 25"
+    ),
+    "contacts": (
+        "MATCH (:Person {name: $name, tenant_id: $tenant_id})-[:KNOWS]->(other:Person {tenant_id: $tenant_id}) "
+        "RETURN other.name AS name LIMIT 25"
+    ),
+}
+
+
+class GraphLookup(BaseModel):
+    template: Literal["colleagues", "contacts"]
+    name: str = Field(min_length=1, max_length=200)
+
+
+async def graph_rag_retrieve(query: str, tenant_id: str, graph_db, llm) -> list[dict]:
+    """tenant_id comes from the verified token, never from the model or the request body."""
+    lookup = await llm.with_structured_output(GraphLookup).ainvoke([
+        {"role": "system", "content": "Choose the lookup that answers the question and extract the person's name."},
+        {"role": "user", "content": query},
+    ])
+    params = {"name": lookup.name, "tenant_id": tenant_id}
+    results = await asyncio.to_thread(graph_db.query, CYPHER_TEMPLATES[lookup.template], params)
     return [{"content": str(r), "metadata": {"source": "graph_db"}} for r in results]
 ```
+
+Connect with a read-only database role. Do not execute model-written Cypher, even read-only: it can cross tenants.
 
 ## Pattern 5: HyDE RAG
 
 Hypothetical Document Embeddings — generate a hypothetical answer, embed it, use for retrieval.
 
 ```python
-async def hyde_retrieve(query: str, llm, embeddings, vector_store) -> list:
+async def hyde_retrieve(query: str, org_id: str, llm, embeddings, vector_store) -> list:
     """HyDE: Generate hypothetical document, use its embedding for retrieval."""
+    if not org_id:
+        raise PermissionError("org_id required")
     # Step 1: Generate hypothetical answer
     hypothetical = await llm.ainvoke([
         {"role": "system", "content": "Write a detailed paragraph that would answer this question."},
@@ -285,7 +379,9 @@ async def hyde_retrieve(query: str, llm, embeddings, vector_store) -> list:
     hyde_embedding = await embeddings.aembed_query(hypothetical.content)
 
     # Step 3: Search vector store with hypothetical embedding
-    docs = vector_store.similarity_search_by_vector(hyde_embedding, k=5)
+    # `filter=` syntax differs per vector store; the post-check holds even if the store ignores it
+    found = await vector_store.asimilarity_search_by_vector(hyde_embedding, k=5, filter={"acl": org_id})
+    docs = [d for d in found if (d.metadata or {}).get("acl") == org_id]
     logger.info("hyde_retrieved", doc_count=len(docs))
     return docs
 ```
@@ -300,7 +396,7 @@ class QueryDecomposition(BaseModel):
     sub_queries: list[str] = Field(min_length=1, max_length=4, description="2–4 simpler sub-queries")
 
 
-async def multi_step_retrieve(query: str, llm, retriever) -> list:
+async def multi_step_retrieve(query: str, org_id: str, llm, retriever) -> list:
     """Decompose query → parallel retrieval → merge results."""
     import asyncio
 
@@ -312,7 +408,7 @@ async def multi_step_retrieve(query: str, llm, retriever) -> list:
     ])
 
     # Step 2: Parallel retrieval
-    tasks = [retriever.ainvoke(sq) for sq in decomposition.sub_queries]
+    tasks = [scoped_retrieve(retriever, sq, org_id) for sq in decomposition.sub_queries]
     all_results = await asyncio.gather(*tasks)
 
     # Step 3: Deduplicate and merge

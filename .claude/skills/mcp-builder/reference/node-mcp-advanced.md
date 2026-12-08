@@ -93,21 +93,25 @@ export function registerOrderPrompts(server: McpServer): void {
 In 2026-07-28 a server never sends its own request to the client. A `tools/call`, `prompts/get` or `resources/read` handler **returns** `inputRequired(...)` (`resultType: "input_required"`); the client gathers the answer and **retries the same call** with `inputResponses` (SEP-2322). The 2025-era push APIs (`ctx.mcpReq.elicitInput`, `requestSampling`) throw on a 2026-07-28 request.
 
 ```typescript
-import { acceptedContent, inputRequired, inputResponse, McpServer, type CallToolResult, type InputRequiredResult } from '@modelcontextprotocol/server';
+import { acceptedContent, inputRequired, inputResponse, McpServer, requireScopes, type CallToolResult, type InputRequiredResult } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
+import { principalFrom } from './auth.js'; // security-core.md
+import { hashArgs, type ApprovalVerifier } from './approvals.js'; // security-middleware-attacks.md §2
 
 const Confirm = z.object({ confirm: z.boolean() });
-declare function cancelOrder(id: string): Promise<void>;
+declare function cancelOrder(tenantId: string, id: string): Promise<void>;
 
-export function registerCancel(server: McpServer): void {
+export function registerCancel(server: McpServer, approvals: ApprovalVerifier): void {
   server.registerTool(
     'orders_cancel',
     {
-      description: 'Cancel an order. Asks the user to confirm before cancelling.',
-      inputSchema: z.object({ order_id: z.string() }),
+      description: 'Cancel an order. Requires an approval token for this exact call; also asks the user to confirm.',
+      inputSchema: z.object({ order_id: z.string(), approval_token: z.string().max(2048).optional() }).strict(),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+      scopeChallenge: requireScopes('orders:cancel'),
     },
-    async ({ order_id }, ctx): Promise<CallToolResult | InputRequiredResult> => {
+    async ({ order_id, approval_token }, ctx): Promise<CallToolResult | InputRequiredResult> => {
+      const principal = principalFrom(ctx.http?.authInfo); // identity from the verified token, fails closed
       // 1. A declined or cancelled prompt ends the call. Without this check the client re-asks until maxRounds.
       const view = inputResponse(ctx.mcpReq.inputResponses, 'confirm');
       if (view.kind === 'elicit' && view.action !== 'accept') {
@@ -121,14 +125,23 @@ export function registerCancel(server: McpServer): void {
       if (!answer.confirm) {
         return { isError: true, content: [{ type: 'text', text: `User said no; ${order_id} was not cancelled.` }] };
       }
-      await cancelOrder(order_id);
+      // 3. The elicitation answer is UX, not proof. The server-verified grant authorizes the effect.
+      const refusal = approvals.verify(
+        approval_token,
+        { subject: principal.subject, tenantId: principal.tenantId, tool: 'orders_cancel', argsHash: hashArgs({ order_id }) },
+        Math.floor(Date.now() / 1000),
+      );
+      if (refusal) {
+        return { isError: true, content: [{ type: 'text', text: `APPROVAL_REQUIRED: ${refusal}; ${order_id} was not cancelled.` }] };
+      }
+      await cancelOrder(principal.tenantId, order_id); // tenant-scoped; audit before it (security-middleware-attacks.md §2)
       return { content: [{ type: 'text', text: `Cancelled ${order_id}` }] };
     },
   );
 }
 ```
 
-Verified (client declares `capabilities: { elicitation: { form: {} } }` and handles `elicitation/create`):
+Verified for the elicitation round trip, before the scope and grant checks were added (client declares `capabilities: { elicitation: { form: {} } }` and handles `elicitation/create`):
 
 | Connection | Accept + yes | Decline |
 |---|---|---|

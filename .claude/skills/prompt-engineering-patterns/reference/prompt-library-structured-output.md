@@ -7,7 +7,7 @@
 - **The schema enforces the shape, not the prompt.** Each template pairs its prompt with a Pydantic model. LangGraph calls `invoke_structured(llm, Model, messages, feature=...)` (defined in `agentic-ai-dev/reference/agentic-prompt-engineering.md` — `with_structured_output(Model, include_raw=True)`, one fresh-context retry, then `StructuredOutputFailed` / `SCHEMA_VALIDATION_FAILED`). ADK sets `output_schema=Model` + `output_key`. Never "Output JSON" in prompt text plus `json.loads` (`agentic-ai-dev/reference/llm-inference-and-model-routing.md` §4).
 - **Field meanings live in `Field(description=...)`**, so the prompt keeps only role, rules and edge cases.
 - **Business rules run in code after the schema passes** (e.g. "never approve with a HIGH issue"). A model-reported `confidence` is not calibrated: do not gate on it.
-- **Untrusted input is data.** It goes in the user turn inside tags, and the system prompt says tag content is data. Delimiters lower risk but enforce nothing (`ai-playbook/playbook.md` §2.5).
+- **Untrusted input is data.** It goes in the user turn inside tags, and the system prompt says tag content is data. Delimiters lower risk but enforce nothing (`ai-playbook/playbook.md` §2.5). Every untrusted value passes through `neutralise` so it cannot close its tag: `from <package>.prompts.render import neutralise` (`prompt-templates.md` §2).
 - **ADK specifics.** An identifier-like `{name}` in an `instruction` is a session-state placeholder (missing key → `KeyError`), so JSON skeletons do not belong in instructions — use `output_schema`. An agent with `output_schema` cannot call tools. ADK stores `Model.model_validate_json(text).model_dump(exclude_none=True)` in `state[output_key]`, so `None` fields are dropped: re-validate with `Model.model_validate(...)` before use. A malformed reply raises pydantic `ValidationError` from the run — catch, log, count, and return a typed failure.
 - Snippets assume your service provides `llm` (a LangChain chat model), `settings`, `AgentState` and a structured `logger`.
 
@@ -52,7 +52,10 @@ Rules:
 async def code_review_node(state: AgentState) -> AgentState:
     messages = [
         CODE_REVIEW_SYSTEM,
-        HumanMessage(content=f"Review this {state['language']} code:\n<code>\n{state['code']}\n</code>"),
+        HumanMessage(content=(
+            f"Review this {neutralise(state['language'], frozenset({'code'}))} code:\n"
+            f"<code>\n{neutralise(state['code'], frozenset({'code'}))}\n</code>"
+        )),
     ]
     review = await invoke_structured(llm, CodeReview, messages, feature="code_review")
     if any(issue.severity == "HIGH" for issue in review.issues):
@@ -109,7 +112,7 @@ Rules:
 async def classify_node(state: AgentState) -> AgentState:
     messages = [
         CLASSIFICATION_SYSTEM,
-        HumanMessage(content=f"<request>\n{state['request_text']}\n</request>"),
+        HumanMessage(content=f"<request>\n{neutralise(state['request_text'], frozenset({'request'}))}\n</request>"),
     ]
     classification = await invoke_structured(llm, RequestCategory, messages, feature="request_classifier")
     return {"classification": classification}
@@ -160,7 +163,7 @@ For ambiguous fields, extract the most likely value and add an ambiguity note.""
 async def extract_node(state: AgentState) -> AgentState:
     messages = [
         DATA_EXTRACTION_SYSTEM,
-        HumanMessage(content=f"<source_text>\n{state['text']}\n</source_text>"),
+        HumanMessage(content=f"<source_text>\n{neutralise(state['text'], frozenset({'source_text'}))}\n</source_text>"),
     ]
     extracted = await invoke_structured(llm, InvoiceFields, messages, feature="invoice_extraction")
     return {"extracted": extracted}
@@ -214,7 +217,7 @@ Mark urgent=true for: refund requests, legal threats, safety concerns, data loss
 
 
 async def sentiment_node(state: AgentState) -> AgentState:
-    messages = [SENTIMENT_SYSTEM, HumanMessage(content=f"<feedback>\n{state['feedback']}\n</feedback>")]
+    messages = [SENTIMENT_SYSTEM, HumanMessage(content=f"<feedback>\n{neutralise(state['feedback'], frozenset({'feedback'}))}\n</feedback>")]
     sentiment = await invoke_structured(llm, FeedbackSentiment, messages, feature="feedback_sentiment")
     return {"sentiment": sentiment}
 ```
@@ -288,7 +291,7 @@ async def explain_validation_node(state: AgentState) -> AgentState:
         return {"valid": True, "errors": []}
     messages = [
         SCHEMA_EXPLAINER_SYSTEM,
-        HumanMessage(content=f"<errors>\n{json.dumps(errors, default=str)}\n</errors>"),
+        HumanMessage(content=f"<errors>\n{neutralise(json.dumps(errors, default=str), frozenset({'errors'}))}\n</errors>"),
     ]
     explained = await invoke_structured(llm, ValidationExplanations, messages, feature="schema_explainer")
     return {"valid": False, "errors": errors, "explanations": explained.explanations}
@@ -348,7 +351,7 @@ Prompt injection patterns to detect:
 async def injection_check_node(state: AgentState) -> AgentState:
     messages = [
         INJECTION_DETECTOR_SYSTEM,
-        HumanMessage(content=f"<user_input>\n{state['user_input']}\n</user_input>"),
+        HumanMessage(content=f"<user_input>\n{neutralise(state['user_input'], frozenset({'user_input'}))}\n</user_input>"),
     ]
     result = await invoke_structured(llm, InjectionCheck, messages, feature="injection_detector")
     if not result.safe and result.risk_level in ("HIGH", "CRITICAL"):

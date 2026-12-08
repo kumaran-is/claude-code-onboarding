@@ -60,7 +60,7 @@ embedding_profile: {model: <id>, version: <v>, dimensions: <n>, chunking_version
 ### A2. Chunking
 - [ ] Overlap per the canonical rule in `rag-architect/SKILL.md`: ~10–15% for size-based splitters; 0 allowed on natural boundaries with parent/neighbour expansion.
 - [ ] Final chunk ≤ reranker input limit minus the longest expected query (often 512 tokens total — check your reranker), applied after overlap; a unit test runs the chunker over the largest fixture document and asserts the cap.
-- [ ] Chunk ids are stable: hash(doc_id, section path, local ordinal) — never a document-global index; Weaviate object uuid = `generate_uuid5(chunk_id)` so retries overwrite.
+- [ ] Chunk ids are stable: hash(scope_id, doc_id, section path, local ordinal), plus `doc_version` for version-supersede corpora (without it the new generation overwrites the history) — never a document-global index; Weaviate object uuid = `generate_uuid5(chunk_id)` so retries overwrite.
 - [ ] `chunking_method`, `extraction_method` (text layer / OCR tier), parser/chunker/normalizer versions stored per chunk.
 
 ### A3. Schema decided at create time
@@ -77,7 +77,7 @@ embedding_profile: {model: <id>, version: <v>, dimensions: <n>, chunking_version
 
   | Mechanism | How | Choose when |
   |---|---|---|
-  | Version-supersede | Mark the prior generation `is_current=false, superseded_at=now`, then write the new generation | Documents are versioned; history must stay queryable; store lacks unique constraints |
+  | Version-supersede | Write the new generation, then end the prior one at the new `effective_from` (`superseded_at`; `is_current=false` only once that date has passed) | Documents are versioned; history must stay queryable; store lacks unique constraints |
   | Content-hash upsert | Unique key on `(scope_id, source_id, chunk_hash)` | Store enforces uniqueness cheaply; history not needed |
 
   A failed ingest retries the **whole** sequence and converges. The swap between generations is atomic or filtered, so two "current" generations never answer the same query.

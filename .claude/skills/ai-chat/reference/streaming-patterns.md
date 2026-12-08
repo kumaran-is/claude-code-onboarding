@@ -448,7 +448,14 @@ class StreamedMessageWidget extends ConsumerWidget {
             MaterialUiCompatibilityBridge(
               child: legacy.Material(
                 type: legacy.MaterialType.transparency,
-                child: MarkdownBody(data: message.content, selectable: true),
+                child: MarkdownBody(
+                  data: message.content,
+                  selectable: true,
+                  // The default builder fetches any model-chosen URL (zero-click exfiltration):
+                  // show the alt text instead. Links stay inert unless you add onTapLink; if you
+                  // do, open only https: and mailto: URLs.
+                  imageBuilder: (uri, title, alt) => Text(alt ?? ''),
+                ),
               ),
             ),
             if (message.isStreaming) ...[

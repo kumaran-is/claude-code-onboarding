@@ -1,8 +1,8 @@
 ---
 name: rag-review
 model: opus
-description: "End-to-end RAG pipeline audit across 8 stages (ingestion, versioning, embedding/indexing, routing, retrieval/reranking, generation/abstention, security, eval/observability). Use for \"review/audit RAG\" or a pre-merge RAG check. Not for diagnosing one failure (rag-debugger)."
-allowed-tools: Read, Glob, Grep
+description: "Audit a whole RAG pipeline across 8 stages before merge (/rag-review). Not one failure."
+argument-hint: "[pipeline path]"
 metadata:
   triggers: review RAG pipeline, audit RAG, RAG E2E review, is this RAG production ready, check RAG implementation, RAG pre-merge review, review this RAG code
 ---
@@ -20,6 +20,99 @@ This skill is the single source of truth for "what does a production-grade RAG p
 **For human users:** Invoke `/rag-review` for an E2E audit. For deeper review, dispatch `@rag-implementation-reviewer` — it auto-loads this skill.
 
 **For agents consuming this skill:** Walk the 8 stages in order. For every check, cite the file:line of the authoritative reference. Don't manufacture findings — if a stage is clean, say so in one line.
+
+## Audit procedure (`/rag-review`)
+
+**Request:** $ARGUMENTS
+
+### Phase 1: Discover the implementation
+
+Walk the repo and identify:
+- Where is the RAG pipeline code? (`rag/`, `retrieval/`, `pipeline/`, `agents/`, or similar)
+- **Which selectable framework?** (`google-adk` / `llamaindex` / `langchain`; custom Python is compatibility-only)
+- What vector DB is used? (check imports: pgvector, weaviate, qdrant, pinecone, chroma)
+- What embedding model and reranker, if any?
+- Where is the generation prompt template? Is there a second synthesizer (LlamaIndex query engine **and** ADK/LangGraph generate)?
+- Hosted LlamaParse / `llama_cloud` without an approval record?
+- Is there an audit log?
+- Is there an eval directory with a golden set?
+
+If the structure is unclear, ask the user once to point at the main pipeline entry point.
+
+### Phase 2: Run the checklist
+
+Apply the 8-stage checklist below. For each check, classify as:
+- ✅ **Present** — implemented correctly with evidence
+- ⚠️ **Partial** — exists but incomplete or misconfigured
+- ❌ **Missing** — not present
+- ❓ **Unknown** — couldn't determine from available code
+
+For every ❌ or ⚠️ finding, cite **file:line** as evidence. No generic advice without a code reference.
+
+### Phase 3: Output a structured report
+
+```markdown
+# RAG Pipeline Audit
+
+**Repo:** {{repo-name}}
+**Date:** {{today}}
+**Stack detected:** {{framework | vector DB | embedding model | reranker | LLM}}
+
+## Summary
+
+- ✅ Present: N of total
+- ⚠️ Partial: N
+- ❌ Missing: N
+- ❓ Unknown: N
+
+## 🔴 Critical (BLOCK)
+
+### C1. {{Finding title}}
+**Stage:** {{stage number and name}}
+**Status:** ❌ Missing / ⚠️ Partial
+**Evidence:** `path/to/file.py:42` — [paste the problematic code]
+**Issue:** [one sentence — why this is a production risk]
+**Fix:** [concrete code change or pattern]
+**Reference:** `rag-review/SKILL.md Stage {{stage}} check {{#}}`
+
+## 🟠 High (NEEDS_REVIEW — fix before merge)
+
+### H1. {{Finding title}}
+[same structure as Critical]
+
+## 🟡 Medium (NEEDS_REVIEW — recommend)
+
+[same structure]
+
+## 🟢 Low (APPROVE with note)
+
+[brief list — no full structure needed for Low]
+
+## Recommended next 3 PRs (priority order)
+
+1. **{{PR title}}** — fixes {{finding IDs}}; effort S/M/L
+2. ...
+3. ...
+
+VERDICT: [APPROVE | NEEDS_REVIEW | BLOCK] — CRITICAL: N | HIGH: N | MEDIUM: N | LOW: N
+```
+
+### Phase 4: Offer follow-ups
+
+After delivering the report, offer:
+- Draft the top-priority fix as a PR-ready change
+- Run `/rag-debug` traces for specific failing queries
+- Scaffold missing eval setup via `/rag-eval-init`
+- Dispatch `@rag-security-reviewer` for a deeper security audit on Stage 7 findings
+
+### Style notes
+
+- Cite file:line for every finding — no generic advice without evidence
+- Severity matters: a missing audit log is 🟠 High; a post-filter on security is 🔴 Critical
+- If a stage is clean, say so in one line — don't pad the report
+- Mark ❓ Unknown and ask ONE clarifying question rather than guessing
+
+Use instead when: `/rag-debug` — one failing query; `/rag-design` — no pipeline yet, choose the architecture (ADR); `/rag-eval-init` — the eval gate is missing.
 
 ## Severity rubric
 
@@ -66,7 +159,7 @@ Cross-refs: `rag-architect/references/versioning-and-freshness.md`, `rag-archite
 | 2.3 | Stable chunk IDs enable clean upsert — changed chunk updates in place, does not create duplicate vector | 🔴 | `incremental-ingestion-guide.md §3` |
 | 2.4 | Soft-delete: removed chunks set `is_active=false`; retrieval filters `WHERE is_active = true` | 🔴 | `incremental-ingestion-guide.md §4` |
 | 2.5 | Version fields stored per chunk: `embedding_model`, `chunker_version`, `parser_version`, `normalizer_version` | 🟠 | `incremental-ingestion-guide.md §5` |
-| 2.6 | Versioning metadata: `effective_from`, `effective_to`, `superseded_at` — default retrieval filter `superseded_at IS NULL` | 🟠 | `versioning-and-freshness.md §2–3` |
+| 2.6 | Versioning metadata: `effective_from`, `effective_to`, `superseded_at` — default retrieval filter returns the version in force today (`effective_from <= now` AND `superseded_at IS NULL OR > now`); a future-dated version neither shows early nor hides the current one | 🟠 | `versioning-and-freshness.md §2–3` |
 | 2.7 | New document version supersession runs in a single atomic transaction (marks old superseded + inserts new together) | 🔴 | `versioning-and-freshness.md §5` |
 | 2.8 | Historical query detection implemented — temporal keywords trigger `effective_from`/`effective_to` filter instead of current-only filter | 🟡 | `versioning-and-freshness.md §4` |
 | 2.10 | Deletion meets the source `deletion_sla` and ends with a probe query that no longer retrieves the content; legal hold overrides deletion and is recorded; ACL revocation stops retrieval within `acl_sync_sla` (tested) | 🔴 | `versioning-and-freshness.md §8`, `rag-ingest-checklist.md` §E |
@@ -301,4 +394,4 @@ Every finding carries severity, evidence (`file:line` + quoted code) and a remed
 
 ## Maintenance note
 
-When a new reference file is added to any sibling skill (`rag-architect`, `rag-evaluator`, `rag-security-reviewer`, `vector-database`, `rag-debugger`), update the corresponding stage table here in the same PR. The skill is the single point of update; the consuming agent (`rag-implementation-reviewer`) and command (`/rag-review`) inherit automatically via `skills:` frontmatter.
+When a new reference file is added to any sibling skill (`rag-architect`, `rag-evaluator`, `rag-security-reviewer`, `vector-database`, `rag-debugger`), update the corresponding stage table here in the same PR. The skill is the single point of update; the consuming agent (`rag-implementation-reviewer`) inherits automatically via `skills:` frontmatter.

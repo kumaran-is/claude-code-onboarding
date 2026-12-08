@@ -73,7 +73,7 @@ Text content block with optional usage hint for semantic styling.
   "id": "price-label",
   "component": {
     "type": "Text",
-    "literalString": "Price includes breakfast and Wi-Fi",
+    "text": {"literalString": "Price includes breakfast and Wi-Fi"},
     "usageHint": "body"
   }
 }
@@ -86,7 +86,7 @@ Data binding example — content from reactive data model:
   "id": "checkin-date",
   "component": {
     "type": "Text",
-    "path": "/reservation/date",
+    "text": {"path": "/reservation/date"},
     "usageHint": "body"
   }
 }
@@ -94,8 +94,7 @@ Data binding example — content from reactive data model:
 
 | Field | Type | Values |
 |-------|------|--------|
-| `literalString` | string | Static text value |
-| `path` | string | JSON Pointer into the reactive data model |
+| `text` | value object | `{"literalString": "..."}` (static) or `{"path": "/..."}` (JSON Pointer into the reactive data model) |
 | `usageHint` | string | `h1`, `h2`, `h3`, `h4`, `h5`, `h6`, `body` |
 
 **Angular/daisyUI mapping:** `<p>`, `<h1>`–`<h6>` based on `usageHint`
@@ -119,6 +118,8 @@ Standalone image with URL and optional sizing.
 | Property | Type | Required | Description |
 |----------|------|----------|-------------|
 | `url` | value object | Yes | Image URL — `{"literalString": "..."}` or `{"path": "/..."}` |
+
+| `alt` | value object | No | Renderer extension: text alternative. Omit only for decorative images (renders `alt=""`) |
 
 **Angular/daisyUI mapping:** `<img>` with `alt` attribute enforced
 

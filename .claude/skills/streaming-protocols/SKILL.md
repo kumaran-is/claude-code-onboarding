@@ -1,7 +1,6 @@
 ---
 name: streaming-protocols
-description: "Use when designing or debugging streaming in AI systems — SSE, NDJSON, HTTP Streaming, WebSocket, MCP transport, or A2UI transport. Covers the three-layer mental model, bidirectionality, real-world wire formats (OpenAI, Anthropic, MCP), production pitfalls (proxy buffering, compression, reconnection), the server-side stream lifecycle (disconnect cancels the model call, one terminal frame, no action on partial output, WebSocket auth before accept), and the decision guide for which protocol to use when."
-allowed-tools: Read, Grep, Glob, Bash, WebFetch
+description: "SSE, NDJSON, WebSocket, MCP and A2UI transports: design, buffering, cancellation, auth."
 metadata:
   triggers: SSE, server-sent events, client disconnect, stream cancellation, terminal frame, NDJSON, HTTP streaming, WebSocket, streaming protocol, MCP transport, streamable HTTP, bidirectional streaming, traceparent, streaming AI, token streaming
   related-skills: a2ui-angular, mcp-builder, agentic-ai-dev, ai-chat, voice-ai-development
@@ -9,7 +8,7 @@ metadata:
   role: reference
   scope: architecture
   output-format: guidance
-last-reviewed: "2026-11-22"
+  last-reviewed: "2026-11-22"
 ---
 
 # Streaming Protocols for AI Systems

@@ -95,24 +95,7 @@ After parallel agents complete:
 
 **When to use:** Any LangGraph, LangChain, or Google ADK agent implementation.
 
-**Step-by-step:**
-
-```
-1. agentic-ai-reviewer
-   "Review [file list] for agent correctness.
-   Check: graph structure, guardrails, iteration limits, cost efficiency."
-
-2. security-reviewer
-   "Review [file list] for prompt injection and agentic AI security risks.
-   Check: input sanitization, tool output validation, privilege escalation."
-
-3. rag-implementation-reviewer (only if RAG components present)
-   "Review [file list] for RAG pipeline correctness.
-   Check: embedding model pinned, chunking justified, reranking present, null guards."
-
-4. silent-failure-hunter
-   "Review [file list] for swallowed exceptions in tool calls and LLM API invocations."
-```
+Pick reviewers from `.claude/SKILLS_GUIDE.md` → "Reviewer agents by domain" (it is the only routing table). AI, LLM, RAG and agent code needs `ai-security-reviewer` for prompt injection; ADK code uses `adk-reviewer`; Python uses `python-reviewer`.
 
 ---
 

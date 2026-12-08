@@ -1,7 +1,7 @@
 # Agentic AI Core Templates
 
 FastAPI entry point, agent routes, base state and request models for a LangGraph / LangChain v1 service.
-The lifespan, the invoke route below and the stream route in `agentic-streaming-hitl.md` were executed together, copied from these code blocks, on langchain 1.5.2, langgraph 1.2.24, langgraph-checkpoint-postgres 3.2.1, FastAPI 0.165.0 (Starlette 1.10.0), PostgreSQL 18.7 and Python 3.14.10, driven with httpx2 2.16.2 and a scripted fake model (not live). Results: `ruff` and `mypy --strict` clean, 7 tests passing (OK answer with scope injected from `context=`, recursion limit, timeout, principal-bound threads, SSE framing with one terminal event and no tool output, no exception text in responses, stream or logs, negative control for the old checkpointer snippet). Negative controls: an unscoped thread key and an unmapped `GraphRecursionError` each fail their test.
+The lifespan, the invoke route below and the stream route in `agentic-streaming-hitl.md` were executed together, copied from these code blocks, on langchain 1.5.2, langgraph 1.2.24, langgraph-checkpoint-postgres 3.2.1, FastAPI 0.165.0 (Starlette 1.10.0), PostgreSQL 18.7 and Python 3.14.10, driven with httpx2 2.16.2 and a scripted fake model (not live). Results: `ruff` and `mypy --strict` clean, 7 tests passing (OK answer with scope injected from `context=`, recursion limit, timeout, principal-bound threads, SSE framing with one terminal event and no tool output, no exception text in responses, stream or logs, negative control for the old checkpointer snippet). Negative controls: an unscoped thread key and an unmapped `GraphRecursionError` each fail their test. The readiness pool (`app.state.db_pool`) was added after that run: the route was executed with the database down (503) and with a stub pool (200), not against a live PostgreSQL.
 
 Generic FastAPI concerns are NOT repeated here; use the Phase 2 references:
 - Auth dependency (verified token → principal): `python-dev/reference/fastapi-auth-security.md` §4 and `fastapi-authorization-boundaries.md`.
@@ -20,6 +20,7 @@ from typing import Any
 from fastapi import FastAPI
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.store.postgres.aio import AsyncPostgresStore
+from psycopg_pool import AsyncConnectionPool
 
 from .agents.graphs.support_agent import build_support_agent
 from .api.routes import agent, health
@@ -44,9 +45,11 @@ def create_app(app_settings: Settings | None = None, build: GraphFactory = defau
         async with (
             AsyncPostgresSaver.from_conn_string(cfg.checkpoint_db_uri) as checkpointer,
             AsyncPostgresStore.from_conn_string(cfg.checkpoint_db_uri) as store,
+            AsyncConnectionPool(cfg.checkpoint_db_uri, min_size=1, max_size=2, open=False) as db_pool,
         ):
             await checkpointer.setup()   # idempotent migrations; or run once from a deploy job
             await store.setup()
+            app.state.db_pool = db_pool  # used by /health/ready
             app.state.graph = build(checkpointer, store)
             app.state.settings = cfg
             yield

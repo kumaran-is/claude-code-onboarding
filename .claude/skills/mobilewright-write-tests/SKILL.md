@@ -1,9 +1,7 @@
 ---
 name: mobilewright-write-tests
 description: "Turn an explored native iOS or Android flow into deterministic Mobilewright tests using @mobilewright/test locators, fixtures and local CI. Use when writing smoke, acceptance or regression tests for a native app, converting a Mobile Next MCP or mobilewright-cli session into TypeScript tests, or adding an opt-in Mobilewright job."
-allowed-tools: Read, Grep, Glob, Write, Edit
 license: Apache-2.0
-last-reviewed: "2026-12-05"
 metadata:
   provenance: "mobilewright@1.0.0 skills/mobilewright-write-tests/SKILL.md (Apache-2.0)"
   upstream: "https://github.com/mobile-next/mobilewright/blob/v1.0.0/packages/mobilewright/skills/mobilewright-write-tests/SKILL.md"
@@ -11,6 +9,7 @@ metadata:
   triggers: "@mobilewright/test, write mobilewright tests, mobilewright.config.ts, mobilewright test"
   role: specialist
   scope: testing
+  last-reviewed: "2026-12-05"
 ---
 
 ## Iron Law

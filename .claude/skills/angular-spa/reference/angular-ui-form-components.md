@@ -65,20 +65,16 @@ This prevents "angry forms" (showing errors before the user finishes typing) whi
 | **On Blur** | Standard data-entry forms (recommended default) | `fb.group({...}, { updateOn: 'blur' })` |
 | **On Change** | Real-time constraint enforcement (password strength) | `fb.group({...}, { updateOn: 'change' })` |
 | **Debounced** | Async validation (username availability check) | `updateOn: 'change'` + `debounceTime(300)` on `valueChanges` |
-| **Progressive** | Complex long forms where UX research matters | Start with blur; add `.valueChanges` listener after first error per field |
+| **Progressive** | Complex long forms where UX research matters | Default `updateOn: 'change'`; show a field's error only once it is `touched` |
 
 ### Progressive Enhancement Implementation
 
+No subscription is needed: validators already run on every change, so gate only the *display* on `touched`. Never call `updateValueAndValidity()` inside that control's own `valueChanges`: it emits again and recurses until the stack overflows.
+
 ```typescript
-// After the form group is touched (first submit attempt):
-// switch individual fields to live validation
-setupProgressiveValidation(): void {
-  Object.keys(this.form.controls).forEach(key => {
-    const ctrl = this.form.get(key)!;
-    ctrl.valueChanges.subscribe(() => {
-      if (ctrl.touched) ctrl.updateValueAndValidity();
-    });
-  });
+protected hasError(field: string): boolean {
+  const control = this.form.get(field);
+  return !!control && control.invalid && control.touched; // silent until first blur, then live
 }
 ```
 
@@ -617,8 +613,8 @@ export class FileUploadComponent {
 ```
 Flow:
 1. Client requests presigned URL from your backend  POST /api/upload/presigned-url
-2. Backend generates GCS signed URL with 15-min expiry, returns { uploadUrl, objectKey }
-3. Client PUTs file directly to GCS using uploadUrl  (no backend bandwidth used)
+2. Backend generates GCS signed URL with 15-min expiry, returns { uploadUrl, uploadHeaders, objectKey }
+3. Client PUTs file to GCS using uploadUrl + uploadHeaders  (no backend bandwidth used)
 4. Client notifies backend of completion             POST /api/upload/confirm
 ```
 
@@ -628,11 +624,12 @@ import {
 } from '@angular/core';
 import { HttpClient, HttpEventType, HttpErrorResponse, HttpHeaders, HttpRequest } from '@angular/common/http';
 
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4'];
-const MAX_SIZE_BYTES = 500 * 1024 * 1024; // 500 MB
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_SIZE_BYTES = 100 * 1024 * 1024; // 100 MB — keep in step with the server limit
 
 interface PresignedUrlResponse {
   uploadUrl: string;   // GCS signed URL — PUT directly to this
+  uploadHeaders: Record<string, string>; // signed headers — send exactly these on the PUT
   objectKey: string;   // GCS object path — send back on confirm
   expiresAt: string;   // ISO timestamp — warn user if upload stalls
 }
@@ -643,7 +640,7 @@ interface PresignedUrlResponse {
     <div class="space-y-4">
       <input
         type="file"
-        accept=".jpg,.jpeg,.png,.webp,.mp4"
+        accept=".jpg,.jpeg,.png,.webp"
         class="file-input w-full"
         [disabled]="state() === 'uploading'"
         (change)="onFileSelected($event)"
@@ -715,7 +712,7 @@ export class GcsUploadComponent {
       return;
     }
     if (file.size > MAX_SIZE_BYTES) {
-      this.validationError.set(`File exceeds 500 MB limit.`);
+      this.validationError.set(`File exceeds 100 MB limit.`);
       return;
     }
     this.selectedFile.set(file);
@@ -734,11 +731,11 @@ export class GcsUploadComponent {
       contentType: file.type,
       size: file.size
     }).subscribe({
-      next: ({ uploadUrl, objectKey }) => {
+      next: ({ uploadUrl, uploadHeaders, objectKey }) => {
         this.state.set('uploading');
         // Step 2: PUT directly to GCS — no backend bandwidth used
         const req = new HttpRequest('PUT', uploadUrl, file, {
-          headers: new HttpHeaders({ 'Content-Type': file.type }),
+          headers: new HttpHeaders(uploadHeaders),
           reportUploadProgress: true
         });
         this.http.request(req).subscribe({
@@ -777,7 +774,7 @@ export class GcsUploadComponent {
   `reportProgress` is deprecated in v22. The default v22 backend is `FetchBackend`, which cannot report
   upload progress and **throws** when `reportUploadProgress` is set: an app with upload progress must
   register `provideHttpClient(withXhr())` (browser only; XHR on the server is deprecated).
-- For GCS PUT: set `Content-Type` header to match what was used when generating the signed URL — mismatch causes 403
+- For GCS PUT: send exactly the `uploadHeaders` the server returned (content type and signed size range) — a missing or different header causes 403
 - Client-side type/size validation is UX only — the backend endpoint MUST also validate both before issuing a presigned URL
 - Never log or store the presigned URL — it is a credential valid for 15 minutes
 
@@ -790,7 +787,7 @@ export class GcsUploadComponent {
 ## Form Field Component
 
 ```typescript
-import { Component, input, computed } from '@angular/core';
+import { Component, input } from '@angular/core';
 
 @Component({
   selector: 'app-form-field',
@@ -810,28 +807,21 @@ import { Component, input, computed } from '@angular/core';
       </label>
       <ng-content></ng-content>
       @if (errorMessage()) {
-        <label class="label">
-          <span class="label text-error" role="alert">{{ errorMessage() }}</span>
-        </label>
-      }
-      @if (hint() && !errorMessage()) {
-        <label class="label">
-          <span class="label text-base-content/60">{{ hint() }}</span>
-        </label>
+        <p class="label text-error" role="alert" [id]="inputId() + '-error'">{{ errorMessage() }}</p>
+      } @else if (hint()) {
+        <p class="label text-base-content/60" [id]="inputId() + '-hint'">{{ hint() }}</p>
       }
     </div>
   `,
 })
 export class FormFieldComponent {
+  /** Must equal the projected control's `id`; error and hint get `<id>-error` / `<id>-hint`. */
+  inputId = input.required<string>();
   label = input.required<string>();
   hint = input<string>('');
   labelAlt = input<string>('');
   required = input<boolean>(false);
   errorMessage = input<string | null>(null);
-
-  protected readonly inputId = computed(() =>
-    `field-${this.label().toLowerCase().replace(/\s+/g, '-')}-${Math.random().toString(36).slice(2, 9)}`
-  );
 }
 ```
 
@@ -850,18 +840,21 @@ import { FormFieldComponent } from './form-field.component';
   imports: [ReactiveFormsModule, FormFieldComponent],
   template: `
     <form [formGroup]="form" (ngSubmit)="onSubmit()" class="space-y-4">
-      <app-form-field label="Full Name" [required]="true" [errorMessage]="getError('name')">
-        <input type="text" formControlName="name"
+      <app-form-field inputId="contact-name" label="Full Name" [required]="true" [errorMessage]="getError('name')">
+        <input type="text" id="contact-name" formControlName="name"
+          [attr.aria-describedby]="hasError('name') ? 'contact-name-error' : null"
           class="input w-full" [class.input-error]="hasError('name')" />
       </app-form-field>
 
-      <app-form-field label="Email" [required]="true" [errorMessage]="getError('email')">
-        <input type="email" formControlName="email"
+      <app-form-field inputId="contact-email" label="Email" [required]="true" [errorMessage]="getError('email')">
+        <input type="email" id="contact-email" formControlName="email"
+          [attr.aria-describedby]="hasError('email') ? 'contact-email-error' : null"
           class="input w-full" [class.input-error]="hasError('email')" />
       </app-form-field>
 
-      <app-form-field label="Message" [required]="true" [errorMessage]="getError('message')" labelAlt="Max 500 chars">
-        <textarea formControlName="message"
+      <app-form-field inputId="contact-message" label="Message" [required]="true" [errorMessage]="getError('message')" labelAlt="Max 500 chars">
+        <textarea id="contact-message" formControlName="message"
+          [attr.aria-describedby]="hasError('message') ? 'contact-message-error' : null"
           class="textarea w-full h-32" [class.textarea-error]="hasError('message')"></textarea>
       </app-form-field>
 

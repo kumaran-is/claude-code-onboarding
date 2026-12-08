@@ -1,7 +1,6 @@
 ---
 name: gpd-release-flow
 description: "End-to-end Google Play release with the gpd CLI: AAB upload, edit lifecycle, track publishing, staged rollout, promotion, halt and rollback. Use when shipping an Android build. Not for App Store (asc-release-flow)."
-allowed-tools: Bash, Read
 metadata:
   triggers: Google Play release, upload AAB, gpd publish, staged rollout, production release, promote track, edit lifecycle, Play Store release, internal track, beta to production
   related-skills: gpd-cli-usage, gpd-id-resolver, gpd-submission-health, gpd-betagroups, gpd-build-lifecycle
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: commands
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # Release Flow (Google Play)
@@ -17,6 +16,8 @@ last-reviewed: "2026-03-15"
 ## Iron Law
 
 **NEVER RELEASE TO PRODUCTION WITHOUT RUNNING `gpd-submission-health` PREFLIGHT CHECKS AND VALIDATING THE EDIT FIRST**
+
+**Human approval required for every production-track write** (release, promote, each rollout step, halt, rollback, and committing an edit that touches production): show package, version code, current and target rollout fraction, then wait for an explicit "approved" for that one step. `--confirm` and a passing preflight are not approval. Builds, status lookups and internal/alpha/beta work need none.
 
 Always use a new version code per upload. Use `--dry-run` before destructive operations. Run `gpd publish edit validate` before committing.
 
@@ -35,6 +36,7 @@ gpd publish release --package com.example.app --track internal --status complete
 
 ### Promote between tracks
 ```bash
+# Production target: human approval first
 gpd publish promote --package com.example.app --from-track beta --to-track production
 ```
 

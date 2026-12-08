@@ -1,7 +1,6 @@
 ---
 name: gpd-submission-health
 description: "Preflight Google Play releases with the gpd CLI: edit validation, version code, listing and screenshot completeness, deobfuscation mapping, policy declarations. Use before a production release or after a failed one."
-allowed-tools: Bash, Read
 metadata:
   triggers: Play Store submission, production release check, gpd preflight, submission health, edit validate, release not valid, missing screenshots, policy declaration, deobfuscation mapping, gpd submit
   related-skills: gpd-cli-usage, gpd-id-resolver, gpd-release-flow, gpd-metadata-sync
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: commands
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # GPD Submission Health
@@ -40,6 +39,8 @@ The full 6-step checklist with commands is in `reference/submission-preflight-ch
 > For full commands for each step: Read `reference/submission-preflight-checklist.md`
 
 ## Submit to production
+**Human approval required** (`gpd-release-flow`): show package, version code and rollout fraction, then wait for an explicit "approved".
+
 ```bash
 gpd publish release --package com.example.app --track production --status inProgress --version-code 123
 ```

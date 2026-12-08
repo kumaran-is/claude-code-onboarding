@@ -1,12 +1,16 @@
 ---
 name: three-dart-geometry
-allowed-tools: Read, Glob
 description: three_dart geometry — BoxGeometry, SphereGeometry, BufferGeometry, custom geometry, instancing in Flutter. Use when creating 3D shapes, building custom meshes, or using instanced rendering in a Flutter three_dart scene.
 metadata:
   triggers: three_dart geometry, BoxGeometry Flutter, BufferGeometry Flutter, custom mesh Flutter, instancing Flutter
+disable-model-invocation: true
 ---
 
 # three_dart Geometry
+
+> **UNSUPPORTED / UNQUALIFIED — historical reference only.**
+>
+> **STOP: unmaintained package.** `three_dart` 0.0.16 (2022-11) and `flutter_gl` 0.0.21 (2022-10) have had no release since 2022, and the snippets here are unverified on current Flutter. Tell the user and get their decision before adding either. Maintained candidates to evaluate: `flutter_scene`, `three_js`.
 
 ## Iron Law
 

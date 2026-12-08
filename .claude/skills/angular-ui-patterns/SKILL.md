@@ -1,7 +1,6 @@
 ---
 name: angular-ui-patterns
 description: "Angular 22.x UI/UX state patterns — canonical load-state union derived from resources (error → hasValue → value), typed API error model, 401 vs 403 UX, error hierarchy (inline→toast→banner→full-screen), empty states, button in-flight guards, typed reactive forms with server errors, confirmation dialogs that stay open while a mutation runs. Load when building any Angular UI component that handles async data or user actions."
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch, mcp__context7__resolve-library-id, mcp__context7__query-docs
 metadata:
   triggers: Angular loading state, Angular error state, Angular empty state, Angular skeleton, Angular spinner, Angular form validation, Angular button loading, Angular dialog, Angular async UI, Angular UX patterns
   related-skills: angular-spa, angular, angular-best-practices
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-22"
+  last-reviewed: "2026-11-22"
 ---
 
 ## Iron Law

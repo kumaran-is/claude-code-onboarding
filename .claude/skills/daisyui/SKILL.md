@@ -4,9 +4,8 @@ description: "Official daisyUI 5 component-library skill (component classes, syn
 metadata:
   triggers: daisyui, daisyUI 5, daisyui component, btn, card, modal, drawer, navbar, fieldset, validator, data-theme, @plugin "daisyui"
   source: https://daisyui.com/SKILL.md
+  last-reviewed: "2026-11-24"
 source: "official (saadeghi/daisyui skills/daisyui at tag v5.8.2, commit e4c1f77; MIT). Body vendored unchanged except the \"When to use\" scope (house scope); frontmatter adapted for this repo; plus a house Iron Law"
-last-reviewed: "2026-11-24"
-allowed-tools: Read, Edit, Write, Glob, Grep
 ---
 
 # daisyUI 5

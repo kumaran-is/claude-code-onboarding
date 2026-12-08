@@ -30,18 +30,16 @@ This prevents "angry forms" (errors before user finishes typing) while ensuring 
 | **On Blur** | Standard data-entry forms (recommended default) | `fb.group({...}, { updateOn: 'blur' })` |
 | **On Change** | Real-time constraint enforcement (password strength) | `fb.group({...}, { updateOn: 'change' })` |
 | **Debounced** | Async validation (username availability check) | `updateOn: 'change'` + `debounceTime(300)` on `valueChanges` |
-| **Progressive** | Complex long forms | Start with blur; add `.valueChanges` listener after first error per field |
+| **Progressive** | Complex long forms | Default `updateOn: 'change'`; show a field's error only once it is `touched` |
 
 ### Progressive Enhancement Implementation
 
+No subscription is needed: validators already run on every change, so gate only the *display* on `touched`. Never call `updateValueAndValidity()` inside that control's own `valueChanges`: it emits again and recurses until the stack overflows.
+
 ```typescript
-setupProgressiveValidation(): void {
-  Object.keys(this.form.controls).forEach(key => {
-    const ctrl = this.form.get(key)!;
-    ctrl.valueChanges.subscribe(() => {
-      if (ctrl.touched) ctrl.updateValueAndValidity();
-    });
-  });
+protected hasError(field: string): boolean {
+  const control = this.form.get(field);
+  return !!control && control.invalid && control.touched; // silent until first blur, then live
 }
 ```
 

@@ -1,7 +1,6 @@
 ---
 name: ui-standards-tokens
 description: "Flutter design-token source of truth (AppSpacing, AppRadius, AppSize, AppOpacity, AppShadows, colorScheme, text styles) and token audits. Use when adding or auditing tokens in Flutter UI. Not for Angular/React (design-system, tailwind-patterns)."
-allowed-tools: Read
 metadata:
   triggers: UI standards, design tokens, Flutter UI, Material 3, theming, accessibility, color contrast, token compliance
   related-skills: flutter-mobile, riverpod-patterns, frontend-design
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: design
   output-format: document
-last-reviewed: "2026-11-25"
+  last-reviewed: "2026-11-25"
 ---
 
 ## Iron Law

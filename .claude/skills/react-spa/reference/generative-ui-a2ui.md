@@ -10,7 +10,8 @@
 > → 1 failure; 1.0 stream on the v0.9 catalog → 3 failures; planted type error → `tsc` exit 2;
 > conditional hook → ESLint exit 1; low-contrast text → axe `color-contrast` failure.
 > **Not run:** a live agent or AG-UI stream, CopilotKit runtime, SSE resume and the two backend
-> topologies on 0.16.1 (they were last run on 0.15.0).
+> topologies on 0.16.1 (they were last run on 0.15.0). The component names were later corrected to the
+> canonical IDs `InputForm` and `ApprovalForm`; the rows below that name them are **not re-run** since.
 
 The wire contract (catalog IDs, action allowlist, payload schemas, samples, versions) belongs to the
 framework-neutral [`genui-contract`](../../genui-contract/SKILL.md) skill. This file covers only how a
@@ -82,8 +83,8 @@ function schemasFor(version: WireVersion) {
 
 // In buildApis(version): actions must use the library's ActionSchema, or the binder does not
 // turn them into callables. Allowlists are enforced by the ingest guard, not by these schemas.
-ApprovalRequest: {
-  name: 'ApprovalRequest',
+ApprovalForm: {
+  name: 'ApprovalForm',
   schema: z.object({
     accessibility: s.accessibility.optional(), // v0.9 key; 1.0 sends the @accessibility envelope key
     title: s.DynamicString,
@@ -101,7 +102,7 @@ ApprovalRequest: {
 type Apis = ReturnType<typeof buildApis>;
 type ViewProps<A extends ComponentApi> = ReactA2uiComponentProps<ResolveA2uiProps<InferredComponentApiSchemaType<A>>>;
 
-function ApprovalRequestView({ props }: ViewProps<Apis['ApprovalRequest']>) {
+function ApprovalFormView({ props }: ViewProps<Apis['ApprovalForm']>) {
   const headingId = useId();
   const commentId = useId();
   const busy = usePendingActions();
@@ -127,13 +128,13 @@ function ApprovalRequestView({ props }: ViewProps<Apis['ApprovalRequest']>) {
 export function buildCatalog(version: WireVersion): Catalog<ReactCatalogComponent> {
   const apis = buildApis(version);
   const ActionCard = createComponentImplementation(apis.ActionCard, ActionCardView);
-  const EditableForm = createComponentImplementation(apis.EditableForm, EditableFormView);
-  const ApprovalRequest = createComponentImplementation(apis.ApprovalRequest, ApprovalRequestView);
+  const InputForm = createComponentImplementation(apis.InputForm, InputFormView);
+  const ApprovalForm = createComponentImplementation(apis.ApprovalForm, ApprovalFormView);
   // The shared catalog declares required, length, email and numeric for field checks.
   const functions = version === 'v0.9'
     ? [v09.RequiredImplementation, v09.LengthImplementation, v09.EmailImplementation, v09.NumericImplementation]
     : [...v10.V10_VALIDATION_FUNCTION_IMPLEMENTATIONS].filter((f) => ['required', 'length', 'email', 'numeric'].includes(f.name));
-  return new Catalog<ReactCatalogComponent>(CATALOG_IDS[version], version, [ActionCard, EditableForm, ApprovalRequest], functions);
+  return new Catalog<ReactCatalogComponent>(CATALOG_IDS[version], version, [ActionCard, InputForm, ApprovalForm], functions);
 }
 ```
 
@@ -152,8 +153,8 @@ with `Unrecognized function 'required'`. Do not use the deprecated `render` / `c
 setters and `useA2uiSurface()`.
 
 Mapping (all three rendered and tested): `ActionCard` → `<article>` with one button per action;
-`EditableForm` → `<form>` with one labelled input per field, native `required`/`maxLength`, integer
-fields write numbers; `ApprovalRequest` → `role="form"` section with a labelled comment and
+`InputForm` → `<form>` with one labelled input per field, native `required`/`maxLength`, integer
+fields write numbers; `ApprovalForm` → `role="form"` section with a labelled comment and
 Approve/Reject buttons. 1.0 `@accessibility.label` lands on the `<a2ui-react-*>` host as `aria-label`
 with `role="group"`.
 
@@ -338,7 +339,7 @@ a large dependency set.
 
 | Check | Tool | Status |
 |---|---|---|
-| ActionCard, EditableForm, ApprovalRequest render from the shared valid samples, v0.9 and 1.0 | Vitest + Testing Library | PASS (6) |
+| ActionCard, InputForm, ApprovalForm render from the shared valid samples, v0.9 and 1.0 | Vitest + Testing Library | PASS (6) |
 | two-way binding writes the data model (shared state); approve resolves the bound comment | Vitest | PASS |
 | `form.submit`: the object binding `values: {"@path": "/profile"}` (v0.9 `{"path"}`) resolves to the edited object; `approval.reject` sends the bound comment as `reason`; empty reason → `ACTION_PAYLOAD_INVALID`, nothing sent | Vitest + Playwright, both versions | PASS (negative control: pre-fix samples → 4 Vitest + 8 Playwright failures) |
 | 12 shared invalid samples rejected with their exact `expectedError`; nothing unsafe in the DOM | Vitest | PASS (12) |

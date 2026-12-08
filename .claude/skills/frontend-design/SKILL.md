@@ -1,7 +1,6 @@
 ---
 name: frontend-design
-description: "Distinctive, production-grade UI design with an explicit aesthetic direction, DFII go/no-go score and design-thinking phase before code. Use when creating a new page, landing page, dashboard or visual refresh. Not for token compliance (design-system) or reviews (ui-standards-expert)."
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep, WebFetch
+description: "Distinctive visual design for a new page, landing page, dashboard or refresh. Not token compliance or review."
 metadata:
   triggers: frontend design, UI design, landing page, visual design, UI component, design system, creative UI, DFII, design direction, aesthetic, memorable UI, distinctive design, non-generic UI
   related-skills: angular-spa, ui-standards-tokens, browser-testing, web-design-guidelines, design-system
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: design
   output-format: code
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

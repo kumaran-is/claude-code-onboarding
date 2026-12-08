@@ -3,9 +3,8 @@ name: daisyui-install
 description: Installation instructions for daisyUI 5
 metadata:
   triggers: install daisyui, add daisyui, daisyui setup, daisyui cdn
+  last-reviewed: "2026-11-24"
 source: "official (saadeghi/daisyui skills/daisyui at tag v5.8.2, commit e4c1f77; MIT). Body vendored with house edits: exact daisyui@5.8.2 / @tailwindcss/browser@4.3.5 pins in the install command and CDN URLs; frontmatter adapted for this repo; plus a house Iron Law"
-last-reviewed: "2026-11-24"
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash(npm install --save-exact daisyui@5.8.2)
 ---
 
 ## Iron Law

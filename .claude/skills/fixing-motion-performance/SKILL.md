@@ -4,7 +4,6 @@ description: "Audit and fix animation performance issues in Angular 22.x — lay
 risk: low
 source: community (adapted for Angular 22.x)
 date_added: "2026-03-15"
-allowed-tools: Read, Grep, Bash
 metadata:
   triggers: animation jank, stutter, transition performance, layout thrashing, will-change, compositor, scroll-linked animation, scroll reveal, FLIP, CSS animation performance, frame drop, 60fps, blur performance, view transitions, janky scroll
   related-skills: angular-spa, web-performance-optimization, tailwind-patterns, accessibility-audit
@@ -12,7 +11,7 @@ metadata:
   role: specialist
   scope: performance
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

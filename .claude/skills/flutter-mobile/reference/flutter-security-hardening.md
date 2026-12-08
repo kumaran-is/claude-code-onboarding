@@ -13,7 +13,8 @@ For general code security (OWASP Top 10, injection, auth, secrets) use the `secu
 
 ### Network Security
 
-- Certificate pinning for API connections
+- Platform TLS validation stays on (never `badCertificateCallback` returning `true`)
+- Certificate pinning is a threat-model decision recorded in an ADR, not a default ([Android advises against it](https://developer.android.com/privacy-and-security/security-ssl)). If the ADR adopts it: at least one backup pin, a pin expiry and a tested rotation plan, or a certificate change locks out every installed app
 - No HTTP traffic in production (enforce HTTPS)
 - Privileged API calls go through a backend proxy that verifies the user token, not an embedded key
 
@@ -381,7 +382,7 @@ Add to the checklist in this file:
 - [ ] Zero hardcoded secrets in codebase
 - [ ] `flutter_secure_storage` used for all sensitive data
 - [ ] Release builds obfuscated
-- [ ] Certificate pinning configured
+- [ ] Pinning decision recorded (ADR); if pinned, backup pin, expiry and rotation plan verified
 - [ ] GDPR consent flow implemented
 - [ ] Data export/deletion endpoints functional
 - [ ] Privacy policy URL accessible from app

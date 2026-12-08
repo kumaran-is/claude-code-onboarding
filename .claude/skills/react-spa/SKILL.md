@@ -1,7 +1,6 @@
 ---
 name: react-spa
-description: "React 19.3 single-page app development (Actions, use, Suspense, ViewTransition, Fragment refs, Trusted Types) with Vite 8, TypeScript 6.0.3, Tailwind CSS v4 + shadcn/ui (Base UI), React Router 8 (data mode), TanStack Query 5, React Hook Form + zod 4, Vitest + Testing Library + MSW, and Playwright + axe. Use when building or changing React web components, hooks, routes, forms, styling and theming, server state, API clients, auth plumbing, performance or tests. Not for React Native (mobile-developer) and not a Next.js/SSR guide."
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch
+description: "React 19 SPA (Vite, TypeScript): components, hooks, routes, forms, TanStack Query, shadcn/ui, tests. Not React Native or Next.js/SSR."
 metadata:
   triggers: React, React 19, React 19.3, useActionState, useOptimistic, useFormStatus, ViewTransition, Fragment ref, Trusted Types, Vite, React SPA, tsx component, React hook, useEffect, React Router, TanStack Query, React Query, React Hook Form, zod, Vitest React, Testing Library, MSW, React Compiler, Tailwind CSS v4, shadcn/ui, Base UI, dark mode, TanStack Table
   related-skills: shadcn, tailwind-patterns, accessibility-audit, browser-testing, design-system, security-reviewer, ai-chat, web-performance-optimization, typescript-expert, modern-web-guidance
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-24"
+  last-reviewed: "2026-11-24"
 ---
 
 # React SPA Development Skill

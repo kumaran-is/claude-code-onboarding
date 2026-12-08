@@ -1,7 +1,6 @@
 ---
 name: screenshot-to-flutter
-description: "Pixel-perfect Flutter widget replication from a screenshot. Use when the user provides a UI screenshot and asks to replicate, clone, implement, or build it in Flutter. Enforces design system tokens (ColorScheme tokens, AppSpacing, TextTheme) — never raw hex or hardcoded values. Triggers: screenshot to flutter, replicate this screen, clone this UI, build this screen in flutter, implement this design in flutter."
-allowed-tools: Read, Write, Edit, Bash, Glob, Grep
+description: "Replicate a UI screenshot as a Flutter widget using theme tokens."
 metadata:
   triggers: screenshot to flutter, replicate screen, clone UI, pixel perfect flutter, implement design flutter, build this screen flutter, recreate UI flutter
   related-skills: flutter-mobile, mobile-design, ui-standards-tokens, riverpod-patterns
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-04-04"
+  last-reviewed: "2026-04-04"
 ---
 
 ## Iron Law

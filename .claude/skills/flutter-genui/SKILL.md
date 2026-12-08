@@ -1,7 +1,6 @@
 ---
 name: flutter-genui
 description: "Flutter generative UI with A2UI 1.0 (v0.9.x compatibility path) — a2ui_flutter 0.5.0 + a2ui_core 0.9.0 renderer (Flutter >= 3.47; 0.4.0 + 0.8.0 on older SDKs), optional a2ui_agent 0.5.0 for apps that prompt a model themselves. Use when rendering agent-driven surfaces in Flutter, building a 1.0 or v0.9 catalog or custom ComponentImplementation, wiring MessageProcessor, A2uiSurface, data model bindings, user actions, SSE/JSONL transport to an agent, or migrating off the discontinued genui package."
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__dart-mcp-server__dart
 metadata:
   triggers: A2UI Flutter, a2ui_flutter, a2ui_core, a2ui_agent, MessageProcessor, A2uiSurface, CatalogImplementation, ComponentImplementation, BasicComponents, basicCatalog, A2uiGenerator, ResponseStream, GenUI, genui, Flutter GenUI, generative UI Flutter, agent-driven UI Flutter, conversational UI Flutter, createSurface, updateComponents, updateDataModel
   related-skills: genui-contract, flutter-mobile, a2ui-angular, google-adk, streaming-protocols, accessibility-audit
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 # Flutter A2UI — Agent-Driven Native UI
@@ -193,7 +192,7 @@ GenUiProtocolAdapter genUiV09Adapter(Map<String, Object?> catalogV09) =>
 1. **Pick the topology** — an agent server streams A2UI to the app, or the app calls a model and parses its reply with `a2ui_agent` (orchestration reference).
 2. **Register catalogs** — `basicCatalog()` (1.0) or `v0_9/basic_catalog.dart` `basicCatalog()` (v0.9), or your own `CatalogImplementation` with the basic components plus custom ones. Catalogs are the allowlist.
 3. **Create one `MessageProcessor` per conversation** for ONE protocol version (`defaultVersion`, and an `adapterRegistry` holding only that version's SDK adapter) and a `validationConfig` suited to how payloads arrive (security reference). Dispose it with the conversation.
-4. **Feed it** — decode each transport payload and call `processor.processMessages`; catch `A2uiError`, log it and show the user an error state.
+4. **Feed it** — decode each transport payload, run the contract guard, then `processor.processMessages` (`applyGuarded` in the security reference); catch `A2uiError` and `FormatException`, log them and show the user an error state.
 5. **Render** — subscribe to `onSurfaceCreated` / `onSurfaceDeleted`; render each surface with `A2uiSurface` inside `A2uiMaterialBridge` (Flutter 3.47+ `material_ui` host) and a `Semantics(container: true, explicitChildNodes: true)` boundary.
 6. **Handle actions** — subscribe to `onAction` (or pass `onAction:`), check the event name against the app's own allowlist, send it to the agent with the renderer capabilities and data model.
 7. **Test** — `flutter test` widget tests for render, input → data model → action context, rejection of unknown catalogs and types, semantics; Maestro for device E2E.

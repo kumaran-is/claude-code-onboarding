@@ -1,7 +1,6 @@
 ---
 name: web-design-guidelines
 description: "Audit web UI code against Vercel's Web Interface Guidelines (fetched live) and report file:line violations. Use when asked to review web UI/UX interaction patterns. Tokens → /lint-design-system; WCAG → accessibility-audit."
-allowed-tools: Read, Glob, Grep, WebFetch
 metadata:
   triggers: review UI, audit design, review UX, web interface guidelines, Vercel guidelines, UI compliance, design audit, UX review, check my site, check my component
   related-skills: frontend-design, design-system, angular-spa, angular-ui-patterns, accessibility-audit
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: review
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

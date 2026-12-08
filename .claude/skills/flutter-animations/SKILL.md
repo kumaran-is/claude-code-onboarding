@@ -4,7 +4,6 @@ description: "Flutter animation with a Rive + Lottie dual-engine strategy: engin
 risk: low
 source: community (adapted for workspace)
 date_added: "2026-03-15"
-allowed-tools: Bash, Read, Write, Edit
 metadata:
   triggers: animation, Rive, Lottie, animated widget, motion design, loading indicator, onboarding animation, micro-interaction, character animation, splash screen, empty state animation, interactive toggle, progress ring, skeleton loader, confetti, state machine animation
   related-skills: flutter-mobile, mobile-design, riverpod-patterns, ui-standards-tokens, accessibility-audit
@@ -12,7 +11,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

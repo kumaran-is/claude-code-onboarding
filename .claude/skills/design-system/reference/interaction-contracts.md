@@ -59,7 +59,7 @@ Cross-stack behavioral contracts for common UI surfaces. Every surface listed be
 | Pagination or virtual scroll for 50+ items | `ListView.builder` (virtual by default) | `@for (item of items(); track item.id)` with CDK virtual scroll or a paginated API |
 | Row actions (edit, delete) | `Dismissible` or trailing icon buttons | Icon buttons in last column or dropdown menu |
 | Delete confirmation | `showDialog` with confirm/cancel | daisyUI modal with confirm/cancel buttons |
-| Sortable columns (tables) | Custom sort state + header tap handler | Click handler on `<th>` with sort indicator icon |
+| Sortable columns (tables) | Custom sort state + header tap handler | `<button>` inside `<th>` (keyboard operable), `aria-sort` on the `<th>`, sort indicator icon |
 | Responsive — table → card on mobile | `LayoutBuilder` switching between `DataTable` and `Card` list | `hidden lg:table` for table, `lg:hidden` for card layout; or fold secondary columns into the primary cell (`hidden md:table-cell` plus an `md:hidden` sub-line). Do not rely on sideways scrolling for core data; check at 320 CSS px |
 | Reorder by drag (WCAG 2.5.7) | `ReorderableListView` plus move up/down actions | Drag handle plus move up/down buttons or arrow keys |
 

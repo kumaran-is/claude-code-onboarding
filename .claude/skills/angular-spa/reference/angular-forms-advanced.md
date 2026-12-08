@@ -290,5 +290,5 @@ export class FileUploadComponent {
   deprecated in v22). The default `FetchBackend` throws on `reportUploadProgress`: register
   `provideHttpClient(withXhr())` in browser apps that show upload progress.
 - Client-side type/size validation is UX only — backend MUST also validate both
-- For GCS presigned URL uploads: set `Content-Type` header to match what was used when generating the signed URL — mismatch causes 403
+- For GCS presigned URL uploads: send exactly the `uploadHeaders` the server returned (content type and signed size range) — a mismatch causes 403
 - Never log or store a presigned URL — it is a credential valid for 15 minutes

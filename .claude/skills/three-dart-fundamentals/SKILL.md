@@ -1,12 +1,16 @@
 ---
 name: three-dart-fundamentals
-allowed-tools: Read, Glob
 description: three_dart scene setup, WebGL renderer in Flutter, Scene, PerspectiveCamera, WebGLRenderer, Object3D hierarchy, animation loop. Use when setting up 3D scenes in Flutter with three_dart, creating cameras, configuring renderers, or managing 3D object transforms in a Flutter app.
 metadata:
   triggers: three_dart, Flutter 3D scene, three_dart renderer, PerspectiveCamera Flutter, Object3D Flutter
+disable-model-invocation: true
 ---
 
 # three_dart Fundamentals
+
+> **UNSUPPORTED / UNQUALIFIED — historical reference only.**
+>
+> **STOP: unmaintained package.** `three_dart` 0.0.16 (2022-11) and `flutter_gl` 0.0.21 (2022-10) have had no release since 2022, and the snippets here are unverified on current Flutter. Tell the user and get their decision before adding either. Maintained candidates to evaluate: `flutter_scene`, `three_js`.
 
 ## Iron Law
 
@@ -15,79 +19,9 @@ metadata:
 Flutter uses the `three_dart` package — a Dart port of Three.js. API concepts are identical
 to Three.js; only syntax changes (Dart instead of JavaScript).
 
-## pubspec.yaml
+## Widget integration
 
-```yaml
-dependencies:
-  three_dart: ^0.0.15
-  flutter_gl: ^0.0.10  # required — OpenGL bindings
-```
-
-## Quick Start
-
-```dart
-import 'package:flutter/material.dart';
-import 'package:three_dart/three_dart.dart' as THREE;
-import 'package:three_dart_jsm/three_dart_jsm.dart' as THREE_JSM;
-
-class ThreeDScene extends StatefulWidget {
-  const ThreeDScene({super.key});
-  @override
-  State<ThreeDScene> createState() => _ThreeDSceneState();
-}
-
-class _ThreeDSceneState extends State<ThreeDScene> {
-  late THREE.WebGLRenderer renderer;
-  late THREE.Scene scene;
-  late THREE.PerspectiveCamera camera;
-  late THREE.Mesh cube;
-
-  @override
-  void initState() {
-    super.initState();
-    _initScene();
-  }
-
-  void _initScene() {
-    scene = THREE.Scene();
-
-    camera = THREE.PerspectiveCamera(75, 1.0, 0.1, 1000);
-    camera.position.z = 5;
-
-    final geometry = THREE.BoxGeometry(1, 1, 1);
-    final material = THREE.MeshStandardMaterial({'color': 0x00ff00});
-    cube = THREE.Mesh(geometry, material);
-    scene.add(cube);
-
-    scene.add(THREE.AmbientLight(0xffffff, 0.5));
-    final dirLight = THREE.DirectionalLight(0xffffff, 1.0);
-    dirLight.position.set(5, 5, 5);
-    scene.add(dirLight);
-  }
-
-  void _animate(double delta) {
-    cube.rotation.x += 0.01;
-    cube.rotation.y += 0.01;
-    renderer.render(scene, camera);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return THREE_JSM.ThreeDartWidget(
-      onSetupRenderer: (r) => renderer = r,
-      onAnimate: _animate,
-      scene: scene,
-      camera: camera,
-    );
-  }
-
-  @override
-  void dispose() {
-    renderer.dispose();
-    super.dispose();
-  }
-}
-```
+There is no `ThreeDartWidget` in `three_dart` or `three_dart_jsm`: the host widget drives a `flutter_gl` texture and its own frame loop. Take it from the example of the package version the user approves; do not write it from memory.
 
 ## Core Classes
 
@@ -108,8 +42,8 @@ camera.lookAt(THREE.Vector3(0, 0, 0));
 
 ### WebGLRenderer
 ```dart
-// Renderer is created by ThreeDartWidget — configure via onSetupRenderer
-void onSetupRenderer(THREE.WebGLRenderer r) {
+// Configure the renderer once, after the host widget creates it
+void configureRenderer(THREE.WebGLRenderer r) {
   renderer = r;
   renderer.setPixelRatio(window.devicePixelRatio);
   renderer.shadowMap.enabled = true;
@@ -138,7 +72,7 @@ mesh.scale.setScalar(2.0);
 | `new THREE.Scene()` | `THREE.Scene()` |
 | `material.color.set(0xff0000)` | `material.color = THREE.Color(0xff0000)` |
 | `import * as THREE from 'three'` | `import 'package:three_dart/three_dart.dart' as THREE` |
-| `requestAnimationFrame` loop | `onAnimate` callback via `ThreeDartWidget` |
+| `requestAnimationFrame` loop | host widget frame loop (for example a `Ticker`) |
 | `window.innerWidth` | Flutter widget `constraints.maxWidth` |
 
 ## See Also

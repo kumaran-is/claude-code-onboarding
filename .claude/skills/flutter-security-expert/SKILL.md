@@ -1,7 +1,6 @@
 ---
 name: flutter-security-expert
-description: Flutter mobile security and privacy compliance specialist. Use for secure storage reviews, certificate pinning, GDPR/CCPA compliance, code obfuscation, and mobile-specific security hardening. For general OWASP issues use security-reviewer instead.
-allowed-tools: Bash, Read, Glob, Grep
+description: "Flutter mobile security and privacy: secure storage, certificate pinning, GDPR/CCPA, obfuscation. General OWASP: security-reviewer."
 agent: flutter-security-expert
 context: fork
 metadata:
@@ -11,7 +10,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law

@@ -1,11 +1,10 @@
 ---
 name: ui-visual-validator
-description: "Visual regression in CI (Playwright visual, Chromatic, Percy, Applitools, BackstopJS) and a pre-PR visual verification checklist for web targets. Use when setting up screenshot-diff pipelines. Final evidence gate → reality-checker agent; Flutter mobile → Maestro."
+description: "Visual regression in CI for web: screenshot diffs, Chromatic, Percy."
 risk: low
 source: community (adapted for workspace)
 date_added: "2026-02-27"
 updated: "2026-03-15"
-allowed-tools: Read, Bash
 metadata:
   triggers: visual regression, screenshot testing, visual diff, Chromatic, Percy, Applitools, BackstopJS, Playwright visual, visual testing CI, pixel diff, visual QA, UI looks wrong, before and after screenshot
   related-skills: browser-testing, accessibility-audit, web-design-guidelines, design-system
@@ -13,7 +12,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

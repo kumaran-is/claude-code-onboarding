@@ -1,7 +1,6 @@
 ---
 name: gpd-cli-usage
 description: "How to run the Google Play Developer `gpd` CLI: service-account auth (GPD_SERVICE_ACCOUNT_KEY), flags, output, pagination, safety conventions. Use when designing or debugging any gpd command. Load before the other gpd-* skills."
-allowed-tools: Bash, Read
 metadata:
   triggers: gpd command, gpd CLI, Google Play CLI, gpd auth, gpd flags, gpd output, Play Developer CLI, GPD_SERVICE_ACCOUNT_KEY, gpd help, gpd pagination
   related-skills: gpd-id-resolver, gpd-release-flow, gpd-submission-health
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: commands
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # GPD CLI Usage

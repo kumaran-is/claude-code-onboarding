@@ -1,12 +1,16 @@
 ---
 name: three-dart-materials
-allowed-tools: Read, Glob
 description: three_dart materials — MeshStandardMaterial, MeshBasicMaterial, MeshPhongMaterial, ShaderMaterial, transparency, wireframe in Flutter. Use when applying materials to 3D objects in Flutter three_dart scenes.
 metadata:
   triggers: three_dart material, MeshStandardMaterial Flutter, ShaderMaterial Flutter, transparency Flutter 3D, wireframe Flutter
+disable-model-invocation: true
 ---
 
 # three_dart Materials
+
+> **UNSUPPORTED / UNQUALIFIED — historical reference only.**
+>
+> **STOP: unmaintained package.** `three_dart` 0.0.16 (2022-11) and `flutter_gl` 0.0.21 (2022-10) have had no release since 2022, and the snippets here are unverified on current Flutter. Tell the user and get their decision before adding either. Maintained candidates to evaluate: `flutter_scene`, `three_js`.
 
 ## Iron Law
 

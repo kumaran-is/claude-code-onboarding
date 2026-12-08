@@ -1,7 +1,6 @@
 ---
 name: gpd-id-resolver
 description: "Resolve Google Play identifiers (package, track, version code, product, subscription, base plan, offer) with the gpd CLI. Use when a gpd command needs an exact ID or value."
-allowed-tools: Bash, Read
 metadata:
   triggers: resolve ID, package name, track name, version code, product ID, subscription ID, Google Play ID, gpd identifier, tester group, offer ID, base plan ID
   related-skills: gpd-cli-usage, gpd-release-flow, gpd-betagroups, gpd-submission-health, gpd-build-lifecycle
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: commands
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # GPD ID Resolver
@@ -46,15 +45,14 @@ Always pass `--package` explicitly. Use `--all` on list commands to avoid missin
 - Subscriptions:
   - `gpd monetization subscriptions list --package com.example.app`
   - `gpd monetization subscriptions get sub123 --package com.example.app`
-- Base plans and offers:
-  - `gpd monetization baseplans migrate-prices --package com.example.app sub123 plan456 --region-code US --price-micros 9990000`
+- Base plans and offers (base plan IDs are in the subscription `get` output above):
   - `gpd monetization offers list --package com.example.app sub123 plan456`
 
 ## Permissions IDs
 - Developer users:
   - `gpd permissions users list --developer-id DEV_ID`
-- App grants:
-  - `gpd permissions grants create --package com.example.app --email user@example.com --app-permissions CAN_REPLY_TO_REVIEWS`
+
+This skill is read-only. Price migration (it moves existing subscribers to the current price) and permission grants are writes: do them only on an explicit request, after showing the exact command and getting the user's "approved".
 
 ## Anti-Patterns
 

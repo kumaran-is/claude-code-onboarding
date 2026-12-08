@@ -1,12 +1,16 @@
 ---
 name: three-dart-animation
-allowed-tools: Read, Glob
 description: three_dart animation — AnimationMixer, AnimationClip, AnimationAction, keyframe tracks, procedural animation in Flutter. Use when animating 3D objects, playing GLTF animations, or blending animations in a Flutter three_dart scene.
 metadata:
   triggers: three_dart animation, AnimationMixer, AnimationClip, GLTF animation Flutter, blend animations Flutter 3D
+disable-model-invocation: true
 ---
 
 # three_dart Animation
+
+> **UNSUPPORTED / UNQUALIFIED — historical reference only.**
+>
+> **STOP: unmaintained package.** `three_dart` 0.0.16 (2022-11) and `flutter_gl` 0.0.21 (2022-10) have had no release since 2022, and the snippets here are unverified on current Flutter. Tell the user and get their decision before adding either. Maintained candidates to evaluate: `flutter_scene`, `three_js`.
 
 ## Iron Law
 

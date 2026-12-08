@@ -1,7 +1,6 @@
 ---
 name: asc-signing-setup
 description: "Bundle IDs, capabilities, certificates and provisioning profiles with the asc CLI. Use when onboarding an Apple app, rotating certificates or fixing code-signing failures."
-allowed-tools: Bash, Read
 metadata:
   triggers: bundle ID, signing certificate, provisioning profile, code signing, asc certificates, asc profiles, capabilities, signing assets, rotate cert, onboard app, iOS signing
   related-skills: asc-cli-usage, asc-id-resolver, asc-xcode-build, asc-release-flow
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: commands
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # asc signing setup
@@ -45,6 +44,8 @@ Use this skill when you need to create or renew signing assets for iOS/macOS app
    - `asc profiles download --id "PROFILE_ID" --output "./profiles/AppStore.mobileprovision"`
 
 ## Rotation and cleanup
+**Human approval required** (`asc-cli-usage`): revoking a distribution certificate breaks signing for the whole team. Show the certificate or profile ID, name and expiry, then wait for an explicit "approved". Never add `--confirm` before that.
+
 - Revoke old certificates:
   - `asc certificates revoke --id "CERT_ID" --confirm`
 - Delete old profiles:

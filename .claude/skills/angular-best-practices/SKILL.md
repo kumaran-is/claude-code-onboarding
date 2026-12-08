@@ -1,7 +1,6 @@
 ---
 name: angular-best-practices
 description: "Impact-prioritized Angular 22.x review checklist — CRITICAL: Signals on the zoneless + OnPush defaults, async waterfalls, bundle optimization. HIGH: rendering performance, SSR hydration. MEDIUM: template optimization, state management. LOW: memory management. Load when reviewing Angular code, writing components, or optimizing performance."
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__angular-cli__get_best_practices, mcp__angular-cli__search_documentation
 metadata:
   triggers: Angular performance, Angular optimization, Angular OnPush, Angular bundle, Angular lazy loading, Angular SSR, Angular memory leak, Angular track, Angular virtual scroll, Angular review
   related-skills: angular-spa, angular, angular-ui-patterns
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: review
   output-format: checklist
-last-reviewed: "2026-11-22"
+  last-reviewed: "2026-11-22"
 ---
 
 ## Iron Law

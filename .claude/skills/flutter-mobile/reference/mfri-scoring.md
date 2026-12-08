@@ -114,27 +114,29 @@ If Risky or Dangerous — list what to simplify before proceeding:
 
 ## Common Score Patterns
 
-**Typical CRUD screen** (list + detail + form): MFRI ~5-7 → Safe
+The last three dimensions are subtracted: **more** complexity, risk or offline need takes a **higher** score and **lowers** MFRI. Self-check: raising any of them by 1 must lower the total by 1.
+
+**Typical CRUD screen** (list + detail + form): (2 + 1) - (-1 - 1 - 1) = **6 → Safe**
 - Platform Clarity: +2 (iOS + Android stated)
 - Accessibility: +1 (standard widgets)
-- Interaction: -1 (standard form)
-- Performance: -1 (simple list)
-- Offline: -1 (online with graceful error)
+- Interaction: -1 (low: one simple form)
+- Performance: -1 (low: simple list)
+- Offline: -1 (online-required, error state handled)
 
-**Offline-first sync screen**: MFRI ~0-2 → Risky
+**Offline-first sync screen**: (2 + 1) - (0 + 1 + 2) = **0 → Risky**
 - Platform Clarity: +2
 - Accessibility: +1
-- Interaction: -1 (standard)
-- Performance: -1 (moderate)
-- Offline: -2 (full offline required)
+- Interaction: 0 (standard)
+- Performance: +1 (moderate)
+- Offline: +2 (full offline required)
 → Simplify: cache-on-read only, defer conflict resolution
 
-**Real-time canvas collaboration**: MFRI ~-4 → Dangerous
+**Real-time canvas collaboration**: (1 - 2) - (2 + 2 + 1) = **-6 → Dangerous**
 - Platform Clarity: +1
 - Accessibility: -2 (canvas, no Semantics)
-- Interaction: -2 (multi-user gestures)
-- Performance: -2 (canvas redraws)
-- Offline: -1 (partial)
+- Interaction: +2 (multi-user gestures)
+- Performance: +2 (canvas redraws)
+- Offline: +1 (partial)
 → STOP: define accessibility strategy, reduce to single-user first, prototype performance
 
 ---

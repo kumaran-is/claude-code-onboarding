@@ -45,7 +45,7 @@ All components use standalone, OnPush, and signal-based APIs.
 Reusable wrapper for label + input slot + error/hint display.
 
 ```typescript
-import { Component, input, computed } from '@angular/core';
+import { Component, input } from '@angular/core';
 
 @Component({
   selector: 'app-form-field',
@@ -64,28 +64,21 @@ import { Component, input, computed } from '@angular/core';
       </label>
       <ng-content></ng-content>
       @if (errorMessage()) {
-        <label class="label">
-          <span class="label text-error" role="alert">{{ errorMessage() }}</span>
-        </label>
-      }
-      @if (hint() && !errorMessage()) {
-        <label class="label">
-          <span class="label text-base-content/60">{{ hint() }}</span>
-        </label>
+        <p class="label text-error" role="alert" [id]="inputId() + '-error'">{{ errorMessage() }}</p>
+      } @else if (hint()) {
+        <p class="label text-base-content/60" [id]="inputId() + '-hint'">{{ hint() }}</p>
       }
     </div>
   `,
 })
 export class FormFieldComponent {
+  /** Must equal the projected control's `id`; error and hint get `<id>-error` / `<id>-hint`. */
+  inputId = input.required<string>();
   label = input.required<string>();
   hint = input<string>('');
   labelAlt = input<string>('');
   required = input<boolean>(false);
   errorMessage = input<string | null>(null);
-
-  protected readonly inputId = computed(() =>
-    `field-${this.label().toLowerCase().replace(/\s+/g, '-')}-${Math.random().toString(36).slice(2, 9)}`
-  );
 }
 ```
 
@@ -107,25 +100,28 @@ import { FormFieldComponent } from './form-field.component';
   imports: [ReactiveFormsModule, FormFieldComponent],
   template: `
     <form [formGroup]="form" (ngSubmit)="onSubmit()" class="space-y-4">
-      <app-form-field label="Full Name" [required]="true" [errorMessage]="getError('name')">
-        <input type="text" formControlName="name"
+      <app-form-field inputId="contact-name" label="Full Name" [required]="true" [errorMessage]="getError('name')">
+        <input type="text" id="contact-name" formControlName="name"
+          [attr.aria-describedby]="hasError('name') ? 'contact-name-error' : null"
           class="input w-full"
           [class.input-error]="hasError('name')"
           [attr.aria-invalid]="hasError('name')"
           aria-required="true" />
       </app-form-field>
 
-      <app-form-field label="Email" [required]="true" [errorMessage]="getError('email')">
-        <input type="email" formControlName="email"
+      <app-form-field inputId="contact-email" label="Email" [required]="true" [errorMessage]="getError('email')">
+        <input type="email" id="contact-email" formControlName="email"
+          [attr.aria-describedby]="hasError('email') ? 'contact-email-error' : null"
           class="input w-full"
           [class.input-error]="hasError('email')"
           [attr.aria-invalid]="hasError('email')"
           aria-required="true" />
       </app-form-field>
 
-      <app-form-field label="Message" [required]="true"
+      <app-form-field inputId="contact-message" label="Message" [required]="true"
         [errorMessage]="getError('message')" labelAlt="Max 500 chars">
-        <textarea formControlName="message"
+        <textarea id="contact-message" formControlName="message"
+          [attr.aria-describedby]="hasError('message') ? 'contact-message-error' : null"
           class="textarea w-full h-32"
           [class.textarea-error]="hasError('message')"
           [attr.aria-invalid]="hasError('message')"

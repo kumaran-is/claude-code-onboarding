@@ -3,11 +3,10 @@ name: shadcn
 description: "Manages shadcn/ui in React projects (Vite SPA, Next.js, React Router) - adding, searching, fixing, debugging, styling and composing components on Base UI or Radix primitives, Tailwind CSS v4 tokens, registries and presets. Applies when working with shadcn/ui, the shadcn CLI, components.json in a React project, --preset codes, or a DESIGN.md mapped onto shadcn tokens. Not for Angular projects with components.json (spartan skill)."
 user-invocable: false
 source: "official (shadcn-ui/ui skills/shadcn at commit 4233ed1, 2026-10-14; MIT). Body vendored with three changes: every shadcn@latest pinned to shadcn@4.23.0; the load-time shell injection of 'shadcn info --json' replaced by an explicit step; frontmatter description scoped to React and source, last-reviewed, metadata added; a toolkit-policy note added, allowed-tools narrowed to read-only subcommands, and the new-project `init --template/--name` examples replaced by /scaffold-react-app. Not vendored: assets/*.png, agents/openai.yml, evals/; plus a house Iron Law"
-last-reviewed: "2026-11-24"
 metadata:
   triggers: shadcn, shadcn/ui, components.json (React), Base UI, @base-ui/react, radix-ui, FieldGroup, Field, data-invalid, shadcn preset, shadcn registry, tw-animate-css
   related-skills: react-spa, tailwind-patterns, accessibility-audit, design-system
-allowed-tools: Bash(npx shadcn@4.23.0 info *), Bash(npx shadcn@4.23.0 docs *), Bash(npx shadcn@4.23.0 search *), Bash(npx shadcn@4.23.0 view *)
+  last-reviewed: "2026-11-24"
 ---
 
 # shadcn/ui

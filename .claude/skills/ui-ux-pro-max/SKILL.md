@@ -1,11 +1,10 @@
 ---
 name: ui-ux-pro-max
-description: "Searchable design database (styles, colour palettes, font pairings, chart types, UX guidelines) with per-stack guidance via local Python BM25 scripts. Use when choosing a visual direction, palette or typography before writing UI. Not for token enforcement (design-system)."
+description: "Choose a visual direction: searchable styles, palettes, font pairings, chart types."
 risk: low
 source: community (adapted for workspace)
 date_added: "2026-02-27"
 updated: "2026-03-15"
-allowed-tools: Bash, Read
 metadata:
   triggers: color palette, design style, font pairing, UI style, design system, typography, dashboard design, landing page design, UX guidelines, chart type, design inspiration, glassmorphism, brutalism, neumorphism, aurora UI
   related-skills: frontend-design, angular-spa, flutter-mobile, tailwind-patterns, design-system
@@ -13,7 +12,7 @@ metadata:
   role: specialist
   scope: design
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law

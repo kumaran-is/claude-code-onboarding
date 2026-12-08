@@ -211,6 +211,7 @@ void callbackDispatcher() {
         buildRemoteDataSource(), // app-provided: same client + timeouts as foreground
         isOnlineHint: () => true, // WorkManager's network constraint already holds
         ownerUserId: () => userId,
+        drainerId: 'background:${const Uuid().v4()}', // package:uuid
       ).drain();
       return true;
     } finally {

@@ -1,7 +1,6 @@
 ---
 name: angular-spa
-description: "Angular 22.x SPA development skill with Tailwind CSS 4.3.5 and one UI mode per workspace: daisyUI 5.8.2 (default), Spartan UI 1.10.1 or hybrid. Use when building Angular standalone components, services, lazy-loaded routes, auth (interceptor, guards), unit tests with Vitest, or creating UI with TailwindCSS + daisyUI or Spartan. Covers component scaffolding, UI/UX design, accessibility, web security, and design systems."
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__angular-cli__get_best_practices, mcp__angular-cli__search_documentation
+description: "Angular 22 SPA: standalone components, signals, services, lazy routes, auth, Vitest; Tailwind with daisyUI (default), Spartan or hybrid UI."
 metadata:
   triggers: Angular, Angular 22, standalone components, Angular SPA, TailwindCSS, daisyUI, Spartan UI, UI mode, Angular component, Angular service, lazy-loaded route, Angular testing, Angular auth, Angular interceptor
   related-skills: angular, angular-best-practices, angular-ui-patterns, accessibility-audit, browser-testing, tailwind-patterns, frontend-design, ui-standards-tokens, modern-web-guidance
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-22"
+  last-reviewed: "2026-11-22"
 ---
 
 ## Iron Law

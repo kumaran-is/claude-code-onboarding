@@ -1,7 +1,6 @@
 ---
 name: revenuecat
-description: Use when integrating RevenueCat in-app subscriptions in Flutter apps — entitlements, offerings, paywalls, purchases_flutter SDK, or Stripe backend sync. Load before writing any RevenueCat or IAP code. Query the RevenueCat MCP server for API verification.
-allowed-tools: Bash, Read, Write, Edit
+description: "RevenueCat in-app subscriptions in Flutter: entitlements, offerings, paywalls, IAP."
 metadata:
   triggers: RevenueCat, in-app purchase, IAP, entitlement, offering, paywall, subscription, StoreKit, Google Play Billing, purchases_flutter
   related-skills: stripe, flutter-mobile
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-11-23"
+  last-reviewed: "2026-11-23"
 ---
 
 ## Iron Law
@@ -30,13 +29,6 @@ claude mcp add --transport http revenuecat https://mcp.revenuecat.ai/mcp --heade
 **Authentication options:**
 - **OAuth (recommended for Claude)** — seamless browser-based auth, no API key management
 - **API v2 Secret Key** — pass via `Authorization: Bearer <key>` header (configured in .mcp.json)
-
-**Claude Code Plugin (alternative):**
-```bash
-curl -fsSL https://raw.githubusercontent.com/RevenueCat/rc-claude-code-plugin/main/install.sh | bash
-```
-Provides slash commands: `/rc:status`, `/rc:apikey`, `/rc:create-product`, `/rc:create-app`
-Plus agents: Project Bootstrap Agent, Troubleshooting Agent
 
 **Recommended:** Create a dedicated API v2 secret key for the MCP server to keep credentials organized.
 
@@ -383,9 +375,9 @@ def client_for(status: int, items: list[dict[str, object]]) -> httpx.AsyncClient
 
 ## Reference Files
 
-**Paywall UI patterns**: See `reference/revenuecat-paywalls.md` (when populated) for paywall screen templates, A/B testing configuration, promotional offer setup, and conversion tracking. Until then, query the `revenuecat` MCP or `context7` MCP for `purchases_flutter` docs.
+**Paywall UI patterns**: for paywall screen templates, A/B testing configuration, promotional offer setup, and conversion tracking, query the `revenuecat` MCP or `context7` MCP for `purchases_flutter` docs.
 
-**Stripe + RevenueCat sync**: See `reference/revenuecat-stripe-sync.md` (when populated) for cross-platform subscription management, web-to-mobile migration, and entitlement reconciliation patterns. Until then, query the `revenuecat` MCP for current entitlement/offering configuration.
+**Stripe + RevenueCat sync**: for cross-platform subscription management, web-to-mobile migration, and entitlement reconciliation patterns, query the `revenuecat` MCP for current entitlement/offering configuration.
 
 ## Process
 

@@ -154,7 +154,24 @@ abstract interface class QueueStore {
     Future<void> Function() writeLocalData,
     QueuedOp op,
   );
+  /// Pending ops of this owner, oldest first. Excludes any op whose
+  /// `dependsOnOpId` row still exists (blocked).
   Future<List<QueuedOp>> dispatchable(String ownerUserId);
+
+  /// `inFlight` rows with an expired or missing lease go back to `pending`.
+  Future<void> reclaimLapsed(DateTime now);
+
+  /// Atomic compare-and-set `pending` -> `inFlight` with a lease. Returns the
+  /// fresh row, or null when another drainer holds it or it is gone or blocked.
+  Future<QueuedOp?> claim(String opId, String drainerId, DateTime until);
+
+  /// Extends the lease. False when [drainerId] no longer owns it.
+  Future<bool> renew(String opId, String drainerId, DateTime until);
+
+  /// Back to `pending`, only while [drainerId] owns the lease.
+  Future<void> release(String opId, String drainerId);
+
+  /// Any status other than `inFlight` also clears the lease.
   Future<void> update(QueuedOp op);
 
   /// Deletes the entry and patches local data with the server result, in ONE transaction.
@@ -177,23 +194,30 @@ Implement `QueueStore` on a store that supports multi-statement transactions and
 ## 3. Sync manager (core loop)
 
 ```dart
+import 'dart:async';
+import 'dart:developer';
+
 class SyncManager {
   SyncManager(
     this._store,
     this._remote, {
     required this._isOnlineHint, // private named parameter (Dart >= 3.12): callers pass `isOnlineHint:`
     required this._ownerUserId,
+    required this._drainerId, // unique per drainer: 'foreground:<uuid>', 'background:<uuid>'
     DateTime Function()? now,
     this.retryWindow = const Duration(hours: 72),
+    this.leaseTtl = const Duration(seconds: 60),
   }) : _now = now ?? DateTime.now;
 
   final QueueStore _store;
   final RemoteDataSource _remote;
   final bool Function() _isOnlineHint; // a hint, not proof of reachability
   final String? Function() _ownerUserId;
+  final String _drainerId;
   final DateTime Function() _now; // injected for retry-window tests
   final Duration retryWindow; // product decision
-  bool _draining = false;
+  final Duration leaseTtl;
+  bool _draining = false; // this instance only; the lease covers other isolates
 
   Future<void> drain() async {
     final owner = _ownerUserId();
@@ -202,33 +226,68 @@ class SyncManager {
     }
     _draining = true;
     try {
-      for (final op in await _store.dispatchable(owner)) {
-        try {
-          final result = await _remote.dispatch(op);
-          // delete entry + patch local data, one transaction
-          await _store.applySuccess(op, result);
-        } on TransportFailure {
-          break; // no server answer: leave pending, attempts unchanged, retry on next trigger
-        } on ConflictFailure catch (e) {
-          // strategy per entity type
-          await _store.resolveConflict(op, e.serverVersion);
-        } on PermanentFailure catch (e) {
-          await _store.update(
-            op.copyWith(status: OpStatus.failed, lastError: '$e'),
-          );
-        } on Object catch (e) {
-          // 5xx/429/unexpected
-          final counted = op.recordServerFailure(_now(), '$e');
-          final exhausted =
-              _now().difference(counted.firstServerFailureAt!) >= retryWindow;
-          await _store.update(
-            exhausted ? counted.copyWith(status: OpStatus.failed) : counted,
-          );
-        }
+      await _store.reclaimLapsed(_now());
+      for (final listed in await _store.dispatchable(owner)) {
+        final op = await _store.claim(listed.id, _drainerId, _leaseEnd());
+        if (op == null) continue; // another drainer has it
+        if (!await _process(op)) break;
       }
     } finally {
       _draining = false;
     }
+  }
+
+  DateTime _leaseEnd() => _now().add(leaseTtl);
+
+  /// False stops the pass (no server answer).
+  Future<bool> _process(QueuedOp op) async {
+    // Outcomes are written only while this drainer still owns the lease.
+    Future<bool> stillOurs() => _store.renew(op.id, _drainerId, _leaseEnd());
+    final heartbeat = Timer.periodic(leaseTtl ~/ 3, (_) async {
+      try {
+        await stillOurs();
+      } on Object catch (e, s) {
+        log('lease renew failed ${op.id}', name: 'sync', error: e, stackTrace: s);
+      }
+    });
+    try {
+      final result = await _remote.dispatch(op);
+      // delete entry + patch local data, one transaction
+      if (await stillOurs()) await _store.applySuccess(op, result);
+    } on TransportFailure catch (e) {
+      log('no server answer ${op.type} ${op.id}', name: 'sync', error: e);
+      await _store.release(op.id, _drainerId); // attempts unchanged
+      return false;
+    } on ConflictFailure catch (e) {
+      log('conflict ${op.type} ${op.id}', name: 'sync', error: e);
+      // strategy per entity type
+      if (await stillOurs()) {
+        await _store.resolveConflict(op, e.serverVersion);
+      }
+    } on PermanentFailure catch (e) {
+      log('rejected ${op.type} ${op.id}', name: 'sync', error: e);
+      if (await stillOurs()) {
+        await _store.update(
+          op.copyWith(status: OpStatus.failed, lastError: '$e'),
+        );
+      }
+    } on Object catch (e, s) {
+      // 5xx/429/unexpected
+      log('failed ${op.type} ${op.id}', name: 'sync', error: e, stackTrace: s);
+      final counted = op.recordServerFailure(_now(), '$e');
+      final exhausted =
+          _now().difference(counted.firstServerFailureAt!) >= retryWindow;
+      if (await stillOurs()) {
+        await _store.update(
+          counted.copyWith(
+            status: exhausted ? OpStatus.failed : OpStatus.pending,
+          ),
+        );
+      }
+    } finally {
+      heartbeat.cancel();
+    }
+    return true;
   }
 }
 ```

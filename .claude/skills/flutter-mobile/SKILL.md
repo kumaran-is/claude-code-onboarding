@@ -1,7 +1,6 @@
 ---
 name: flutter-mobile
-description: This skill provides patterns and templates for Flutter 3.50.x / Dart 3.14.0 cross-platform mobile development. It should be activated when building Flutter screens, Riverpod providers, Freezed models, or widget tests.
-allowed-tools: Bash, Read, Write, Edit
+description: "Flutter/Dart (3.50.x) cross-platform mobile: screens, widgets, Riverpod providers, Freezed models, widget tests, Maestro E2E flows (Android/iOS)."
 metadata:
   triggers: Flutter, Dart, Riverpod, Flutter widget, Flutter app, mobile development, iOS, Android, cross-platform mobile, Flutter screen
   related-skills: riverpod-patterns, ui-standards-tokens, polyglot-monorepo, flutter-edge-ai
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-12-06"
+  last-reviewed: "2026-12-06"
 ---
 
 ## Iron Law

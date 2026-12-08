@@ -40,15 +40,27 @@ const String appCatalogId = 'https://example.com/app/v0_9/catalog.json';
 /// components and functions it needs plus its own components.
 final CatalogImplementation appCatalog = CatalogImplementation(
   id: appCatalogId,
-  components: [...BasicComponents.all, rating],
-  functions: BasicCatalog.v0_9().functions.values.toList(),
+  // Only what the feature needs: no network media, no `openUrl`.
+  components: [
+    BasicComponents.text,
+    BasicComponents.column,
+    BasicComponents.button,
+    BasicComponents.textField,
+    rating,
+  ],
+  functions: [
+    for (final function in BasicCatalog.v0_9().functions.values)
+      if (function.name != 'openUrl') function,
+  ],
   themeSchema: BasicComponents.api.themeSchema,
   definitions: BasicComponents.api.definitions,
 );
 
+// Feed it only through `applyGuarded` (genui-security.md).
 final MessageProcessor<ComponentImplementation> processor = MessageProcessor(
   catalogs: [appCatalog],
   defaultVersion: A2uiProtocolVersion.v0_9,
+  validationConfig: ValidationConfig.strict,
 );
 ```
 

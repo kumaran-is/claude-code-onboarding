@@ -7,7 +7,7 @@ Complete all 8 steps before submitting to App Store review.
 Build must be in `VALID` state (not `PROCESSING`).
 
 ```bash
-asc builds info --build "BUILD_ID"
+asc builds info --build-id "BUILD_ID"
 ```
 
 Expected: `"processingState": "VALID"` in output.
@@ -16,6 +16,8 @@ Expected: `"processingState": "VALID"` in output.
 
 Every build needs an encryption compliance declaration.
 
+**Human attestation:** these answers are a legal export-compliance statement. Ask the account owner for each value and wait; never infer or default one. Show the filled command and get an explicit "approved" before running it.
+
 ```bash
 # Check if declaration exists
 asc encryption declarations list --app "APP_ID"
@@ -23,32 +25,32 @@ asc encryption declarations list --app "APP_ID"
 # Create if missing
 asc encryption declarations create \
   --app "APP_ID" \
-  --app-description "Uses standard HTTPS/TLS" \
-  --contains-proprietary-cryptography=false \
-  --contains-third-party-cryptography=true \
-  --available-on-french-store=true
+  --app-description "<OWNER_ANSWER: how the app uses encryption>" \
+  --contains-proprietary-cryptography=<OWNER_ANSWER: true|false> \
+  --contains-third-party-cryptography=<OWNER_ANSWER: true|false> \
+  --available-on-french-store=<OWNER_ANSWER: true|false>
 
 # Assign to build
-asc encryption declarations assign-builds --id "DECLARATION_ID" --build "BUILD_ID"
+asc encryption declarations assign-builds --id "DECLARATION_ID" --build-id "BUILD_ID"
 ```
 
 ## Step 3: Content Rights Declaration
 
+**Human attestation:** only the account owner can say whether the app uses third-party content and holds the rights to it. Ask and wait; never default the answer.
+
 ```bash
 # Check current value
-asc apps get --id "APP_ID" --output json | jq '.data.attributes.contentRightsDeclaration'
+asc apps content-rights view --app "APP_ID"
 
-# Set if missing
-asc apps update --id "APP_ID" --content-rights "DOES_NOT_USE_THIRD_PARTY_CONTENT"
+# Set if missing, with the owner's answer
+asc apps content-rights edit --app "APP_ID" --uses-third-party-content=<OWNER_ANSWER: true|false>
 ```
-
-Values: `DOES_NOT_USE_THIRD_PARTY_CONTENT`, `USES_THIRD_PARTY_CONTENT`
 
 ## Step 4: Version Metadata
 
 ```bash
 # Check version
-asc versions get --version-id "VERSION_ID" --include-build
+asc versions view --version-id "VERSION_ID" --include-build
 
 # Set copyright and release type
 asc versions update --version-id "VERSION_ID" --copyright "2026 Your Company"
@@ -76,7 +78,7 @@ Each localization must have screenshots for required device sizes. Upload via `a
 ## Step 7: App Info Localizations (Privacy Policy)
 
 ```bash
-asc app-infos list --app "APP_ID"
+asc apps info list --app "APP_ID"
 asc localizations list --app "APP_ID" --type app-info --app-info "APP_INFO_ID"
 ```
 

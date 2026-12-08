@@ -1,15 +1,14 @@
 ---
 name: web-performance-optimization
-description: "Optimize Angular 22.x web application performance including Core Web Vitals (LCP, INP, CLS), field measurement with web-vitals RUM, bundle size, lazy loading with @defer, NgOptimizedImage, OnPush+Signals, SSR/prerender with the HttpClient hydration cache, and SEO for public sites. Use when diagnosing slow Angular apps, preparing for Lighthouse audits, or reducing bundle size — always measure with profiling tools before making changes."
+description: "Core Web Vitals, bundle size, lazy loading, SSR for Angular; measure first."
 risk: low
 source: community (adapted for Angular 22.x)
 date_added: "2026-02-27"
 updated: "2026-11-22"
-last-reviewed: "2026-11-22"
-allowed-tools: "Read, Grep, Glob, Bash, Edit, Write"
 metadata:
   triggers: web performance, Core Web Vitals, LCP, INP, CLS, Lighthouse, bundle size, stats.json, NgOptimizedImage, defer, hydration, prerender, SEO, web-vitals, RUM
   related-skills: angular, angular-best-practices, browser-testing, deployment-ci-cd
+  last-reviewed: "2026-11-22"
 ---
 
 ## Iron Law

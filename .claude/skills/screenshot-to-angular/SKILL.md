@@ -1,7 +1,6 @@
 ---
 name: screenshot-to-angular
-description: "Pixel-perfect Angular component replication from a screenshot. Use when the user provides a UI screenshot and asks to replicate, clone, implement, or build it in Angular. Enforces Angular standards (daisyUI semantic classes, Tailwind scale, standalone components, signals). Triggers: screenshot to angular, replicate this screen angular, clone this UI angular, build this screen in angular, implement this design angular."
-allowed-tools: Read, Write, Edit, Bash, Glob, Grep
+description: "Replicate a UI screenshot as an Angular component."
 metadata:
   triggers: screenshot to angular, replicate screen angular, clone UI angular, pixel perfect angular, implement design angular, build this screen angular, recreate UI angular
   related-skills: angular-spa, angular-ui-patterns, ui-standards-tokens, tailwind-patterns
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-04-04"
+  last-reviewed: "2026-04-04"
 ---
 
 ## Iron Law

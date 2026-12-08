@@ -1,7 +1,6 @@
 ---
 name: angular
 description: "Angular 22.x core patterns and APIs — Signals, signal inputs/outputs/model, RxJS interop, resource APIs (stable), @Service DI, Standalone components, Zoneless change detection, render hooks, @defer, SSR/Hydration, Dependency Injection, routing, Signal Forms (stable). Load when writing Angular code for API reference, testing patterns, or SSR configuration."
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch, mcp__context7__resolve-library-id, mcp__context7__query-docs, mcp__angular-cli__get_best_practices, mcp__angular-cli__search_documentation
 metadata:
   triggers: Angular signals, Angular standalone, Angular zoneless, Angular SSR, Angular hydration, Angular DI, Angular testing, Angular state management, Angular 22
   related-skills: angular-spa, angular-best-practices, angular-ui-patterns
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: reference
   output-format: code
-last-reviewed: "2026-11-22"
+  last-reviewed: "2026-11-22"
 ---
 
 ## Iron Law

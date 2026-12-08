@@ -1,7 +1,6 @@
 ---
 name: mobile-design
-description: Mobile-first design doctrine for Flutter (iOS + Android). Load BEFORE flutter-mobile to apply touch psychology, MFRI risk scoring, platform conventions, and performance doctrine before writing any UI code.
-allowed-tools: Read
+description: "Mobile UX doctrine before Flutter UI work: touch, platform conventions, risk scoring."
 metadata:
   triggers: mobile design, touch psychology, thumb zone, mobile UX, touch targets, platform conventions, mobile performance, MFRI, mobile feasibility, mobile first, iOS design, Android design
   related-skills: flutter-mobile, riverpod-patterns, ui-standards-tokens
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: design
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
@@ -34,33 +33,7 @@ Load this skill first. Complete the Mobile Checkpoint. Then open `flutter-mobile
 
 Before designing or implementing any mobile feature or screen, assess feasibility.
 
-### MFRI Dimensions (1-5)
-
-| Dimension | Question |
-|-----------|----------|
-| **Platform Clarity** | Is the target platform (iOS / Android / both) explicitly defined? |
-| **Interaction Complexity** | How complex are gestures, flows, or navigation? |
-| **Performance Risk** | Does this involve lists, animations, heavy state, or media? |
-| **Offline Dependence** | Does the feature break or degrade without network? |
-| **Accessibility Risk** | Does this impact motor, visual, or cognitive accessibility? |
-
-### Score Formula
-
-```
-MFRI = (Platform Clarity + Accessibility Readiness)
-       - (Interaction Complexity + Performance Risk + Offline Dependence)
-```
-
-**Range:** `-10 to +10`
-
-### Interpretation
-
-| MFRI | Meaning | Required Action |
-|------|---------|-----------------|
-| **6-10** | Safe | Proceed normally |
-| **3-5** | Moderate | Add performance + UX validation |
-| **0-2** | Risky | Simplify interactions or architecture |
-| **< 0** | Dangerous | Redesign before implementation |
+Score it with the single scale in [`flutter-mobile/reference/mfri-scoring.md`](../flutter-mobile/reference/mfri-scoring.md) (five dimensions, each -2 to +2, formula, bands and checkpoint template). Score < 3: stop and redesign.
 
 ---
 
@@ -139,8 +112,8 @@ If you have not read `touch-psychology.md`, you are not allowed to design any UI
 | Never | Why | Always |
 |-------|-----|--------|
 | Tokens in SharedPreferences | Easily read without root | `flutter_secure_storage` (Keychain/Keystore) |
-| Hardcoded API secrets | Reverse-engineered from APK/IPA | Environment config + secure storage |
-| No certificate pinning | MITM risk | Cert pinning via `http_certificate_pinning` |
+| Hardcoded API secrets | Reverse-engineered from APK/IPA | Secrets never ship in the app (not via env config, `--dart-define` or secure storage); call through a user-authenticated backend |
+| Cleartext or disabled certificate validation | MITM risk | Platform TLS defaults; pinning only as a recorded threat-model decision (`flutter-mobile/reference/flutter-security-hardening.md`) |
 | Log sensitive data | PII leakage | Never log tokens, passwords, PII |
 
 ---

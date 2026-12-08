@@ -1,7 +1,6 @@
 ---
 name: accessibility-audit
-description: WCAG 2.2 AA accessibility audit and fix guidance for web (Angular 22.x, React) and Flutter 3.50.x. Use when auditing or fixing UI accessibility, identifying barriers, adding automated a11y tests, or preparing accessibility evidence. Owns the canonical WCAG 2.2 checklist. Covers axe-core with Playwright, flutter_test guidelines, Maestro flows for Flutter mobile, keyboard and screen-reader checks, contrast, target size, focus, forms, and CI integration.
-allowed-tools: Read, Grep, Glob, Bash
+description: "WCAG 2.2 AA accessibility audit and tests for web (Angular, React) and Flutter: keyboard, screen reader, contrast, focus, target size."
 agent: accessibility-auditor
 context: fork
 metadata:
@@ -12,7 +11,7 @@ metadata:
   scope: review
   output-format: report
   source: "adapted from community (antigravity-awesome-skills)"
-last-reviewed: "2026-12-06"
+  last-reviewed: "2026-12-06"
 ---
 
 # Accessibility Audit

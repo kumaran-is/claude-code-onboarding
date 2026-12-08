@@ -1,7 +1,6 @@
 ---
 name: design-system
-description: "Cross-stack design-system router for Flutter, Angular and React: the project DESIGN.md (discovery, precedence, gaps), tokens, icons, motion, Atomic tiers and smart/dumb boundaries, the async-state standard (loading, skeleton, refresh, empty, error, offline) and i18n/RTL. Use when building or auditing any user-facing surface. Flutter token scales live in ui-standards-tokens; WCAG in accessibility-audit."
-allowed-tools: Read, Glob, Grep, Write, Edit
+description: "UI surfaces in Flutter, Angular, React: DESIGN.md, tokens, icons, motion, Atomic tiers, loading/empty/error states, i18n/RTL."
 metadata:
   triggers: DESIGN.md, design system, atomic design, tier, smart dumb, presentational, icon system, refresh strategy, pull to refresh, motion, Lottie, Rive, UI audit, design tokens, design review, design lint, visual consistency, theme compliance, design drift, loading state, skeleton, empty state, error state, offline state, i18n, localization, RTL, Intl
   related-skills: ui-standards-tokens, angular-spa, flutter-mobile, frontend-design, accessibility-audit, tailwind-patterns
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: design
   output-format: document
-last-reviewed: "2026-12-05"
+  last-reviewed: "2026-12-05"
 ---
 
 ## Iron Law

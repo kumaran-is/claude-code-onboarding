@@ -2,14 +2,13 @@
 name: angular-developer
 description: "Official Angular team skill (angular.dev/ai/agent-skills): Angular 22.3 code generation and architecture reference — components, inputs/outputs, host elements, queries and projection, @defer, @boundary error boundaries, signals, linkedSignal, resource/httpResource, effects, HttpClient, Signal/reactive/template forms, DI and @Service, pipes, Angular Aria, routing, SSR/hydration, animations, styling, Tailwind, Vitest, harnesses, router testing, CLI, migrations, MCP. Load alongside angular-spa (house rules) when writing or reviewing Angular code. House overrides: new workspaces only via /scaffold-angular-app (pinned CLI, never @latest); E2E is Playwright only (testing-tool-selection.md); UI components follow the workspace UI mode."
 license: MIT
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash, mcp__angular-cli__get_best_practices, mcp__angular-cli__search_documentation
 source: "official (angular/skills branch 22.3.x, commit 5902a18, build 1002d09 = angular.dev v22.3.0; MIT). Body vendored with house edits: override notes at the top of SKILL.md and references/e2e-testing.md, \"Creating New Projects\" replaced by /scaffold-angular-app, and exact version pins in references/cli.md, mcp.md and tailwind-css.md; frontmatter adapted for this repo (description scope, source, last-reviewed, triggers); plus a house Iron Law"
-last-reviewed: "2026-11-24"
 metadata:
   author: Copyright 2026 Google LLC
   version: '1.0'
   upstream-version-label: "22.3.x (angular/skills release branch matching the pinned Angular 22.3.0)"
   triggers: Angular official skill, angular-developer, Angular reference, linkedSignal, httpResource, @boundary, error boundary, Angular Aria, Angular harness, RouterTestingHarness, Angular migration, Angular MCP
+  last-reviewed: "2026-11-24"
 ---
 
 # Angular Developer Guidelines

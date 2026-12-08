@@ -95,6 +95,47 @@ const ValidationConfig streamingValidation = ValidationConfig(
 
 Tested: this config accepts a parent sent before its child; `ValidationConfig.strict` rejects the same split (control); an unknown component type is still rejected. Schema checks (required properties, types) run in every mode.
 
+### Contract guard before the processor (mandatory)
+
+`a2ui_core` accepts a `javascript:` string even with strict validation, so every payload passes a guard first. The templates in this skill import this file and `a2ui_locked_catalog.dart` (section 4). The canonical catalog path uses its stricter `CanonicalContract.guard` instead.
+
+```dart
+// a2ui_contract_guard.dart
+import 'package:a2ui_core/a2ui_core.dart';
+import 'package:a2ui_flutter/a2ui_flutter.dart';
+
+/// Returns an error code, or null when the payload may be applied.
+typedef ContractGuard = String? Function(Object? payload);
+
+final RegExp _unsafeString = RegExp(
+  r'^\s*(javascript:|vbscript:|data:text/html)|<\s*script',
+  caseSensitive: false,
+);
+
+/// The minimum guard: unsafe strings and function-call actions. Add your
+/// component and action-name allowlists here.
+String? basicContractGuard(Object? payload) => switch (payload) {
+  String s when _unsafeString.hasMatch(s) => 'UNSAFE_CONTENT',
+  Map<Object?, Object?> m when m.containsKey('functionCall') =>
+    'FUNCTION_ACTION_FORBIDDEN',
+  Map<Object?, Object?> m =>
+    m.values.map(basicContractGuard).nonNulls.firstOrNull,
+  List<Object?> l => l.map(basicContractGuard).nonNulls.firstOrNull,
+  _ => null,
+};
+
+/// The only way a payload reaches the processor.
+void applyGuarded(
+  MessageProcessor<ComponentImplementation> processor,
+  Object? payload,
+  ContractGuard guard,
+) {
+  final String? code = guard(payload);
+  if (code != null) throw FormatException('A2UI payload rejected: $code');
+  processor.processMessages(payload);
+}
+```
+
 ### 3. `openUrl` (mandatory decision)
 
 - Without an `openUrl:` callback the function fails: links are off. This is the safe default.
@@ -105,6 +146,11 @@ Tested: this config accepts a parent sent before its child; `ValidationConfig.st
 ### 4. Locked-down catalog for untrusted agents
 
 ```dart
+// a2ui_locked_catalog.dart
+import 'package:a2ui_core/a2ui_core.dart';
+import 'package:a2ui_flutter/a2ui_flutter.dart';
+import 'package:a2ui_flutter/v0_9/basic_catalog.dart';
+
 /// A v0.9 catalog without network media or links: no Image, Video,
 /// AudioPlayer or Modal, and no `openUrl` function.
 final CatalogImplementation lockedDownCatalog = CatalogImplementation(
@@ -174,6 +220,7 @@ Before streaming, the agent server should validate its own output against the ca
 - [ ] Packages pinned: `a2ui_flutter: 0.5.0`, `a2ui_core: 0.9.0` (`0.4.0` / `0.8.0` only on Flutter < 3.47)
 - [ ] `defaultVersion: A2uiProtocolVersion.v0_9`; one version end to end
 - [ ] `validationConfig` set; `allowUnknownElements` false; `ValidationConfig.relaxed` not used for untrusted agents
+- [ ] Every payload passes a contract guard before `processMessages` (a `javascript:` string test is rejected)
 - [ ] Catalog lists only the components and functions the feature needs
 - [ ] `openUrl`: no callback, or a scheme + host allowlist, or removed from the catalog
 - [ ] Image / Video / AudioPlayer omitted or replaced for untrusted agents

@@ -57,7 +57,7 @@ WHAT ARE YOU TESTING?
         |
         +-- Full user flows (login, checkout, etc.)
         |   -> Maestro MCP (cross-platform, YAML-based)
-        |   -> Save flows to test/e2e/
+        |   -> Save flows to <app>/.maestro/
         |
         +-- Performance, memory, paint timing
             -> Flutter DevTools (profile mode)
@@ -215,7 +215,7 @@ DO NOT TEST:
 2. Describe the test flow in natural language to Claude
 3. Claude generates YAML via Maestro MCP and runs it
 4. Claude reports pass/fail per step
-5. Save generated YAML to test/e2e/<flow-name>.yaml for reuse
+5. Save generated YAML to <app>/.maestro/<flow-name>.yaml for reuse
 ```
 
 > Flow conventions (tags, helpers, regex matching, iOS/Android differences, evidence), the `integration_test` vs Maestro split,
@@ -223,7 +223,7 @@ DO NOT TEST:
 > Flaky-test protocol and false-red triage: `flutter-mobile/reference/flutter-testing-traps.md` §9.
 
 **Flow file conventions:**
-- Save to `test/e2e/` at project root
+- Save to `<app>/.maestro/` (canonical layout: `flutter-mobile/reference/flutter-e2e-maestro.md`)
 - Name by user journey: `login-flow.yaml`, `create-item-flow.yaml`
 - Use `appId` matching your bundle ID (`com.company.app`)
 - One flow per file — keep flows focused

@@ -1,6 +1,6 @@
 # A2UI State Binding — Processor, Surfaces and Data Model
 
-First verified against `a2ui_flutter` 0.4.0 and `a2ui_core` 0.8.0 on protocol v0.9. Every Dart block here compiles in a check app (`flutter analyze` exit 0) and the behaviour described is covered by `flutter test`. Re-compiled on 2026-11-23 with `a2ui_flutter` 0.5.0, `a2ui_core` 0.9.0, `a2ui_agent` 0.5.0 and `material_ui` 1.11.1 on Flutter 3.50.1 / Dart 3.14.0 (`flutter analyze` 0 issues across every block in this skill; the widget tests pass). The 1.0 path is in `../SKILL.md` "Versioned adapter boundary".
+First verified against `a2ui_flutter` 0.4.0 and `a2ui_core` 0.8.0 on protocol v0.9. Every Dart block here compiles in a check app (`flutter analyze` exit 0) and the behaviour described is covered by `flutter test`. Re-compiled on 2026-11-23 with `a2ui_flutter` 0.5.0, `a2ui_core` 0.9.0, `a2ui_agent` 0.5.0 and `material_ui` 1.11.1 on Flutter 3.50.1 / Dart 3.14.0 (`flutter analyze` 0 issues across every block in this skill; the widget tests pass). The 1.0 path is in `../SKILL.md` "Versioned adapter boundary". The contract guard, locked-catalog and strict-validation changes to these templates (2026-12-08) were not recompiled against the packages; compile and test them in the app.
 
 ## Overview
 
@@ -23,12 +23,13 @@ import 'dart:developer' as developer;
 
 import 'package:a2ui_core/a2ui_core.dart';
 import 'package:a2ui_flutter/a2ui_flutter.dart';
-import 'package:a2ui_flutter/v0_9/basic_catalog.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'a2ui_contract_guard.dart'; // genui-security.md
+import 'a2ui_locked_catalog.dart'; // genui-security.md section 4
 import 'a2ui_material_bridge.dart'; // ../SKILL.md "Material host"
 
-/// Renders every surface an agent creates, on protocol v0.9, with the basic catalog.
+/// Renders every surface an agent creates, on protocol v0.9, with the locked-down catalog.
 class AgentSurfaces extends StatefulWidget {
   const AgentSurfaces({super.key, required this.onAction});
 
@@ -41,8 +42,9 @@ class AgentSurfaces extends StatefulWidget {
 
 class AgentSurfacesState extends State<AgentSurfaces> {
   final MessageProcessor<ComponentImplementation> processor = MessageProcessor(
-    catalogs: [basicCatalog()],
+    catalogs: [lockedDownCatalog],
     defaultVersion: A2uiProtocolVersion.v0_9,
+    validationConfig: ValidationConfig.strict,
   );
   final List<SurfaceModel<ComponentImplementation>> _surfaces = [];
   String? _errorCode;
@@ -62,10 +64,13 @@ class AgentSurfacesState extends State<AgentSurfaces> {
   /// Applies one decoded payload from the agent: a list of v0.9 messages.
   void receive(Object? messages) {
     try {
-      processor.processMessages(messages);
+      applyGuarded(processor, messages, basicContractGuard);
     } on A2uiError catch (error) {
       developer.log('${error.code}: ${error.message}', name: 'a2ui');
       setState(() => _errorCode = error.code); // visible, never swallowed
+    } on FormatException catch (error) {
+      developer.log(error.message, name: 'a2ui');
+      setState(() => _errorCode = 'REJECTED_BY_GUARD');
     }
   }
 
@@ -158,15 +163,18 @@ Riverpod is not required. If the app uses it, own the processor in a provider so
 ```dart
 import 'package:a2ui_core/a2ui_core.dart';
 import 'package:a2ui_flutter/a2ui_flutter.dart';
-import 'package:a2ui_flutter/v0_9/basic_catalog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// One processor per conversation, disposed with the provider.
+import 'a2ui_locked_catalog.dart'; // genui-security.md section 4
+
+/// One processor per conversation, disposed with the provider. Feed it only
+/// through `applyGuarded` (genui-security.md).
 final a2uiProcessorProvider =
     Provider<MessageProcessor<ComponentImplementation>>((ref) {
       final processor = MessageProcessor<ComponentImplementation>(
-        catalogs: [basicCatalog()],
+        catalogs: [lockedDownCatalog],
         defaultVersion: A2uiProtocolVersion.v0_9,
+        validationConfig: ValidationConfig.strict,
       );
       ref.onDispose(processor.dispose);
       return processor;

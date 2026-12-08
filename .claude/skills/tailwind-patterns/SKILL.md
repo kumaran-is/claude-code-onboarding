@@ -5,15 +5,9 @@ risk: low
 source: community (adapted for Angular 22.x)
 date_added: "2026-02-27"
 updated: "2026-11-22"
-last-reviewed: "2026-11-22"
 metadata:
   triggers: tailwind, tailwind v4, @theme, daisyui theme, dark mode, data-theme, container query, oklch, cascade layer, rtl utilities
-allowed-tools:
-  - Read
-  - Grep
-  - Glob
-  - Edit
-  - Write
+  last-reviewed: "2026-11-22"
 ---
 
 ## Triggers

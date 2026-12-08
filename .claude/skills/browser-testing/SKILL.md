@@ -1,9 +1,6 @@
 ---
 name: browser-testing
-description: Browser testing for web targets (Angular, React, marketing sites, any served site, compiled web builds). Playwright CLI (playwright-cli / npx playwright cli) for interactive, token-efficient browser automation by Claude — snapshots, refs, forms, mocking, sessions, traces, attaching to a paused test; @playwright/test for deterministic committed web regression suites; Chrome DevTools MCP for performance/Lighthouse diagnostics; official Playwright Test Agents (Planner/Generator/Healer) as conditional /next specialists in product Angular/React apps after init-agents — never a second browser engine and never installed in this toolkit. Use when testing web apps, automating a browser, debugging a failing Playwright test, writing Playwright specs, or planning/generating/healing Playwright coverage. Native device UI is out of scope.
-allowed-tools: Bash, mcp__chrome-devtools__*
-agent: browser-testing
-context: fork
+description: "Web testing (Angular, React, sites): Playwright CLI and Test, E2E specs, failing-test debugging, Chrome DevTools performance. Not native mobile."
 metadata:
   triggers: browser testing, playwright, playwright test, playwright-cli, playwright cli, playwright test agents, playwright-test-planner, playwright-test-generator, playwright-test-healer, init-agents, E2E test, browser automation, Chrome DevTools, UI testing, end-to-end, login flow, axe, visual regression, toHaveScreenshot, flaky test, trace viewer
   related-skills: angular-spa, react-spa, next-issue, accessibility-audit, ui-visual-validator, systematic-debugging, modern-web-guidance
@@ -11,7 +8,7 @@ metadata:
   role: specialist
   scope: testing
   output-format: report
-last-reviewed: "2026-11-27"
+  last-reviewed: "2026-11-27"
 ---
 
 ## Iron Law
@@ -19,6 +16,8 @@ last-reviewed: "2026-11-27"
 Never claim a web UI flow works without running it in a real browser and showing the command, its exit code and the evidence path. Not executed in this session → NOT RUN.
 
 # Browser Testing (web targets)
+
+> **Who writes:** this skill loads in the current session, which writes and fixes specs with Write/Edit. For read-only verification with evidence in a separate context, dispatch the `browser-testing` agent (it cannot edit files).
 
 > **Scope:** web targets only — Angular, React, marketing sites, any served site, or a Flutter **web** build (which says nothing about the Android/iOS app). Flutter Android/iOS UI/E2E uses Maestro CLI/MCP (`.claude/rules/testing-tool-selection.md`); never route a Flutter mobile app here, and never substitute a browser when Maestro or a device is unavailable (report BLOCKED / NOT RUN). Paired manual QA with a human on a device or browser is `/test-partner` (this skill stays scripted Playwright / Chrome DevTools MCP).
 

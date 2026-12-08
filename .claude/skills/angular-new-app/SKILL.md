@@ -6,13 +6,12 @@ compatibility: Requires node, npm, and access to the internet
 disable-model-invocation: true
 user-invocable: false
 source: "official (angular/skills branch 22.3.x, commit 5902a18, build 1002d09 = angular.dev v22.3.0; MIT). Body vendored with house edits: an override note at the top and steps 1, 2 and 5 pointed at /scaffold-angular-app (no global CLI, no raw ng new); frontmatter adapted for this repo (description scope, source, last-reviewed, triggers); plus a house Iron Law"
-last-reviewed: "2026-11-24"
 metadata:
   author: Angular Team @ Google
   version: '1.0'
   upstream-version-label: "22.3.x"
   triggers: angular-new-app, official Angular new app skill
-allowed-tools: Read
+  last-reviewed: "2026-11-24"
 ---
 
 # Angular New App

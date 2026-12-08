@@ -1,9 +1,7 @@
 ---
 name: mobilewright-cli
 description: "Official Mobilewright Agent CLI command and locator reference for native iOS and Android simulators, emulators, and authorized test devices. Use when exploring a native app with mobilewright-cli, taking compact snapshots, converting a CLI session into @mobilewright/test TypeScript, or looking up verified CLI commands."
-allowed-tools: Read, Grep, Glob, Write, Edit
 license: Apache-2.0
-last-reviewed: "2026-12-05"
 metadata:
   provenance: "@mobilewright/cli@1.0.0 packages/cli/skills/mobilewright-cli/SKILL.md (Apache-2.0)"
   upstream: "https://github.com/mobile-next/mobilewright/tree/v1.0.0/packages/cli/skills/mobilewright-cli"
@@ -11,6 +9,7 @@ metadata:
   triggers: mobilewright-cli, Mobilewright CLI, mobilewright snapshot, convert CLI session
   role: specialist
   scope: testing
+  last-reviewed: "2026-12-05"
 ---
 
 ## Iron Law

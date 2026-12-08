@@ -160,29 +160,33 @@ export interface TableColumn<T> {
         <thead class="bg-base-200">
           <tr>
             @for (col of columns(); track col.key) {
-              <th [class.cursor-pointer]="col.sortable" [style.width]="col.width"
-                [style.text-align]="col.align || 'left'"
-                (click)="col.sortable && sort(col.key)"
-                [attr.aria-sort]="sortKey() === col.key ? (sortDir() === 'asc' ? 'ascending' : 'descending') : 'none'">
-                <div class="flex items-center gap-2">
-                  <span>{{ col.label }}</span>
-                  @if (col.sortable) {
-                    <span class="text-base-content/60 text-sm">
+              <th [style.width]="col.width" [style.text-align]="col.align || 'left'"
+                [attr.aria-sort]="col.sortable ? ariaSort(col.key) : null">
+                @if (col.sortable) {
+                  <button type="button" class="btn btn-ghost btn-sm" (click)="sort(col.key)">
+                    {{ col.label }}
+                    <span class="text-base-content/60 text-sm" aria-hidden="true">
                       {{ sortKey() === col.key ? (sortDir() === 'asc' ? '↑' : '↓') : '↕' }}
                     </span>
-                  }
-                </div>
+                  </button>
+                } @else {
+                  {{ col.label }}
+                }
               </th>
             }
           </tr>
         </thead>
         <tbody>
           @for (row of sortedData(); track $index) {
-            <tr class="hover:bg-base-200/50 transition-colors"
-              [class.cursor-pointer]="rowClickable()"
-              (click)="rowClickable() && rowClick.emit(row)">
+            <tr class="hover:bg-base-200/50 transition-colors">
               @for (col of columns(); track col.key) {
-                <td [style.text-align]="col.align || 'left'">{{ row[col.key] }}</td>
+                <td [style.text-align]="col.align || 'left'">
+                  @if ($first && rowClickable()) {
+                    <button type="button" class="link" (click)="rowClick.emit(row)">{{ row[col.key] }}</button>
+                  } @else {
+                    {{ row[col.key] }}
+                  }
+                </td>
               }
             </tr>
           } @empty {
@@ -219,6 +223,11 @@ export class DataTableComponent<T extends Record<string, unknown>> {
       return a[key] < b[key] ? -mod : a[key] > b[key] ? mod : 0;
     });
   });
+
+  protected ariaSort(key: string): 'ascending' | 'descending' | 'none' {
+    if (this.sortKey() !== key) return 'none';
+    return this.sortDir() === 'asc' ? 'ascending' : 'descending';
+  }
 
   protected sort(key: string): void {
     if (this.sortKey() === key) {

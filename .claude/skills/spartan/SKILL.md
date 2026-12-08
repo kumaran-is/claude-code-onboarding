@@ -3,13 +3,9 @@ name: spartan
 description: "Manages spartan/ui, the Angular UI library - adding, composing, fixing, debugging, and styling UI with the Brain (headless primitives) and Helm (styled) layers. Provides project context, component APIs, and usage examples. Applies when working with spartan/ui, @spartan-ng/brain, @spartan-ng/helm, the @spartan-ng/cli generators, or any Angular project with a components.json file. Not for React/shadcn projects (shadcn skill). Also triggers for \"spartan init\", \"add a spartan component\", or \"set up spartan/ui\"."
 user-invocable: false
 source: "official (spartan-ng/spartan skills/spartan at tag v1.10.1, commit 1905e03; MIT). Body vendored with house edits: the 1.10.1 pin paragraph, healthcheck --autoFix only after approval, the quick-reference init/ui-theme house note, and pinned installs in cli.md, mcp.md and customization.md; frontmatter: description joined onto one line (same text) and source, last-reviewed, metadata added; plus a house Iron Law"
-last-reviewed: "2026-11-24"
 metadata:
   triggers: spartan, spartan/ui, spartan-ng, @spartan-ng/brain, @spartan-ng/helm, @spartan-ng/cli, helm component, brain primitive, components.json, hlmBtn
-allowed-tools:
-  - Bash(npx nx g @spartan-ng/cli:*)
-  - Bash(pnpm nx g @spartan-ng/cli:*)
-  - Bash(ng g @spartan-ng/cli:*)
+  last-reviewed: "2026-11-24"
 ---
 
 # spartan/ui

@@ -54,6 +54,8 @@ import 'dart:convert';
 import 'package:a2ui_core/a2ui_core.dart';
 import 'package:a2ui_flutter/a2ui_flutter.dart';
 
+import 'a2ui_contract_guard.dart'; // genui-security.md
+
 /// Decodes a Server-Sent Events body in which each event's `data:` lines hold
 /// one JSON array of v0.9 messages. Rejects an event larger than
 /// [maxEventChars] before decoding it.
@@ -83,10 +85,12 @@ Stream<Object?> a2uiPayloads(
 /// payload ends the stream with an error the caller must show.
 Future<void> applyStream(
   MessageProcessor<ComponentImplementation> processor,
-  Stream<List<int>> body,
-) async {
+  Stream<List<int>> body, {
+  required ContractGuard guard,
+}) async {
   await for (final Object? payload in a2uiPayloads(body)) {
-    processor.processMessages(payload); // throws A2uiError on a bad message
+    // FormatException from the guard, A2uiError from the SDK.
+    applyGuarded(processor, payload, guard);
   }
 }
 ```
@@ -102,6 +106,7 @@ One message envelope per line:
 Future<void> applyJsonl(
   MessageProcessor<ComponentImplementation> processor,
   Stream<List<int>> body, {
+  required ContractGuard guard,
   int maxLineChars = 256 * 1024,
 }) async {
   await for (final line
@@ -110,7 +115,7 @@ Future<void> applyJsonl(
     if (line.length > maxLineChars) {
       throw FormatException('A2UI line exceeds $maxLineChars characters');
     }
-    processor.processMessages(jsonDecode(line)); // a lone envelope is accepted
+    applyGuarded(processor, jsonDecode(line), guard); // a lone envelope is accepted
   }
 }
 ```

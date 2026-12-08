@@ -1,7 +1,6 @@
 ---
 name: modern-web-guidance
-description: "Use when retrieving Google Modern Web Guidance for HTML, CSS, Baseline Widely available compatibility, container queries, native dialog, popover, view transitions, web platform APIs, or advisory legacy-scan modernization. Load before material web-platform work (layout, animation, client APIs). Not for Flutter, backend, CI-only, token-only, or copy-only changes. Triggers: Modern Web Guidance, Baseline, container queries, popover, view transitions, native dialog, legacy-scan, web platform."
-allowed-tools: Read, Bash, Grep, Glob
+description: "Modern Web Guidance and Baseline for HTML/CSS/browser APIs: container queries, popover, native dialog, view transitions, legacy-scan. Not Flutter, backend, CI, token or copy changes."
 metadata:
   triggers: Modern Web Guidance, Baseline, container queries, popover, view transitions, native dialog, legacy-scan, web platform, CSS, HTML semantics
   related-skills: angular-spa, react-spa, browser-testing, accessibility-audit, design-system, web-performance-optimization
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-12-06"
+  last-reviewed: "2026-12-06"
 ---
 
 ## Iron Law

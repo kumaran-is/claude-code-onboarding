@@ -127,10 +127,13 @@ export class AuthSession {
   }
 
   /**
-   * Restores the session once at startup. Resolves false when the server says there is no session
+   * Resolves true when signed in, else asks the server (concurrent callers share one request; no
+   * outcome is cached, so sign-in, expiry and recovery apply without a reload). Resolves false when
+   * the server says there is no session
    * (401/403); rejects on any other failure so the guard shows an error, not a login loop.
    */
   restore(): Promise<boolean> {
+    if (this.isSignedIn()) return Promise.resolve(true);
     this.restored ??= firstValueFrom(
       this.refresh().pipe(
         map(() => true),
@@ -140,7 +143,7 @@ export class AuthSession {
             : throwError(() => err),
         ),
       ),
-    );
+    ).finally(() => (this.restored = null));
     return this.restored;
   }
 
@@ -246,7 +249,8 @@ export function safeReturnUrl(raw: string | null | undefined, fallback = '/'): s
   } catch {
     return fallback;
   }
-  if (parsed.origin !== PROBE_ORIGIN) return fallback;
+  // Dot segments can normalise to a protocol-relative path: '/..//evil.com' -> '//evil.com'.
+  if (parsed.origin !== PROBE_ORIGIN || parsed.pathname.startsWith('//')) return fallback;
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 ```
@@ -337,5 +341,7 @@ it('redirects a signed-out user to /login with returnUrl', async () => {
 ```
 
 Also test: 403 never triggers refresh; a failed refresh expires the session; `safeReturnUrl`
-rejects `'//evil.com'`, `'/\\evil.com'`, `'/\t/evil.com'`, `'https://evil.com'`, `'javascript:alert(1)'`.
+rejects `'//evil.com'`, `'/\\evil.com'`, `'/\t/evil.com'`, `'https://evil.com'`, `'javascript:alert(1)'`,
+`'/..//evil.com'`, `'/.//evil.com'`, `'/a/..//evil.com'`, `'/%2e%2e//evil.com'`; `restore()` asks the server
+again after a `false` result, after `expire()` and after a 500.
 Browser-level proof (real Chromium, Playwright): `browser-testing` skill.

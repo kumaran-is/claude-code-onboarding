@@ -197,7 +197,9 @@ export function safeReturnPath(raw: string | null, fallback: string): string {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return fallback
   if (!URL.canParse(raw, window.location.origin)) return fallback
   const url = new URL(raw, window.location.origin)
-  return url.origin === window.location.origin ? `${url.pathname}${url.search}${url.hash}` : fallback
+  // Dot segments can normalise to a protocol-relative path: '/..//evil' -> '//evil'.
+  if (url.origin !== window.location.origin || url.pathname.startsWith('//')) return fallback
+  return `${url.pathname}${url.search}${url.hash}`
 }
 
 /** Allows only http(s) and mailto links from untrusted data; anything else (javascript:, data:) returns undefined. */

@@ -62,7 +62,9 @@ export function safeReturnPath(raw: string | null, fallback: string): string {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return fallback
   if (!URL.canParse(raw, window.location.origin)) return fallback
   const url = new URL(raw, window.location.origin)
-  return url.origin === window.location.origin ? `${url.pathname}${url.search}${url.hash}` : fallback
+  // Dot segments can normalise to a protocol-relative path: '/..//evil' -> '//evil'.
+  if (url.origin !== window.location.origin || url.pathname.startsWith('//')) return fallback
+  return `${url.pathname}${url.search}${url.hash}`
 }
 
 /** Allows only http(s) and mailto links from untrusted data; anything else (javascript:, data:) returns undefined. */
@@ -87,7 +89,8 @@ import { SafeHtml } from '@/shared/ui/SafeHtml'
 import { apiRequest, setAccessToken } from './http'
 import { safeHref, safeReturnPath } from './safe-url'
 
-const attacks = ['//evil.example/x', 'https://evil.example/x', '/\\evil.example', 'javascript:alert(1)', '']
+const attacks = ['//evil.example/x', 'https://evil.example/x', '/\\evil.example', 'javascript:alert(1)', '',
+  '/..//evil.example', '/.//evil.example', '/%2e%2e//evil.example']
 
 describe('safeReturnPath (open-redirect guard)', () => {
   it.each(attacks)('rejects %j', (raw) => expect(safeReturnPath(raw, '/home')).toBe('/home'))

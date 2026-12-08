@@ -265,6 +265,27 @@ CASES: tuple[dict[str, object], ...] = (
         "must_not": ("flutter-edge-ai",),
         "owner": "agentic-ai-dev",
     },
+    {
+        "id": "flutter-edge-ai-stt-positive",
+        "prompt": "Add on-device speech-to-text in Flutter with flutter_edge_ai_speech Whisper Tiny",
+        "must": ("flutter-edge-ai",),
+        "must_not": ("angular-spa", "react-spa"),
+        "owner": "flutter-edge-ai",
+    },
+    {
+        "id": "flutter-stt-backend-not-edge",
+        "prompt": "Add Deepgram streaming STT to the FastAPI worker",
+        "must": (),
+        "must_not": ("flutter-edge-ai",),
+        "owner": "voice-ai-development",
+    },
+    {
+        "id": "flutter-audio-playback-not-stt",
+        "prompt": "Play just_audio narration in a Flutter widget",
+        "must": ("flutter-mobile",),
+        "must_not": ("flutter-edge-ai",),
+        "owner": "flutter-mobile",
+    },
 )
 
 
@@ -737,7 +758,7 @@ def selftest() -> int:
         skipped = evaluate_case(CASES[4], skills)  # python-dev absent
         check("negative: missing case skills are SKIP not FAIL", skipped["status"] == "SKIP")
         ids = [str(c["id"]) for c in CASES]
-        check("negative: 25 representative activation cases", len(ids) == 25)
+        check("negative: 28 representative activation cases", len(ids) == 28)
         check("negative: flutter-maestro-not-playwright present", "flutter-maestro-not-playwright" in ids)
         check("negative: next-issue-not-setup-aidlc present", "next-issue-not-setup-aidlc" in ids)
         check("negative: tdd-pasted-inline present", "tdd-pasted-inline" in ids)
@@ -747,6 +768,9 @@ def selftest() -> int:
         check("negative: flutter-offline-not-edge-ai present", "flutter-offline-not-edge-ai" in ids)
         check("negative: flutter-edge-ai-d1-litert present", "flutter-edge-ai-d1-litert" in ids)
         check("negative: flutter-backend-ai-not-edge present", "flutter-backend-ai-not-edge" in ids)
+        check("negative: flutter-edge-ai-stt-positive present", "flutter-edge-ai-stt-positive" in ids)
+        check("negative: flutter-stt-backend-not-edge present", "flutter-stt-backend-not-edge" in ids)
+        check("negative: flutter-audio-playback-not-stt present", "flutter-audio-playback-not-stt" in ids)
         maestro = next(c for c in CASES if c["id"] == "flutter-maestro-not-playwright")
         check(
             "negative: maestro case must flutter-mobile not browser-testing",

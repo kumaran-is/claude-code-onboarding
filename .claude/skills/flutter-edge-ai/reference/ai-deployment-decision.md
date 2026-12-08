@@ -47,7 +47,7 @@ Do not add a multi-engine abstraction. One implementation per requirement.
 | OCR, barcode, face, pose when ML Kit covers it | Matching `google_mlkit_*` | Custom LiteRT unless quality/offline/size fails |
 | MediaPipe-only graph | Native Tasks SDK via one platform channel | A second Dart ML framework |
 | Local embeddings / semantic search | Embedding model on D1; SQLite/FTS remains D0 | Gemma chat |
-| Audio classify / specialized ASR | Task API or LiteRT | D3 |
+| Audio classify / specialized ASR | D0 typed input first; then [speech-to-text-selection.md](speech-to-text-selection.md) (OS `speech_to_text` or candidate local ASR). STT does not require an LLM | D3 as transcript polish only |
 | Time-series anomaly / PdM | Small classifier on D1; **safety actuation stays D0** | LLM “advice” as a control |
 | Offline technician notes | D3 only if D0/D1/D2 fail the quality bar | Automatic D3 |
 

@@ -1,10 +1,10 @@
 ---
 name: flutter-edge-ai
-description: "Use when deciding D0–D5 placement for Google AI Edge, LiteRT, LiteRT-LM, MediaPipe Tasks, Gemma or EmbeddingGemma local models, AICore or Gemini Nano, Apple Foundation Models, hybrid local/cloud intelligence, on-device specialized ML (image classification, object detection, OCR, local embeddings), model quantization (quantize), hardware acceleration, on-device model benchmark, or local LLM model lifecycle. Triggers: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma, EmbeddingGemma, AICore, Foundation Models, hybrid intelligence, local inference, on-device LLM, on-device ML, quantization, quantize, benchmark, Model Explorer."
+description: "Use when deciding D0–D5 placement for Google AI Edge, LiteRT, LiteRT-LM, MediaPipe Tasks, Gemma or EmbeddingGemma local models, AICore or Gemini Nano, Apple Foundation Models, hybrid local/cloud intelligence, on-device specialized ML (image classification, object detection, OCR, local embeddings), model quantization (quantize), hardware acceleration, on-device model benchmark, local LLM model lifecycle, or Flutter on-device speech-to-text / STT / local transcription / on-device voice input (flutter_edge_ai_speech, speech_to_text, Whisper, Moonshine, Parakeet, VAD). Triggers: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma, EmbeddingGemma, AICore, Foundation Models, hybrid intelligence, local inference, on-device LLM, on-device ML, quantization, quantize, benchmark, Model Explorer, speech-to-text, STT, local transcription, on-device voice input, flutter_edge_ai_speech, speech_to_text, Whisper, Moonshine, Parakeet, VAD."
 allowed-tools: Read, Grep, Glob
 metadata:
-  triggers: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma, EmbeddingGemma, AICore, Gemini Nano, Foundation Models, hybrid intelligence, local inference, on-device LLM, on-device ML, quantization, quantize, benchmark, Model Explorer, model lifecycle
-  related-skills: flutter-mobile, ai-playbook, ai-decision-record, flutter-security-expert, accessibility-audit, ai-chat, eval-guide
+  triggers: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma, EmbeddingGemma, AICore, Gemini Nano, Foundation Models, hybrid intelligence, local inference, on-device LLM, on-device ML, quantization, quantize, benchmark, Model Explorer, model lifecycle, speech-to-text, STT, local transcription, on-device voice input, flutter_edge_ai_speech, speech_to_text, Whisper, Moonshine, Parakeet, VAD
+  related-skills: flutter-mobile, ai-playbook, ai-decision-record, flutter-security-expert, accessibility-audit, ai-chat, eval-guide, voice-ai-development
   domain: frontend
   role: specialist
   scope: implementation
@@ -28,17 +28,17 @@ Optional, task-activated. Placement letters **D0–D5** are architectural altern
 
 ## When to load
 
-Load after `/ai-decision-record` when the task names: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma or EmbeddingGemma local, Flutter Edge AI, OS-managed foundation models, hybrid local/cloud AI, on-device specialized ML, model quantization, hardware acceleration, model lifecycle, or local-inference security/performance.
+Load after `/ai-decision-record` when the task names: Google AI Edge, LiteRT, LiteRT-LM, MediaPipe, Gemma or EmbeddingGemma local, Flutter Edge AI, OS-managed foundation models, hybrid local/cloud AI, on-device specialized ML, model quantization, hardware acceleration, model lifecycle, local-inference security/performance, or Flutter on-device speech-to-text / STT / local transcription / on-device voice input (`flutter_edge_ai_speech`, `speech_to_text`, Whisper, Moonshine, Parakeet, VAD).
 
-A valid outcome is **D0 — do not add AI**.
+A valid outcome is **D0 — do not add AI**. Speech-to-text does **not** require an LLM.
 
 ## When not to load
 
-Ordinary UI, navigation, Riverpod, SQLite FTS, calculations, validation, offline **sync** without inference, backend-only / Firebase AI only, web-only, routine Flutter tests, docs-only. Cloud streaming chat UI without on-device runtime → `ai-chat` + D4 owners, not this implementation path.
+Ordinary UI, navigation, Riverpod, SQLite FTS, calculations, validation, offline **sync** without inference, backend-only / Firebase AI only, web-only, routine Flutter tests, docs-only. Audio **playback**, narration, TTS-only, or backend-only transcription (no local Flutter runtime) → not this skill (`voice-ai-development` owns cloud STT/TTS). Cloud streaming chat UI without on-device runtime → `ai-chat` + D4 owners, not this implementation path.
 
 ## Load map
 
-Do **not** load all four references on every activation.
+Do **not** load every reference on every activation. Load the speech reference only when the task has a speech-recognition requirement.
 
 | Task | Read |
 |------|------|
@@ -46,6 +46,7 @@ Do **not** load all four references on every activation.
 | D1 LiteRT / MediaPipe / conversion / D3 pins | [reference/litert-gemma-architecture.md](reference/litert-gemma-architecture.md) |
 | Download, quantization, accelerators, devices | [reference/model-lifecycle-and-device-guardrails.md](reference/model-lifecycle-and-device-guardrails.md) |
 | Tools, injection, tensor validation, evals | [reference/security-and-evaluation.md](reference/security-and-evaluation.md) |
+| On-device / OS / hybrid speech-to-text | [reference/speech-to-text-selection.md](reference/speech-to-text-selection.md) — then security/lifecycle rows the STT task actually needs |
 
 App structure, Riverpod, Maestro: `flutter-mobile`. Tokens/a11y: `design-system`, `accessibility-audit`. Necessity/G1–G24: `ai-playbook`. Do not copy those checklists here.
 
@@ -56,7 +57,7 @@ D0 Deterministic → D1 specialized ML → D2 OS-managed FM
  → D3 app-managed local LLM → D4 cloud → D5 hybrid (app policy, not the model)
 ```
 
-Anti-patterns: local LLM for search/filter/rules; treating airplane-mode as automatic D3; bundling GB weights in git/assets; silent cloud fallback; `maxTokens` as reply length; simulator as physical GPU proof; `dart run skills get --all`; enabling every `flutter_edge_ai_*` engine.
+Anti-patterns: local LLM for search/filter/rules; treating airplane-mode as automatic D3; bundling GB weights in git/assets; silent cloud fallback (including silent cloud STT); treating app-side batch chunking as native streaming; imposing a 5 s session cap on Parakeet `transcribeStream`; `maxTokens` as reply length; simulator as physical GPU proof; `dart run skills get --all`; enabling every `flutter_edge_ai_*` engine.
 
 ## D3 candidate status (2026-12-07)
 
@@ -81,8 +82,10 @@ Google owns LiteRT-LM **v0.20.1** (Apache-2.0). Flutter bindings are **community
 | Storage / pinning / privacy | `flutter-security-expert` |
 | Native E2E | Maestro primary (`testing-tool-selection.md`) |
 | Cloud agents | `agentic-ai-dev` / `google-adk` (not required for D3) |
+| Cloud / backend STT, TTS, voice agents | `voice-ai-development` (not this skill) |
+| OS STT permissions / `speech_to_text` pin | `flutter-native-capabilities.md` (**7.5.0** RETAIN) |
 
-Fine-tuning, local RAG, multi-engine ONNX/llama/speech, GenUI+LLM, GPU_ARTISAN, NPU user-defines: **advanced / opt-in**, not baseline.
+Fine-tuning, local RAG, multi-engine ONNX/llama, GenUI+LLM, GPU_ARTISAN, NPU user-defines: **advanced / opt-in**, not baseline. Speech engine choice is the conditional STT reference, not “enable every engine”.
 
 ## `/next` and `/verify`
 
@@ -105,11 +108,21 @@ python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/
 python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
   --prompt "Add a Riverpod provider for Flutter SQLite FTS search" \
   --expect flutter-mobile --forbid flutter-edge-ai
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
+  --prompt "Add on-device speech-to-text in Flutter with flutter_edge_ai_speech Whisper Tiny" \
+  --expect flutter-edge-ai --forbid angular-spa,react-spa
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
+  --prompt "Add Deepgram streaming STT to the FastAPI worker" \
+  --forbid flutter-edge-ai
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
+  --prompt "Play just_audio narration in a Flutter widget" \
+  --expect flutter-mobile --forbid flutter-edge-ai
 bash .claude/scripts/check-context-budget.sh --strict
 ```
 
 - [ ] ADR records placement D0–D5 (or N/A with reason)
-- [ ] D0 chosen unless D1–D5 justified
-- [ ] No D3 packages installed from this skill
+- [ ] D0 chosen unless D1–D5 justified; STT does not imply D3
+- [ ] No D3 or speech packages installed from this skill; no model/native downloads
 - [ ] No claim of physical-device or GPU evidence without a named backend and device class
 - [ ] Model is not egress authority at any D#; local-only opens no socket; cloud code absent = NOT IMPLEMENTED
+- [ ] No silent cloud STT fallback; `onDevice: true` is not offline proof

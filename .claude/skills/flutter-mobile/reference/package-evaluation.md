@@ -175,6 +175,6 @@ Negative controls: unapproved install, `--all` on get/add/remove/prune, collidin
 
 A Native Assets hook that accepts a cached or package-local prebuilt library on **existence** is not an integrity pin. SHA-256 of a downloaded archive does not prove the dylib a later debug or release build actually links.
 
-LiteRT-LM / Gemma / on-device LLM details, pins, and the linked-file digest requirement live in `flutter-edge-ai` (task-activated). Do not restate those pins here. This file never adds `flutter_edge_ai`, `flutter_edge_ai_litertlm`, or `litertlm_dart`. An ADR, a green fixture, or a named request does not turn Section 5 `flutter pub add` into an install grant for that trio.
+LiteRT-LM / Gemma / on-device LLM details, pins, and the linked-file digest requirement live in `flutter-edge-ai` (task-activated). Speech-to-text candidates (`flutter_edge_ai_speech`) live in `flutter-edge-ai/reference/speech-to-text-selection.md`. Do not restate those pins here. This file never adds `flutter_edge_ai`, `flutter_edge_ai_litertlm`, `litertlm_dart`, or `flutter_edge_ai_speech`. An ADR, a green fixture, or a named request does not turn Section 5 `flutter pub add` into an install grant for that trio or the speech package. The upstream `flutter-edge-ai-speech` skill is ADAPT-only — never `dart run skills get --all`.
 
 `skills_lint` (`0.5.3+1` in pub-cache) is **evaluation-only** (Wave 5). Do not add it as a mandatory kit gate unless `/audit-skills` is shown to miss a class of defect it catches.

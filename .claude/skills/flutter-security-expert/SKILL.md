@@ -57,7 +57,7 @@ Mobile security and privacy compliance specialist for Flutter applications. Cove
 
 1. Scope — identify target files from request or glob `lib/**/*.dart`
 2. Load `flutter-mobile/reference/flutter-security-hardening.md` and `flutter-security-client-trust.md` for checklists
-3. If the change is an on-device model, LiteRT-LM, Gemma local, or hybrid local/cloud intelligence, also load `flutter-edge-ai/reference/security-and-evaluation.md`. Do not copy those controls into this skill.
+3. If the change is an on-device model, LiteRT-LM, Gemma local, hybrid local/cloud intelligence, or on-device / OS speech-to-text, also load `flutter-edge-ai/reference/security-and-evaluation.md`, and `flutter-edge-ai/reference/speech-to-text-selection.md` when STT is in scope. Do not copy those controls into this skill.
 4. Audit each area in the table above
 5. Report findings by severity with file:line and remediation
 

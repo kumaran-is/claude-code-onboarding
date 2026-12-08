@@ -39,7 +39,7 @@ upstream releases; do not fork or patch them.
 | Print / share PDF | `printing: 5.15.1` | minSdk 21 | 13.0 | none |
 | View PDF | `pdfrx: 3.1.0` (needs Flutter >= 3.50, Dart ^3.14) | template | template | none |
 | Record audio | `record: 7.2.0` | minSdk 24 | 12.0 | `RECORD_AUDIO`; iOS `NSMicrophoneUsageDescription` |
-| Speech to text | `speech_to_text: 7.5.0` | minSdk 21 | 13.0 | `RECORD_AUDIO`; iOS `NSMicrophoneUsageDescription` + `NSSpeechRecognitionUsageDescription` |
+| Speech to text | `speech_to_text: 7.5.0` | minSdk 21 | 13.0 | `RECORD_AUDIO` + `INTERNET` (recognition may use remote services); iOS `NSMicrophoneUsageDescription` + `NSSpeechRecognitionUsageDescription`. `onDevice: true` is not offline proof — [speech-to-text-selection.md](../../flutter-edge-ai/reference/speech-to-text-selection.md) |
 | Contacts | `flutter_contacts: 2.6.0` | minSdk 24, compileSdk 36 | 13.0 | `READ_CONTACTS` (`WRITE_CONTACTS` only if writing); iOS `NSContactsUsageDescription` |
 | Share | `share_plus: 13.3.1` | minSdk 21 | 13.0 | none |
 | Open links | `url_launcher: 6.3.3` | minSdk 24 | 13.0 | Android 11+ `<queries>` for the schemes you check with `canLaunchUrl` |

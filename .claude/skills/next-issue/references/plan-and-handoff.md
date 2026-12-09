@@ -38,6 +38,8 @@ Save to `docs/plans/YYYY-MM-DD-issue-<N>-<short-title>.md` (or `docs/plans/YYYY-
 
 For every capability the story needs, grep the live tree. Verdict per capability: **REUSE** (`file:line`) / **ENHANCE** (`file:line` + what to add) / **BUILD-NEW** (grep proof of absence). "File X doesn't exist" ≠ "capability X doesn't exist". No new service/package/agent while an existing owner can take the endpoint.
 
+**AI stories (runtime AI feature only):** retrieve the approved requirements, architecture and Decision Record (`ai-decision-record`) and plan the pattern they chose. If the story builds an agent where the record shows a single call or fixed workflow suffices, or no record exists, run the `ai-playbook` fast triage and challenge it in the plan. Escalate only a material conflict with an approved decision; this adds no approval prompt. Not for harness autonomy (Claude Code's own agents).
+
 ## AC-to-live-code
 
 Every AC that names a contract (column, enum, route, path, event, shared widget) is grepped against **live** code before implementation. Mismatch → build to live truth, reconcile the AC, route leftovers: effort `1/2/3` fold into this PR; `5/8` become a follow-up work item visible to `/next` (same board/labels/wave as the parent, or it is invisible forever).

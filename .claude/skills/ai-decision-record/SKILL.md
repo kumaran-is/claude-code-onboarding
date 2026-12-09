@@ -35,7 +35,7 @@ Ask these in order. Do not batch them. Wait for an answer before moving on.
 1. **What is the user problem this AI feature solves?** (Not "what AI tech we're using" — what the user gets out of it.)
 2. **Why is deterministic code insufficient?** (If you can't answer this in one sentence, the answer might be "it's not.")
 3. **Why is AI the right tool here?** (Pattern recognition, ambiguity, ranking, summarization, etc. Map to Layer 1 §1.5 Green Light Matrix.)
-4. **What pattern fits: assistant, workflow, agent, or autonomous?** (Default to the lower tier. Most "agent" problems are workflows.)
+4. **What pattern fits: assistant, workflow, agent, or autonomous?** (Default to the lower tier. Most "agent" problems are workflows.) If agent or above, also record: (a) the simpler alternatives considered (deterministic code, specialized model/OCR/STT, single call, fixed workflow) and why each is insufficient; (b) a comparison with the best simpler baseline on quality, latency, cost and reliability, each value marked **measured**, **estimated** or **planned eval**; (c) the bounds: max iterations, budgets, termination and no-progress stop, deterministic fallback (G5). This is a record, not an approval gate; skip (a)–(c) for a single call or fixed workflow.
 5. **What are the tiers?** Three separate vocabularies, never mixed: **engineering risk tier T0–T3** (`engineering-guardrails.md` §3; decides which of G1–G24 are mandatory; when unsure pick the higher), **autonomy level A0–A4** (governance standard §6, `ai-governance` skill), and the playbook **blast-radius tier 0–5** (Layer 2 §2.2; sum blast radius across a session, not per action). **Which steps stay deterministic** (authorization, state transitions, final decisions) and which are AI (interpretation, ranking, drafting)? **Which tools can it call, at what authority** (read · draft · controlled write · high-consequence write), and which need approval? For every tool also give its **principles action tier** (A0 read-only · A1 low · A2 moderate · A3 high · A4 critical · Emergency); the T-tier is at least the floor of the highest one (`engineering-guardrails.md` "Principles action tiers"). Adding a write tool later re-opens this record.
 6. **What is the fallback when AI fails?** (Timeout, provider outage, low confidence, schema violation → what happens? A specific deterministic path.)
 7. **What is the primary eval metric and target value?**
@@ -76,6 +76,7 @@ Ask these in order. Do not batch them. Wait for an answer before moving on.
 
 ## Design
 - Pattern: <assistant | workflow | agent | autonomous>
+- Simpler alternatives and baseline comparison (agent or above; mark each value measured | estimated | planned eval): ...
 - Engineering risk tier (§3): <T0 | T1 | T2 | T3>; autonomy level (governance §6): <A0–A4>; playbook blast-radius tier: <0–5>
 - Placement (mobile/on-device): <D0 | D1 | D2 | D3 | D4 | D5 | N/A + reason>
 - Canonical authority for inputs and outputs: ...

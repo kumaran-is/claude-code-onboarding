@@ -51,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Reviewer reports are recorded as evidence in every session; a report without finding lines is sent back once.
 - `/next --auto` requires an independent plan review per story, and hands you the pull-request command instead of opening it.
 - Publishing wireframes is a command you run yourself; Claude prepares and validates the files.
+- Deterministic-first AI solution selection extended in `ai-playbook`, `ai-decision-record`, `architect`, `agentic-ai-reviewer`, `/next` planning and the AI-DLC compatibility table. Rules, classical algorithms, specialized ML, OCR and STT come before an LLM, and a single call or fixed workflow before an agent. An agent records the simpler alternatives and a baseline comparison, marked measured, estimated or planned. It applies to runtime AI features only and adds no approval prompt. Guardrail G5 gains a lack-of-progress stop: one bounded automatic recovery, then `HUMAN_REVIEW_REQUIRED`.
 
 ### Fixed
 

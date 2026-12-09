@@ -26,11 +26,12 @@ This skill encodes a production-grade framework for deciding when to use AI and 
 Before any AI design work, ask in order:
 
 1. **Is the input messy / unstructured / ambiguous?** If no → deterministic code, stop.
-2. **Can a downstream verifier (human or code) catch errors?** If no → don't use AI for the decision.
-3. **Is this on the critical latency path with no fallback?** If yes → don't use AI here.
-4. **Pick the smallest pattern that works**: single model call in a workflow → ReAct loop in a state machine → planning agent → autonomous agent. Start at #1.
+2. **Can a rule, classical algorithm or specialized model do it?** Thresholds, SQL, optimization, statistical or trained classifiers, OCR, speech-to-text, vision: if one meets the requirement at lower cost, latency and risk → use it, stop. An LLM may still add a summary or explanation on top.
+3. **Can a downstream verifier (human or code) catch errors?** If no → don't use AI for the decision.
+4. **Is this on the critical latency path with no fallback?** If yes → don't use AI here.
+5. **Pick the smallest pattern that works**: single model call → deterministic workflow (fixed steps, explicit routing) → single agent (ReAct loop, planner) → multi-agent. Start at the first. An agent is justified only when the path or tool order cannot be known in advance, and its Decision Record answers `ai-decision-record` Q4; multi-agent needs evidence one agent fails (`multi-agent-patterns`). Do this before choosing an agent framework.
 
-If the answer to all three is "AI is appropriate," route to the relevant layer below.
+If every check above says "AI is appropriate," route to the relevant layer below. This applies to runtime AI features in an application, not to Claude Code's own engineering agents.
 
 ## Lifecycle router (canonical home per stage)
 

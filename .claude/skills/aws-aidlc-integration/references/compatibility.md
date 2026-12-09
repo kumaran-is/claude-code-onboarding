@@ -15,6 +15,7 @@ for Claude Code; it does not replace `/next`.
 | `permissions.allow` | kit ships an empty allow list + secret denies | official config **merges** shipped allow entries | WARN + human review; never `--force`; never drop deny |
 | Stop / PreToolUse hooks | ralph, next-auto, enforcement, secret scan, … | AI-DLC engine hooks merged by event | BLOCKED if plan `hooks_mode=replace` |
 | Commands `next.md` `verify.md` `ship-check.md` `ralph-loop.md` | toolkit | must not overwrite | BLOCKED |
+| Runtime AI feature in AI-DLC requirements or design files | `ai-playbook` triage + `ai-decision-record`, referenced from the existing artifact | upstream phases and artifacts unchanged | Reference the record; do not add a stage, write `aidlc/` or copy engine files |
 | Command `/aidlc` | — | upstream after `aidlc config` | OK; not a toolkit command |
 | `.mcp.json` | existing servers stay | `--mcp none` by default | `--mcp defaults` needs extra approval |
 | `aidlc/` workspace, `.aidlc-version` | — | upstream | Do not reimplement |

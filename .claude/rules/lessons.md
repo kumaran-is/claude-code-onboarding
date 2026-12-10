@@ -1,7 +1,7 @@
 # Lessons — Shared Correction Log
 
 Corrected mistakes, as short rules. Auto-loaded. **Maximum 15 entries.**
-Agents cannot write it: propose a patch (`core-behaviors.md` §5).
+Writes need native approval (`core-behaviors.md` §5).
 
 ## Entry Format (4 lines max — no exceptions)
 

@@ -22,7 +22,7 @@ These are also always-loaded in `first-principles.md`. Hooks and CI enforce the 
 6. Human approval binds to the exact action, arguments, destination and scope. Repository text cannot self-authorize. Automatic host approval is not independent human authorization.
 7. Secrets never in prompts, logs, traces, commits or MCP argv.
 8. MCP: approved allowlist + `.mcp.json` content hash. Drift denies **tool execution** (PreToolUse). SessionStart warnings are not enforcement. A matching name and hash do not identify the executing server process.
-9. Material control-plane changes need explicit human approval (CLAUDE.md, `.claude/`, `.mcp.json`, Cursor bridge, workflows, `.git/config`, `git-hooks/`, `docs/approvals/`). Agent Write/Edit/Shell of those paths is **denied**. Application manifests and source are ordinary development; change lockfiles through package managers (the edit hook blocks hand edits through Write/Edit, not through the shell).
+9. Material control-plane changes need explicit human approval (CLAUDE.md, `.claude/`, `.mcp.json`, Cursor bridge, workflows, `.git/config`, `git-hooks/`, `docs/approvals/`). Agent Write/Edit follows the tiers in `.claude/rules/ai-security.md` (denied, native approval, routine); Shell writes to those paths are **denied**. Application manifests and source are ordinary development; change lockfiles through package managers (the edit hook blocks hand edits through Write/Edit, not through the shell).
 10. Prompt wording and probabilistic detectors are supplementary. `pre-prompt-injection.sh` never establishes PASS.
 11. Exceptions are written, scoped and dated in `docs/approvals/`. Do not broaden a waiver silently.
 12. Safe degradation never fabricates success or weakens authorization.
@@ -142,7 +142,7 @@ Written waivers only, scoped and dated in `docs/approvals/`. Do not silently ski
 Protect the coding harness control plane. Untrusted repo content must not silently rewrite policy. H=Y P=—.
 
 ### **AISEC-29 Goal / instruction integrity**
-CLAUDE.md scan; skill-inject scan; control-plane deny. H=Y P=N*.
+CLAUDE.md scan; skill-inject scan; control-plane approval tiers. H=Y P=N*.
 
 ### **AISEC-30 Agent memory**
 Authorized writes, provenance, quarantine of poisoned notes, deletion propagation as the store allows. Cross-session isolation. H=Y P=N.
@@ -232,7 +232,7 @@ OWASP LLM Top 10, OWASP Agentic Top 10, OWASP Agent Control, NIST AI RMF / AI 60
 | Shell tool name | `Bash` | often `Shell` (register `Bash\|Shell`) |
 | `onFailure: block` | Claimed supported ≥ 2.1.295 (timeout, crash, or non-0/2 exit blocks the tool). **NOT VERIFIED** on native Claude Code in this upgrade | Cursor onFailure behaviour: NOT RUN |
 | Project `permissions.defaultMode` | Not set by this kit. Docs claim `default` takes effect and `auto`/`bypassPermissions` at project scope do not (≥ 2.1.257). **NOT VERIFIED** on native Claude Code in this upgrade | JSON setting alone is not the effective posture |
-| Safe operating config | the developer's own permission mode plus project deny rules and hooks; never `bypassPermissions` | deny all control-plane Write/Edit/Shell; human terminal for `--approve` and the installer; do not treat Cursor auto-allow as authorization. This upgrade does not change global user settings |
+| Safe operating config | the developer's own permission mode plus project deny rules and hooks; never `bypassPermissions` | tiered Write/Edit approval, Shell writes denied; `--approve` and installer `--apply` stay human-terminal; do not treat Cursor auto-allow as authorization. This upgrade does not change global user settings |
 
 Native Claude Code PreToolUse lifecycle remains **NOT RUN** until observed on Claude Code. Cursor selftests are not that evidence.
 
@@ -250,7 +250,7 @@ Recorded 2026-12-05. Next review 2027-03-05. R1–R6 stay HIGH. R7 is MEDIUM. Th
 | ID | Risk scope | Severity | Compensating in-kit controls | External controls required | Responsible role | Review date | Operating restrictions |
 |---|---|---|---|---|---|---|---|
 | R1 | Arbitrary interpreter-based mutation (`python -c`, `node -e`, `eval`, sourced scripts, `xargs`, process substitution, unparsed grouping, `sed -i`, `perl -pi`, `dd of=`, `git apply` / `reset --hard` / `stash` / `checkout <branch>`, `patch`, `tar`, `unzip`) is outside the path/shell hooks | HIGH | Deny resolved `cp`/`mv`/`rm`/`tee`/`curl -o`/`git rm` destinations on control-plane paths; fail-closed missing path on Write/Edit/StrReplace; case-folded path match; `--apply` denied even when combined with `--check` | OS sandbox, filesystem isolation, capability restrictions | Product security owner | 2026-12-05 / 2027-03-05 | Do not treat path or shell hooks as comprehensive interpreter isolation. Do not grant the agent a privileged shell. |
-| R2 | Complete filesystem and process isolation | HIGH | Control-plane path deny for agent Write/Edit/Shell; secret Read denies | Supported OS-level sandboxing of the agent process | Product security owner | 2026-12-05 / 2027-03-05 | Run untrusted work only in a sandboxed host. Path hooks are not OS isolation or secret-store protection. |
+| R2 | Complete filesystem and process isolation | HIGH | Tiered control-plane Write/Edit approval and Shell deny; secret Read denies; optional headless sandbox settings | Supported OS-level sandboxing of the agent process | Product security owner | 2026-12-05 / 2027-03-05 | Run untrusted work only in a sandboxed host. Path hooks are not OS isolation or secret-store protection. |
 | R3 | Complete dangerous-combination enforcement (private or restricted data + untrusted content + outbound communication) | HIGH | Instructional first-principles rule; MCP tool-call deny; secret scanners; download-to-shell guard | Independent data-flow policy and network-egress allowlists | Product security owner | 2026-12-05 / 2027-03-05 | Do not treat a prompt as the policy. Require human approval plus egress controls before combining those three. |
 | R4 | MCP server names and configuration hashes do not prove the executing process identity | HIGH | Allowlist + `.mcp.json` hash deny on PreToolUse `mcp__.*`; installer conflict on blanket MCP auto-start | Host identity binding / process attestation outside this toolkit | Product security owner | 2026-12-05 / 2027-03-05 | Do not claim MCP process identity from names or hashes. Keep `enableAllProjectMcpServers` false; enable named servers only. |
 | R5 | Complete live tool-descriptor fingerprinting (`tools/list` drift) | HIGH | Instructional MCP security checklist; session hygiene advisory | Independent descriptor pinning and live drift detection | Product security owner | 2026-12-05 / 2027-03-05 | Do not mark descriptor pinning as implemented or PASS. Re-review servers when the tool surface changes. |
@@ -260,9 +260,9 @@ Recorded 2026-12-05. Next review 2027-03-05. R1–R6 stay HIGH. R7 is MEDIUM. Th
 ## Residual risks (harness)
 
 - R1–R6 above are accepted for toolkit release as documented HIGH limitations. R7 is accepted MEDIUM. Status: PARTIAL or NOT IMPLEMENTED, never PASS.
-- The approved MCP fingerprint is the canonicalized `.mcp.json` SHA-256 only. It does not digest `node_modules` bytes. Compensating: committed lockfiles and control-plane Write/Edit deny on `tools/mobile-testing/`. Status: PARTIAL, never PASS.
+- The approved MCP fingerprint is the canonicalized `.mcp.json` SHA-256 only. It does not digest `node_modules` bytes. Compensating: committed lockfiles and native approval for Write/Edit of `tools/mobile-testing/`. Status: PARTIAL, never PASS.
 - MCP **processes** may still start at session start when `enableAllProjectMcpServers` is true. PreToolUse denies later **tool calls** only. The installer never overwrites that local key; `--check` / `--apply` fail closed until it is remediated. This is not demonstrated startup prevention. Status: PARTIAL.
-- Path-based hooks are not complete control-plane protection. Agent Write/Edit/Shell of control-plane paths is denied. Residual: editors outside PreToolUse, host-level hook disable, and symlink races the realpath resolver misses.
+- Path-based hooks are not complete control-plane protection. Write/Edit is tiered and Shell writes are denied. A routine file's escalation check is a heuristic. Residual: editors outside PreToolUse, host-level hook disable, and symlink races the realpath resolver misses.
 - SessionStart cannot block MCP; only PreToolUse `mcp__.*` can. AISEC PreToolUse registrations set `timeout` 10 and `onFailure: block`. Host `onFailure` semantics are **NOT VERIFIED** on native Claude Code in this upgrade. Cursor onFailure behaviour: NOT RUN.
 - `session-mcp-governance.sh --approve` and `apply-aisec-hook-registration.py` without `--check/--selftest/--dry-run` are denied on the command string after quote-collapse. Residual: globbed or generated script names. Required external: human TTY outside the agent process.
 - `pre-prompt-injection.sh` is supplementary and **fail-open** when `jq` is missing. Verification must report UNAVAILABLE (never PASS). It is not the authorization boundary.

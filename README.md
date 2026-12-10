@@ -128,7 +128,11 @@ python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root you
 python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root your-project --apply
 ```
 
-The installer is idempotent, preserves existing deny/allow rules and a `default` mode (it removes a project-level `auto`, which has no effect there), reports `bypassPermissions` and `enableAllProjectMcpServers: true` as conflicts without overwriting them, and never writes `~/.claude` or `settings.local.json`. `--check` does not claim a secure install while those keys remain. Keep only the MCP servers you need (`${ENV_VAR}` tokens). If `.git/hooks/pre-commit` already exists, chain the secrets scan; otherwise:
+That one-time install is the only manual step. Afterwards agents maintain the kit themselves: skills, agents, commands, CI workflows and Makefiles are edited directly (unless a change grants permissions or weakens a check), while settings, hooks, scripts, MCP trust, rules, `CLAUDE.md` and gate files raise a Claude Code approval prompt and the agent makes the approved change. Headless runs cannot answer the prompt. Tiers and limits: `.claude/rules/ai-security.md`.
+
+`/next` runs one issue end to end and asks you twice: approve the plan, then approve the merge. `/next --continue --wave N` repeats that per issue. If your integration branch is not `develop` or your default branch, set it in `.claude/lifecycle.json`: `{"integration_branch": "trunk"}` (also `merge_method`, `require_security_signoff`).
+
+The installer is idempotent, adds the approval-tier `ask`/`deny` rules, disables bypass mode, preserves existing deny/allow rules and a `default` mode (it removes a project-level `auto`, which has no effect there), reports `bypassPermissions` and `enableAllProjectMcpServers: true` as conflicts without overwriting them, and never writes `~/.claude` or `settings.local.json`. `--check` does not claim a secure install while those keys remain. Keep only the MCP servers you need (`${ENV_VAR}` tokens). If `.git/hooks/pre-commit` already exists, chain the secrets scan; otherwise:
 
 ```bash
 cp claude-code-onboarding/git-hooks/pre-commit-secrets.sh your-project/.git/hooks/pre-commit

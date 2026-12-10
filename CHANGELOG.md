@@ -33,6 +33,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 **Workflow and tooling**
 - `/next` engineering loop (optional `--auto` / `--fix-loop`) and `/test-partner`.
+- `/next` lifecycle (`.claude/scripts/lifecycle.py`): trusted-base sync, per-issue claim, plan approval on every interactive run, lessons applied in the same PR, PR creation, SHA-bound approved merge, post-merge finish and bounded `--continue`.
 - `/setup-aidlc` to install official AWS AI-DLC; dual-mode `/startup-design` (standalone, or bound to AI-DLC Ideation/Inception files).
 - Playwright Test Agents as conditional `/next` specialists for Angular/React. `/verify` still runs `playwright test`.
 - Design-system gate (`DESIGN.md`), WCAG 2.2 AA checklist and A2UI 1.0 generative-UI contract.
@@ -48,6 +49,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Gates:** `/verify` and `/ship-check` run only the stacks the diff can reach, and `/verify` does not authorize a pull request. `/next --auto` needs an independent plan review per story and hands you the pull-request command instead of opening it.
 - **Browser testing:** Playwright CLI for interactive work, `@playwright/test` for regression, Chrome DevTools MCP for performance. Flutter device E2E stays on Maestro.
 - **Reviewers:** stack reviewers are read-only; `spring-boot-reviewer` replaces `spring-reactive-reviewer`. Reviewer reports are recorded as evidence, and a report with no finding lines is sent back once.
+- **Control-plane changes** are approved at a prompt instead of installed as patches: routine files (skills, agents, commands, CI workflows, Makefiles) are edited directly unless a change grants permissions or weakens a check; settings, hooks, scripts, MCP trust, rules, `CLAUDE.md` and gate files ask; approval documents and `.git/config` stay denied. The hook installer applies the same rules to onboarded projects.
 - **RAG commands** route by the selected framework instead of LangChain-or-custom.
 - **Docs:** README is now a landing page. Procedures moved from `docs/workflows/` into matching skills. Always-loaded rules are shorter and stack details load on demand.
 - Publishing wireframes is a command you run yourself; Claude prepares and validates the files.
@@ -64,6 +66,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Agentic recursion limits, fail-closed guardrails, ADK session `await`s and eval statistics.
 - Flutter auth boot maps a stream error to `unavailable` (retryable), not `signedOut`.
 - MCP contract-test fixture pins transitive `cross-spawn` 7.1.1.
+- Frozen verification compares against the integration branch instead of selecting nothing on a committed tree.
+- `/next --auto`: no fallback onto another person's issue, interrupted runs resume, a merge is recorded only with proof.
 
 ### Security
 
@@ -71,6 +75,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Permissions:** removed project allow rules that let `git` commands write files; no project allow rules or default permission mode remain. Merge, hard reset, restore-from-ref and Firebase deploy ask first. Shell and protected-file guards hardened.
 - **Secrets and logs:** shared secret-pattern scanners, nested `.env` deny, least-privilege permission examples, PII-in-logs advisories for Python and TypeScript, and Python settings that hide secrets in validation errors.
 - **AI gates fail closed:** skipped or errored checks never count as a pass.
+- **Approvals:** a merge must name the reviewed commit and always asks (`--admin`/`--auto` denied); git commands that bring in approval-tier files ask; nested `claude` runs that override permissions or settings are denied; bypass mode is disabled. Unattended runs can add an OS sandbox (`control_plane_paths.py --headless-settings`).
 - **Samples:** database test samples create and drop only their own database; the agent sample reads its database password from the environment.
 - Web XSS and model-output sanitization advisory. PCI DSS notes are marked non-normative; consult the official standard.
 - `nx init` still requires `CC_NX_INIT=1`; `nx configure-ai-agents` is blocked.
@@ -79,7 +84,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `docs/workflows/` (content moved into skills).
 - `/aidlc` (use `/setup-aidlc` and the official AWS project).
-- Browser Use MCP (web automation is Playwright CLI).
+- The browser-automation MCP server (web automation is Playwright CLI).
 - Overlapping hooks, replaced by parse-based bash guards and targeted advisories.
 - Four commands that duplicated skills: `iterate-pr`, `test-partner`, `fixing-accessibility`, `rag-review`. The skills keep the slash names.
 - Automatic loading of the `three-dart-*` skills (unsupported; manual use only).

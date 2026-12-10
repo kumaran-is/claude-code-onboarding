@@ -92,7 +92,7 @@ Touch only what you're asked to touch.
 | **Proceed and say so** (YELLOW) | Edits and refactors inside the task |
 | **Just do it** (GREEN) | Typos, formatting, broken imports, orphans YOUR change created |
 
-In an approved plan only RED stops you; if unsure whether it is RED, it is. **Human-applied only** (agent writes are denied): `.claude/**`, `CLAUDE.md`, `.mcp.json`, `.github/workflows/**`. Write a patch file outside the repo, give the user `git apply <path>`, continue; never route around the guard. Files the request calls for still need the justification in `code-standards.md`.
+In an approved plan only RED stops you; if unsure whether it is RED, it is. **Control plane: never hand the human a patch.** Edit with Edit/Write inside the approved scope: skills, agents, commands and CI workflows go through directly; settings, hooks, scripts, MCP trust, rules, `CLAUDE.md` and gate files raise a native approval prompt showing the exact change; approval documents and `.git/config` are denied. Refused, or nobody to answer: report it, never route around the guard. Tiers: `ai-security.md`. Files the request calls for still need the justification in `code-standards.md`.
 
 ## 7. Think Before You Code
 

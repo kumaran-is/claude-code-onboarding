@@ -99,7 +99,7 @@ Continue from [specific next step]? Or review a previous task first?
 
 ## Self-Improvement Loop
 
-When the user corrects a mistake: BEFORE continuing, write the `.claude/rules/lessons.md` entry as a patch file outside the repository and give the user `git apply <path>` (agents cannot write `.claude/`), following its hygiene rules (search first and increment `[xN]`; cite an already-promoted rule instead of adding a lesson; promote at `[x3]`). Correction signals: "that's wrong", "not like that", "you missed X", the user restating something said earlier, pointing out a repeated mistake, or overriding a decision you made. No lesson for a preference change, a first-time clarification, or a request to try another reasonable approach. Procedures, successes and reviewer findings are classified by `/promote-lessons` (lesson, rule, skill or implementation note).
+When the user corrects a mistake: BEFORE continuing, write the `.claude/rules/lessons.md` entry (the native approval prompt is the human's review; if refused, report the proposed entry), following its hygiene rules (search first and increment `[xN]`; cite an already-promoted rule instead of adding a lesson; promote at `[x3]`). Correction signals: "that's wrong", "not like that", "you missed X", the user restating something said earlier, pointing out a repeated mistake, or overriding a decision you made. No lesson for a preference change, a first-time clarification, or a request to try another reasonable approach. Procedures, successes and reviewer findings are classified by `/promote-lessons` (lesson, rule, skill or implementation note).
 
 ## Meta
 

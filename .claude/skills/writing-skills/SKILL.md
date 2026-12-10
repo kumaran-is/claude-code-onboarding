@@ -17,7 +17,7 @@ metadata:
 
 **NO SKILL AUTHORING WITHOUT READING AN EXISTING SKILL FIRST**
 
-Files under `.claude/` are human-applied: write the change as a unified diff to a patch file outside the repository (session scratchpad), then give the user `git apply <patch>`. Run the checks below against the draft with `--dir <draft folder>`.
+Write `.claude/` files directly with Edit/Write: routine files need no prompt, and the rest (rules, hooks, scripts, settings, gate files) raise a native approval prompt for the human (`core-behaviors.md` §5). Refused with nobody to answer: report it. Run the checks below on the skill folder with `--dir <skill folder>`.
 
 Read at least one existing SKILL.md in `.claude/skills/` before writing your own. Understand what the pattern looks like in practice, not just in spec.
 

@@ -5,7 +5,7 @@ argument-hint: "[scope]"
 
 # Promote Lessons
 
-Run the learning lifecycle: intake, classify, promote, consolidate, prune. Nothing here commits or auto-applies. Files under `.claude/` are human-applied: write the change as a unified diff to a patch file outside the repository (session scratchpad), then give the user `git apply <patch>`. This covers `lessons.md`, rules, skills, agents, Hookify rules and agent memory; where a step below says add, delete or rewrite, put it in the patch.
+Run the learning lifecycle: intake, classify, promote, consolidate, prune. Nothing here commits or auto-applies. Write `.claude/` files directly with Edit/Write: routine files need no prompt, and the rest (rules, hooks, scripts, settings, gate files) raise a native approval prompt for the human (`core-behaviors.md` §5). Refused with nobody to answer: report it. This covers `lessons.md`, rules, skills, agents, Hookify rules and agent memory.
 
 ## Step 0: Intake
 

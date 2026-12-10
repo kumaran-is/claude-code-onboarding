@@ -82,7 +82,7 @@ If any item fails: fix before outputting.
 
 ### Step 5: Save location
 
-Skills live in `.claude/skills/{skill-name}/SKILL.md`. Files under `.claude/` are human-applied: write the change as a unified diff to a patch file outside the repository (session scratchpad), then give the user `git apply <patch>`.
+Skills live in `.claude/skills/{skill-name}/SKILL.md`. Write `.claude/` files directly with Edit/Write: routine files need no prompt, and the rest (rules, hooks, scripts, settings, gate files) raise a native approval prompt for the human (`core-behaviors.md` §5). Refused with nobody to answer: report it.
 
 Reference files go in: `.claude/skills/{skill-name}/reference/`
 
@@ -104,7 +104,7 @@ When the destination is a skill that already exists, do not create a new one:
 
 1. Write the change as an edit to the skill's `SKILL.md` or the narrowest `reference/` file, in the pairing form "avoid X, do Y, because Z", with the evidence (commit, finding id, incident) in the commit message, not the skill.
 2. Run `bash .claude/scripts/lint-skills.sh` and dispatch `skill-reviewer` on the changed skill; fix every FAIL.
-3. Deliver the patch file; once the user applies it, it merges through a reviewed PR. Never auto-apply or auto-commit a shared skill change.
+3. Open a PR with the change; a person reviews and merges it. Never merge a shared skill change yourself.
 
 ## Constraints
 

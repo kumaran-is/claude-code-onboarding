@@ -88,7 +88,9 @@ human-supplied pin; do not invent a version.
    `! aidlc config --harness claude --mcp none --yes`. Never run it yourself. No
    `--force`; no default MCP unless the human asked.
 7. **Preserve** — re-read settings; if `model` or `defaultMode` changed, STOP and
-   restore from git / the dry-run notes.
+   restore from git / the dry-run notes. AI-DLC's own `guard-tool-call` hook may then
+   block agent edits to `.claude/settings.json` and `.claude/hooks/**`: change those in a
+   git worktree outside the repository and open a PR (`ai-security.md`).
 8. **Validate** — `aidlc doctor`, `aidlc version`, confirm `/aidlc` is the upstream
    command (not this toolkit). Confirm `/next` still exists and this skill did
    not edit it.

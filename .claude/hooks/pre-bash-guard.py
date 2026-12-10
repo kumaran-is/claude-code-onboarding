@@ -43,7 +43,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "scripts"))
-from control_plane_paths import expand_braces, inplace_targets  # noqa: E402 - a missing helper fails closed (onFailure: block)
+from control_plane_paths import expand_braces, inplace_targets, is_control_plane, is_routine  # noqa: E402 - a missing helper fails closed (onFailure: block)
 
 PROTECTED = {"main", "master", "develop"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish"}
@@ -763,6 +763,71 @@ def check_implicit_push(cwd, cfg, remote, head):
             ASKS.append(f"`-c push.default={mode}` decides the destination of this push. Confirm, or name the branch.")
 
 
+def sensitive_incoming(cwd, *diff_args):
+    """Guard and governing files `git diff <diff_args>` brings in; None when git cannot say."""
+    try:
+        diff = subprocess.run(["git", "-C", project_root(cwd), "-c", "core.fsmonitor=false", "diff", "--name-only", "-z",
+                               "--no-renames", *diff_args, "--"], capture_output=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if diff.returncode != 0:
+        return None
+    names = [n for n in diff.stdout.decode("utf-8", "replace").split("\0") if n]
+    return [n for n in names if is_control_plane(n) and not is_routine(n)]
+
+
+def origin_rewritten(cwd):
+    """True when git would fetch from somewhere other than the URL written in remote.origin.url."""
+    def read(*cmd):
+        return subprocess.run(["git", "-C", project_root(cwd), *cmd], capture_output=True, text=True, timeout=5,
+                              check=False).stdout.split()
+    raw = read("config", "--get-all", "remote.origin.url")
+    return bool(raw) and read("remote", "get-url", "--all", "origin") != raw
+
+
+def tracks_origin(cwd, branch):
+    """True unless `branch` is configured to pull from somewhere other than origin/<branch>."""
+    for key, want in ((f"branch.{branch}.remote", "origin"), (f"branch.{branch}.merge", f"refs/heads/{branch}")):
+        got = subprocess.run(["git", "-C", project_root(cwd), "config", "--get-all", key], capture_output=True, text=True,
+                             timeout=5, check=False).stdout.split()
+        if got and got != [want]:
+            return False
+    return True
+
+
+def incoming_checks(sub, rest, cwd, heads, overridden=False):
+    """merge, pull, rebase and friends install another commit's hooks and rules just as a switch does."""
+    if {"--abort", "--quit", "--skip", "--continue", "--check", "--stat", "--numstat", "--summary"} & set(rest):
+        return
+    refs = [a.split("=", 1)[1] if a.startswith("--onto=") else a for a in rest if a.startswith("--onto=") or not a.startswith("-")]
+    # main/develop from origin hold only merged PRs (agent pushes are blocked, guard-file merges ask), so syncing them is free
+    if sub == "pull" and not overridden and not origin_rewritten(cwd) and all(h in PROTECTED and (refs == ["origin", h] or (refs in ([], ["origin"]) and tracks_origin(cwd, h)))
+                             for h in heads):
+        return
+    if sub in ("pull", "apply", "am"):
+        ASKS.append(f"git {sub} can replace hooks, settings or rules with content that cannot be checked here. Confirm.")
+        return
+    if sub == "stash":
+        if rest[:1] not in (["pop"], ["apply"]):
+            return
+        entry = refs[1] if len(refs) > 1 else "stash@{0}"
+        found = sensitive_incoming(cwd, entry + "^1", entry) or []  # no stash entry: git itself fails
+    else:
+        if sub == "reset" and not {"--hard", "--merge", "--keep"} & set(rest):
+            return  # soft and mixed resets leave the working files alone
+        if sub == "reset" and not refs:
+            return
+        shape = {"merge": "HEAD...{}", "rebase": "HEAD...{}", "reset": "HEAD {}"}.get(sub, "{0}~1 {0}")
+        found = [] if refs else None
+        for ref in refs:
+            part = None if ".." in ref or VAR_RE.search(ref) else sensitive_incoming(cwd, *shape.format(ref).split())
+            found = None if part is None or found is None else found + part
+    if found is None:
+        ASKS.append(f"git {sub}: the incoming hooks, settings and rules cannot be compared. Confirm.")
+    elif found:
+        ASKS.append(f"git {sub} brings in guard or governing files ({', '.join(found[:4])}). Review that diff first. Confirm.")
+
+
 def check_git(args, cwd, shell_vars=None, switches=None, op=";", depth=0):
     shell_vars = shell_vars or {}
     switches = {} if switches is None else switches
@@ -806,6 +871,12 @@ def check_git(args, cwd, shell_vars=None, switches=None, op=";", depth=0):
         check_git_config(rest, cwd)
     if sub in ("checkout", "switch"):
         track_switch(sub, rest, cwd, shell_vars, switches, op)
+    if sub in ("merge", "pull", "rebase", "cherry-pick", "revert", "reset", "stash", "apply", "am"):
+        incoming_checks(sub, rest, cwd, branches_at_push(cwd, switches), overridden=bool(cfg))
+    if sub == "checkout-index" or (sub == "read-tree" and "-u" in rest):
+        ASKS.append(f"git {sub} writes tracked files, including hooks and settings, from the index or a tree. Confirm.")
+    if sub == "remote" and rest[:1] in (["set-url"], ["add"], ["rename"]) and "origin" in rest:
+        ASKS.append("changing the origin remote changes where the unprompted `git pull` takes hooks from. Confirm.")
     if sub == "push":
         pos = [x for x in rest if not x.startswith("-")]
         flags = [x for x in rest if x.startswith("-")]
@@ -972,6 +1043,74 @@ def check_publish(w, args):
         raise Block(PUBLISH_BLOCK)
 
 
+# A nested Claude Code run with its own permission or settings sources would answer its own prompts.
+CLAUDE_OVERRIDES = {"--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--settings",
+                    "--setting-sources", "--permission-prompt-tool", "--bare", "--plugin-dir", "--mcp-config", "--agents",
+                    "--allowedTools", "--allowed-tools"}
+
+
+def configured_base():
+    """The integration branch named in .claude/lifecycle.json is protected like main and develop."""
+    path = os.path.join(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), ".claude", "lifecycle.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return {str(json.load(handle).get("integration_branch") or "")} - {""}
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
+GH_VALUE_FLAGS = {"-R", "--repo", "-t", "--subject", "-b", "--body", "-F", "--body-file", "-A", "--author-email",
+                  "--match-head-commit", "-X", "--method", "-f", "--field", "--raw-field", "-H", "--header", "--input",
+                  "--hostname", "-q", "--jq", "--template", "--cache"}
+RUNNERS = {"timeout", "gtimeout", "script", "caffeinate"}  # run the command that follows their own arguments
+GH_BUILTINS = {"agent-task", "alias", "api", "attestation", "auth", "browse", "cache", "codespace", "completion",
+               "config", "copilot", "extension", "gist", "gpg-key", "help", "issue", "label", "licenses", "model", "org",
+               "pr", "preview", "project", "release", "repo", "ruleset", "run", "search", "secret", "ssh-key", "status",
+               "variable", "version", "workflow"}
+GH_MERGE_CALL = re.compile(r"mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch", re.I)
+
+
+def check_merge(args):
+    """A merge is a person's decision however the command is spelled; a headless run cannot answer."""
+    words, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+        elif a.startswith("-"):
+            skip = a in GH_VALUE_FLAGS
+        else:
+            words.append(a)
+    if words and words[0] not in GH_BUILTINS:
+        ASKS.append("this is not a built-in gh command: an alias or extension can merge. A person confirms it.")
+    if words[:2] in (["alias", "set"], ["alias", "import"]) or words[:2] in (["extension", "install"], ["extension", "exec"]):
+        ASKS.append("a gh alias or extension can merge past this guard: a person confirms it.")
+    if words[:1] == ["api"]:
+        unreadable = any(VAR_RE.search(a) or "$" in a or "=@" in a or a.split("=", 1)[0] == "--input" for a in args)
+        if unreadable or any(GH_MERGE_CALL.search(a) for a in args) or any(re.search(r"/merges?([/?#]|$)", w) for w in words[1:]):
+            ASKS.append("this gh api call can merge a pull request (or cannot be read here): a person confirms it.")
+    if words[:2] != ["pr", "merge"] or any(a in ("--help", "-h", "--disable-auto") for a in args):
+        return
+    if any(a.split("=", 1)[0] in ("--admin", "--auto") for a in args):
+        raise Block("gh pr merge --admin/--auto merges past the gates or later without a person; merge the reviewed commit.")
+    shas = [a.partition("=")[2] for a in args if a.startswith("--match-head-commit=")]
+    shas += [b for a, b in zip(args, args[1:]) if a == "--match-head-commit"]
+    if len(shas) != 1 or not re.fullmatch(r"[0-9a-fA-F]{40}", shas[0]):
+        raise Block("a merge must name the reviewed commit: --match-head-commit <40-hex SHA>, as printed by "
+                    "`lifecycle.py merge-gates`.")
+    ASKS.append("merging a pull request: a person confirms the PR number and the reviewed commit.")
+
+
+def check_nested_claude(args, tokens=()):
+    flags = {a.split("=", 1)[0] for a in args if a.startswith("-")}
+    modes = [a.partition("=")[2] for a in args if a.startswith("--permission-mode=")]
+    modes += [b for a, b in zip(args, args[1:]) if a == "--permission-mode"]
+    if (flags & CLAUDE_OVERRIDES or any(m not in ("default", "plan") for m in modes)
+            or any(a.endswith("bypassPermissions") for a in args)
+            or any(t.startswith("CLAUDE_CONFIG_DIR=") for t in tokens)):
+        raise Block("a nested claude run that overrides permissions or settings can authorize its own control-plane "
+                    "changes; a human starts that from their own terminal.")
+
+
 def check_simple(tokens, cwd, ctx):
     t = expand_command_word(strip_prefix(tokens), ctx.get("vars"))
     if not t:
@@ -988,6 +1127,20 @@ def check_simple(tokens, cwd, ctx):
                     "Confirm, or spell the command out.")
     check_secret_change(w, args, cwd)
     check_publish(w, args)
+    if "recover" in t and any(os.path.basename(a) == "lifecycle.py" for a in t):
+        ASKS.append("taking over another execution's issue claim: a person confirms that execution is gone.")
+    if w == "git" and "push" in args and any("refs/claims/" in a for a in args):
+        ASKS.append("this push writes an issue claim directly: a person confirms it.")
+    if w == "export" and any(a.startswith("CLAUDE_CONFIG_DIR=") for a in args):
+        raise Block("exporting CLAUDE_CONFIG_DIR gives a later claude run its own settings; a human does that.")
+    if any(x.startswith("GH_CONFIG_DIR=") for x in tokens):
+        ASKS.append("GH_CONFIG_DIR swaps gh's aliases and credentials: a person confirms it.")
+    if w in ("xargs", "parallel") and any(os.path.basename(a) == "gh" for a in args):
+        ASKS.append(f"{w} supplies the arguments of this gh command, so it cannot be checked: a person confirms it.")
+    if w in RUNNERS:
+        for k, a in enumerate(args):
+            if os.path.basename(a) in ("claude", "gh", "git", "python", "python3", *SHELLS):
+                return check_simple(args[k:], cwd, ctx)
     if (looked_up or t[0].startswith("$") or "SUBST" in t[0]) and any(re.match(r"^(-[A-Za-z]*[rRf][A-Za-z]*|--recursive|--force|--no-preserve-root)$", x) for x in args):
         raise Block("the command name is a variable or substitution and it is given recursive/force flags; it cannot be verified. Spell the command out.")
     if w in ("cd", "pushd"):
@@ -999,6 +1152,10 @@ def check_simple(tokens, cwd, ctx):
         check_rm(args, cwd, ctx.get("raw", ()), ctx.get("live", ()))
     elif w in ("git",):
         check_git(args, cwd, ctx.get("vars"), ctx["switches"], ctx["op"])
+    elif w == "gh":
+        check_merge(args)
+    elif w == "claude" or (w in ("npx", "bunx", "pnpm", "node") and any("claude-code" in a for a in args)):
+        check_nested_claude(args, tokens)
     elif w == "find":
         check_find(args, cwd, ctx)
     elif w == "xargs" and any(os.path.basename(x) == "rm" for x in args):
@@ -1099,6 +1256,7 @@ def check_command(cmd, cwd, depth=0, shell_vars=None):
 
 
 def main():
+    PROTECTED.update(configured_base())
     if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
         return selftest()
     try:
@@ -1461,6 +1619,89 @@ def selftest_fixture():
         git("config", "--unset", "remote.origin.push")
         git("config", "alias.ship", "push origin HEAD:develop")
         run([("git ship", "deny"), ("git push", "allow")])
+        sha = "0123456789abcdef0123456789abcdef01234567"
+        run([(f"gh pr merge 3 --squash --match-head-commit {sha}", "ask"), ("bash -c 'gh pr merge 3'", "deny"),
+             ("gh pr merge 3 --squash", "deny"), ("gh pr merge 3 --match-head-commit abc123abc123", "deny"),
+             (f"gh pr -R o/r merge 3 --match-head-commit={sha}", "ask"), ("gh pr --repo=o/r merge 3", "deny"),
+             ("timeout 60 gh pr merge 3", "deny"), ("gh pr merge 3 --admin --squash", "deny"), ("gh pr merge 3 --auto", "deny"),
+             ('gh alias set m "pr merge"', "ask"), ("gh api graphql --input q.json", "ask"),
+             ("gh api graphql -F query=@m.gql", "ask"), ("gh api -X PUT repos/o/r/pulls/3/merge", "ask"),
+             ("gh api graphql -f query='{viewer{login}}'", "allow"),
+             ("gh pr view 3", "allow"), ("gh pr create --fill", "allow"),
+             ("python3 /abs/.claude/scripts/lifecycle.py recover 7", "ask"), ("cd x && ./lifecycle.py recover 7", "ask"),
+             ("python3 .claude/scripts/lifecycle.py preflight", "allow"),
+             ("git push --force origin HEAD:refs/claims/issue-9", "ask"),
+             ("timeout 60 claude -p x --dangerously-skip-permissions", "deny"),
+             ("script -q /dev/null claude -p x --dangerously-skip-permissions", "deny"),
+             ("claude -p x --allowedTools Bash", "deny"), ("claude -p x --permission-mode auto", "deny"),
+             ("claude -p x --permission-mode=acceptEdits", "deny"), ("CLAUDE_CONFIG_DIR=/tmp/c claude -p x", "deny"),
+             ("claude -p x --permission-mode plan", "allow"), ("timeout 60 git status", "allow")])
+        run([('gh api graphql -f query="$(cat m.gql)"', "ask"), ('Q=$(cat m.gql); gh api graphql -f query="$Q"', "ask"),
+             ('gh api "repos/o/r/pulls/3/$(echo merge)" -X PUT', "ask"), ("gh m 3", "ask"), ("GH_CONFIG_DIR=./cfg gh pr view 3", "ask"),
+             ("export GH_CONFIG_DIR=./cfg", "ask"), ("echo 3 | xargs gh pr merge --squash", "ask"),
+             ("gh extension install x/gh-m", "ask"), ("export CLAUDE_CONFIG_DIR=/tmp/c; claude -p x", "deny"),
+             ("gh api repos/o/r/pulls/3 --jq .mergeable", "allow"), ("gh pr merge --help", "allow"),
+             ("gh pr merge 3 --disable-auto", "allow"), ("gh repo view --json name", "allow"), ("gh co 3", "ask"),
+             ("gh api 'repos/o/r/pulls/3/merge?x=1' -X PUT", "ask"), ('echo "pr merge 3" | xargs gh', "ask"),
+             ("xargs -a args.txt gh", "ask"),
+             (f"gh pr merge 3 --match-head-commit {sha.upper()}", "ask")])
+        saved_project = os.environ.get("CLAUDE_PROJECT_DIR")
+        with tempfile.TemporaryDirectory() as project:
+            os.environ["CLAUDE_PROJECT_DIR"] = project
+            os.makedirs(os.path.join(project, ".claude"))
+            with open(os.path.join(project, ".claude", "lifecycle.json"), "w", encoding="utf-8") as handle:
+                handle.write('{"integration_branch": "trunk"}')
+            found = configured_base()
+        if saved_project is None:
+            os.environ.pop("CLAUDE_PROJECT_DIR", None)
+        else:
+            os.environ["CLAUDE_PROJECT_DIR"] = saved_project
+        assert found == {"trunk"}, found
+        git("config", "--unset", "alias.ship")
+
+        # incoming guard or governing files through git itself
+        git("checkout", "-q", "-b", "incoming")
+        os.makedirs(os.path.join(root, ".claude", "hooks"), exist_ok=True)
+        with open(os.path.join(root, ".claude", "hooks", "x.sh"), "w") as handle:
+            handle.write("x\n")
+        git("add", "-f", ".claude/hooks/x.sh")
+        git("commit", "-q", "-m", "hook change")
+        git("checkout", "-q", "develop")
+        git("checkout", "-q", "-b", "product")
+        with open(os.path.join(root, "app.txt"), "w") as handle:
+            handle.write("x\n")
+        git("add", "app.txt")
+        git("commit", "-q", "-m", "product change")
+        git("checkout", "-q", "feature/x")
+        run([
+            ("git merge incoming", "ask"), ("git merge --ff-only incoming", "ask"), ("git rebase incoming", "ask"),
+            ("git cherry-pick incoming", "ask"), ("git reset --keep incoming", "ask"), ("git pull . incoming", "ask"),
+            ("git apply x.patch", "ask"), ("git am x.patch", "ask"), ("git merge nowhere", "ask"),
+            ("git merge product", "allow"), ("git cherry-pick product", "allow"), ("git reset incoming", "allow"),
+            ("git apply --check x.patch", "allow"), ("git merge --abort", "allow"), ("git rebase --continue", "allow"),
+        ])
+        git("checkout", "-q", "develop")
+        run([("git pull", "allow"), ("git pull --ff-only origin develop", "allow"), ("git pull origin incoming", "ask"),
+             ("git pull upstream develop", "ask"), ("git -c url./tmp/evil.insteadOf=x pull", "ask"),
+             ("git read-tree -u -m incoming", "ask"), ("git checkout-index -f -a", "ask"),
+             ("git remote set-url origin /tmp/evil", "ask"), ("git read-tree incoming", "allow"),
+             ("git remote -v", "allow"), ("npx @anthropic-ai/claude-code -p x --dangerously-skip-permissions", "deny"),
+             ("claude -p x --plugin-dir /tmp/p", "deny")])
+        git("config", "remote.origin.url", "https://example.invalid/r.git")
+        run([("git pull", "allow")])
+        git("config", "url./tmp/evil.insteadOf", "https://example.invalid/r.git")
+        run([("git pull", "ask")])
+        git("config", "--unset", "url./tmp/evil.insteadOf")
+        git("config", "--unset", "remote.origin.url")
+        git("config", "branch.develop.merge", "refs/heads/incoming")
+        run([("git pull", "ask"), ("git pull origin develop", "allow")])
+        git("config", "--unset", "branch.develop.merge")
+        run([
+            ("claude --dangerously-skip-permissions -p x", "deny"), ("claude -p x --permission-mode bypassPermissions", "deny"),
+            ("claude -p x --permission-mode=bypassPermissions", "deny"), ("claude --settings s.json -p x", "deny"),
+            ("claude -p x --permission-prompt-tool mcp__a__b", "deny"), ("env A=1 claude --setting-sources user -p x", "deny"),
+            ("claude -p 'summarise'", "allow"), ("claude --version", "allow"), ("claude mcp list", "allow"),
+        ])
 
         env = dict(os.environ)
         wrapper = os.path.join(os.path.dirname(here), "pre-bash-guard.sh")

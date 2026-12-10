@@ -18,6 +18,10 @@
 # Test: bash .claude/hooks/post-edit-typecheck.sh --selftest
 set -uo pipefail
 
+# Hooks run outside the headless sandbox, so they must not execute project-local tools a sandboxed
+# script can replace. /verify runs the type checks inside the sandbox.
+if [ -n "${CC_HEADLESS_SANDBOX:-}" ] && [ "${1:-}" != "--selftest" ]; then exit 0; fi
+
 MAX_LINES=5
 
 nearest_up() { # $1 start dir, $2 file name -> echo dir containing it

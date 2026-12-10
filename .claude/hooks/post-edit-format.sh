@@ -43,11 +43,13 @@ $(printf '%s\n' "$out" | head -5)"
 format_file() {
   case "$FILE" in
     *.ts|*.tsx|*.js|*.jsx|*.html|*.css|*.scss|*.json)
-      if [ -x node_modules/.bin/prettier ]; then
+      if [ -z "${CC_HEADLESS_SANDBOX:-}" ] && [ -x node_modules/.bin/prettier ]; then  # project binary, hook is unsandboxed
         run_fmt "prettier" node_modules/.bin/prettier --write "$FILE"
       fi ;;
     *.dart)
-      if command -v dart >/dev/null 2>&1; then
+      if [ -n "${CC_HEADLESS_SANDBOX:-}" ]; then
+        :  # the SDK is writable in the sandbox, so this unsandboxed hook does not run it; /verify checks format
+      elif command -v dart >/dev/null 2>&1; then
         run_fmt "dart format" dart format "$FILE"
       else
         note_missing dart "Dart"

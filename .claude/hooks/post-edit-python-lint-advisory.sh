@@ -55,7 +55,7 @@ lint_message() { # $1 absolute file; prints message (possibly empty)
   root=$(find_root "$file") || return 0
 
   if command -v ruff >/dev/null 2>&1; then ruff_cmd=(ruff)
-  elif [ -x "$root/.venv/bin/ruff" ]; then ruff_cmd=("$root/.venv/bin/ruff")
+  elif [ -z "${CC_HEADLESS_SANDBOX:-}" ] && [ -x "$root/.venv/bin/ruff" ]; then ruff_cmd=("$root/.venv/bin/ruff")  # unsandboxed hook
   else
     note_missing
     return 0

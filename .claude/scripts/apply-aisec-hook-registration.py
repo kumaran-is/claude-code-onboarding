@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Idempotent installer: register the security-enforcement hooks and merge a safe permission posture.
 
-Write/Edit of settings.json is blocked from the agent control plane; this script is the
-authorized installer. Never writes ~/.claude or settings.local.json.
+Run by a human from a terminal when onboarding or upgrading a project (the shell guard denies the
+write mode to agents; in a running project an agent edits settings.json with Edit and a human approves
+the prompt). Never writes ~/.claude or settings.local.json. Also merges the approval-tier ask/deny
+rules from control_plane_paths.permission_rules() and disables bypass mode.
 
   --dry-run   preview material changes; write nothing
   --check     exit 1 when a required hook registration, onFailure=block or a safe posture is
@@ -28,6 +30,9 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from control_plane_paths import permission_rules  # noqa: E402 - one source for the tier rules
 
 
 def _spec(matcher: str | None, suffix: str, *, event: str = "PreToolUse", timeout: int = 10) -> dict:
@@ -66,6 +71,10 @@ FRESH_DENY = [
     "Read(./**/*.p12)",
     "Read(./**/*.p8)",
 ]
+_TIER_ASK, _TIER_DENY = permission_rules()
+REQUIRED_ASK = ["Bash(gh pr merge *)", "Bash(env gh pr merge *)", "Bash(gh api *merge*)", "Bash(gh api *git/refs*)",
+                "Bash(python3 .claude/scripts/lifecycle.py recover *)", *_TIER_ASK]
+REQUIRED_DENY = [*FRESH_DENY, *_TIER_DENY]
 # No git allow rules: Claude Code already runs read-only git without a prompt, and a wildcard
 # such as "git log *" also approves --output=<file>, which writes anywhere in the project.
 FRESH_ALLOW: list[str] = []
@@ -188,12 +197,16 @@ def merge_permissions(settings: dict, *, profile: str | None) -> tuple[list[dict
     else:
         reports.append({"severity": "keep", "msg": f"defaultMode {mode!r} preserved"})
 
-    deny = list(perm.get("deny") or [])
-    for rule in FRESH_DENY:
-        if rule not in deny:
-            reports.append({"severity": "add", "msg": f"deny {rule}"})
-            deny.append(rule)
-    perm["deny"] = deny
+    for kind, required in (("deny", REQUIRED_DENY), ("ask", REQUIRED_ASK)):
+        rules = list(perm.get(kind) or [])
+        for rule in required:
+            if rule not in rules:
+                reports.append({"severity": "add", "msg": f"{kind} {rule}"})
+                rules.append(rule)
+        perm[kind] = rules
+    if perm.get("disableBypassPermissionsMode") != "disable":
+        perm["disableBypassPermissionsMode"] = "disable"
+        reports.append({"severity": "change", "msg": "permissions.disableBypassPermissionsMode set to disable"})
 
     allow = list(perm.get("allow") or [])
     for rule in allow:
@@ -286,10 +299,11 @@ def check_posture(settings: dict) -> list[str]:
         fails.append("unsafe defaultMode bypassPermissions")
     if mode in INEFFECTIVE_PROJECT_MODES:
         fails.append("ineffective project defaultMode auto (remove it)")
-    deny = perm.get("deny") or []
-    for rule in FRESH_DENY:
-        if rule not in deny:
-            fails.append("missing deny " + rule)
+    for kind, required in (("deny", REQUIRED_DENY), ("ask", REQUIRED_ASK)):
+        have = perm.get(kind) or []
+        fails.extend(f"missing {kind} {rule}" for rule in required if rule not in have)
+    if perm.get("disableBypassPermissionsMode") != "disable":
+        fails.append("missing permissions.disableBypassPermissionsMode=disable")
     if settings.get("enableAllProjectMcpServers") is True:
         fails.append("unsafe enableAllProjectMcpServers=true")
     return fails
@@ -426,6 +440,14 @@ def selftest() -> int:
                     del hook["onFailure"]
         check(f"check fails without onFailure on {label_of(spec)}", any(label_of(spec) in f for f in check_posture(planted)))
     check("positive: secret Read denies present", all(r in data["permissions"]["deny"] for r in FRESH_DENY))
+    for kind, rule in (("ask", "Edit(/.claude/settings.json)"), ("ask", "Edit(/.claude/hooks/**)"),
+                       ("ask", "Bash(gh pr merge *)"), ("deny", "Edit(/docs/approvals/**)")):
+        planted = json.loads(json.dumps(data))
+        planted["permissions"][kind].remove(rule)
+        check(f"check fails without {kind} {rule}", f"missing {kind} {rule}" in check_posture(planted))
+    planted = json.loads(json.dumps(data))
+    del planted["permissions"]["disableBypassPermissionsMode"]
+    check("check fails without bypass mode disabled", any("disableBypass" in f for f in check_posture(planted)))
     check("negative: fresh apply adds no allow rules", not data["permissions"].get("allow"))
     check("positive: git --output deny present", "Bash(git * --output*)" in data["permissions"]["deny"])
     for bad in ("Bash", "Bash(*)", "Bash(git log *)", "Bash(git diff *)", "Bash(git:*)", "Bash(git*)", "Bash(git log:*)",

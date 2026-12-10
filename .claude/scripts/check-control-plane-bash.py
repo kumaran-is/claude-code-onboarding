@@ -448,7 +448,7 @@ def check(cmd: str, cwd: str, root: str, asks: list[str] | None = None) -> str |
         if is_control_plane(dest, root) or is_user_git_config(dest):
             return (
                 f"BLOCKED: shell mutation of control-plane path {dest}. "
-                "Edit in the IDE as a human (git config keys: use `git config`). "
+                "Use Edit/Write, which applies the approval tiers (git config keys: use `git config`). "
                 "Residual: script files and paths built at run time."
             )
     return None

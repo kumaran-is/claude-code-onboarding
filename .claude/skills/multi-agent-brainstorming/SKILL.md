@@ -1,7 +1,6 @@
 ---
 name: multi-agent-brainstorming
-description: Simulate a structured peer-review process using 5 constrained sequential agent roles to validate designs, surface hidden assumptions, and identify failure modes before implementation. Produces a mandatory Decision Log and APPROVED/REVISE/REJECT verdict.
-allowed-tools: Read, Write, Glob, Grep
+description: "Structured design peer review with five constrained sequential roles that surface assumptions and failure modes, producing a Decision Log and APPROVED / REVISE / REJECT verdict. Use to validate a design before implementation. Not for open-ended option generation (/brainstorm)."
 metadata:
   triggers: validate design, design review, stress test design, challenge design, pre-implementation review, adversarial design review, design validation, review before build
   related-skills: the-fool, plan-mode-review, brainstorm, feature-forge, architecture-design
@@ -9,7 +8,7 @@ metadata:
   role: architect
   scope: review
   output-format: decision-log
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
@@ -114,6 +113,18 @@ The Arbiter must explicitly decide which objections are accepted (with revisions
 
 ---
 
+### Phase 4 — Persist and Route
+
+Save the Decision Log to `docs/decisions/YYYY-MM-DD-<feature>.md` for **every** verdict, including REVISE and REJECT. Then route:
+
+| Verdict | Next step |
+|---------|-----------|
+| `APPROVED` | `/plan-review` to lock the implementation plan |
+| `REVISE` | Primary Designer makes the required changes, re-invokes **only** the reviewer(s) whose objections drove the revision, then re-runs arbitration. Append to the same Decision Log |
+| `REJECT` | Return to `/brainstorm` with a fresh design; keep the Decision Log as input to the next pass. Never patch the rejected design |
+
+---
+
 ## Exit Criteria (Hard Stop)
 
 You may exit only when **all** of these are true:
@@ -188,7 +199,8 @@ If any criterion is unmet — continue review. Do NOT proceed to implementation.
 ### Arbiter Verdict
 **APPROVED / REVISE / REJECT**
 **Rationale:** [one paragraph]
-**Next step:** [proceed to /plan-review | revise design and re-review | abandon]
+**Next step:** [proceed to /plan-review | revise and re-run affected reviewers | return to /brainstorm]
+**Decision Log:** docs/decisions/YYYY-MM-DD-<feature>.md
 ```
 
 ---

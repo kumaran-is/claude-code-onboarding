@@ -170,8 +170,10 @@ async function handleGetOrder(orderId: string): Promise<{ content: Array<{ type:
     return { content: [{ type: 'text', text: JSON.stringify(order, null, 2) }] };
   } catch (err) {
     const error = MCPErrorFactory.create(MCPErrorCode.INTERNAL_ERROR, 'Failed to retrieve order', {
-      details: { orderId, originalError: err instanceof Error ? err.message : String(err) },
+      details: { orderId },
     });
+    // Detail stays server-side (type + correlation id); the client gets the code and a safe message.
+    logger.error({ errorType: err instanceof Error ? err.name : typeof err, correlationId: error.correlation_id }, 'get_order failed');
     return { isError: true, content: [{ type: 'text', text: JSON.stringify(error, null, 2) }] };
   }
 }

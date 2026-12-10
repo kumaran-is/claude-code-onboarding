@@ -1,7 +1,56 @@
 # Dart Language Pitfalls
 
-Common Dart mistakes and the correct patterns — specific to Dart 3.10.9+ / Flutter 3.41.x+.
+Common Dart mistakes and the correct patterns — verified on Dart 3.14.0 / Flutter 3.50.1. Language features are gated by the package's `environment: sdk:` lower bound, not by the installed SDK (see §0).
 These are language-level issues distinct from Flutter widget, architecture, or test patterns.
+
+---
+
+## 0. Newer Language Features and Their SDK Floors
+
+The analyzer enables a feature only when the package's minimum SDK constraint reaches its language version; below that it reports `experiment_not_enabled` (tested on Dart 3.14.0 with `// @dart=` overrides from 3.9 to 3.14).
+
+| Feature | Minimum `sdk:` lower bound | Use |
+|---------|----------------------------|-----|
+| Dot shorthands (`.idle`, `.origin()`, `const Point p = .origin()`) | 3.10 | ADOPT where the context type is obvious (enum `switch` arms, typed parameters); keep the type name when it aids reading |
+| Null-aware collection elements (`[base, ?extra]`) | 3.8 | ADOPT instead of `if (extra != null) extra` |
+| Private named parameters (`A({required this._id})`, caller passes `id:`) | 3.12 | OPTIONAL: removes the public-field-plus-initializer boilerplate |
+| Primary constructors (`class Money(final int cents, final String currency);`) | 3.13 | OPTIONAL for small value types; Freezed stays the default for models that need `copyWith`, equality and JSON |
+
+```dart
+enum Status { idle, loading, done }
+
+class Point {
+  const Point(this.x, this.y);
+  const Point.origin() : x = 0, y = 0;
+  final int x;
+  final int y;
+}
+
+class Money(final int cents, final String currency);
+
+class Account {
+  Account({required this._id});
+  final String _id;
+  String get id => _id;
+}
+
+Status next(Status s) => switch (s) {
+  .idle => .loading,
+  .loading => .done,
+  .done => .done,
+};
+
+List<String> tags(String? extra) => ['base', ?extra];
+
+void main() {
+  const Point origin = .origin();
+  final money = Money(250, 'EUR');
+  final account = Account(id: 'a1');
+  print('${next(.idle)} ${tags(null)} ${origin.x} ${money.cents} ${account.id}');
+}
+```
+
+Rule: a package that uses any of these must declare `environment: sdk: ^3.14.0` (or at least the floor in the table); shared packages in a workspace use the same lower bound as the apps.
 
 ---
 
@@ -116,7 +165,7 @@ final coords = getCoordinates();
 final lat = coords['lat'] as double;
 ```
 
-### Rule — use Dart 3 records (Dart 3.10.9+ / Flutter 3.41.x+)
+### Rule — use Dart 3 records (Dart 3.0+)
 
 ```dart
 // GOOD: positional record
@@ -237,7 +286,7 @@ final summary = "Cart total: \$${cart.total.toStringAsFixed(2)}";
 
 ### Anti-pattern
 ```dart
-// BAD: verbose, outdated syntax
+// BAD: outdated syntax. `List()` no longer compiles (no unnamed constructor since null safety)
 final names = new List<String>();
 final lookup = new Map<String, int>();
 final ids = new Set<String>();
@@ -262,6 +311,82 @@ The `new` keyword is also unnecessary in Dart 2+ — never use it.
 
 ---
 
+## 8. Splitting a Large State Class (`part` + `mixin on`)
+
+Dart privacy is **library**-scoped: moving a `_privateMember` to another file makes it invisible to the original. That decides the shape of every split.
+
+| Goal | Tool |
+|------|------|
+| Move whole widgets/helpers whose callers move too | Ordinary file + `import`; publish only what is genuinely shared |
+| Split ONE class across files, keeping `_private` access | `part` / `part of` + `mixin … on State<T>` (or `ConsumerState<T>`) |
+
+`part` is not banned — it is just unused outside codegen. Mixin rules:
+
+- A mixin body resolves only against its own members and its `on` types. When two mixins split one class, the later one names the earlier: `mixin _View on State<Screen>, _Wizard`.
+- Members the class still owns are declared `abstract` on the mixin; the class members then need `@override`.
+- `static const` members are invisible to a mixin — lift them to top level (still library-private).
+- This is a file split only. Moving `setState` state into a notifier means converting in-place mutation to immutable state — a behaviour change; do it in a separate step.
+
+Move checklist: a newly public widget needs `super.key`; carry every comment line above a moved declaration (`// ignore:` markers apply to the next line); prune imports only after all moves finish; renaming a `StatefulWidget` must reach `State<T>` and `createState`.
+
+---
+
+## 9. Reading Analyzer Output Honestly
+
+- `dart analyze` / `flutter analyze` exit non-zero on `info` issues too (`--fatal-infos` makes this explicit). `grep -c "error •"` returning 0 means "no errors", not "clean" — read the final verdict or count `error`, `warning` and `info` together.
+- `| head -N` caps the view, not the count. Claim a count only from a count (`grep -c`).
+- A wrapper's exit code is not the command's: a pipe's `$?` is the last element's and a trailing `echo` reports its own. Verify from the artifact (the log, the written file).
+- Useful write-time lints for leak/dynamic-call classes (documented on dart.dev): `cancel_subscriptions`, `close_sinks`, `avoid_dynamic_calls`, `only_throw_errors`. Enable them in `analysis_options.yaml` under `linter: rules:` and fix, don't suppress.
+- Scripted multi-file edits: assert each anchor exists before replacing (a drifted anchor must fail loudly) and never rely on a brace-depth counter over Dart — named-parameter `({` breaks it.
+
+---
+
+## 10. Pattern matching (Dart 3, verified 3.14.2)
+
+Adapted from dart-lang/skills `dart-pattern-matching` / `dart-class-modifiers` (`20cd17c`, BSD-3-Clause) and rewritten for this kit. **Freezed remains the default** for API/domain models (`copyWith`, equality, JSON). Use a hand-written `sealed class` for UI/load state that is not serialized.
+
+```dart
+sealed class LoadState<T> {}
+final class Loading<T> extends LoadState<T> {}
+final class Failed<T> extends LoadState<T> {
+  Failed(this.error);
+  final Object error;
+}
+final class Ready<T> extends LoadState<T> {
+  Ready(this.data);
+  final T data;
+}
+
+String label(LoadState<String> s) => switch (s) {
+  Loading() => '…',
+  Failed(:final error) when error is FormatException => 'bad json',
+  Failed() => 'error',
+  Ready(:final data) => data,
+};
+
+int? pickId(Object json) => switch (json) {
+  {'id': final int id} => id,
+  {'id': final String raw} => int.tryParse(raw),
+  [final int id, ...] => id,
+  _ => null,
+};
+
+(int, int) swap((int, int) p) {
+  final (a, b) = p;
+  return (b, a);
+}
+```
+
+Rules:
+
+- Exhaustive `switch` on `sealed` / enums — no silent `_ =>` on domain types unless a test lists every member.
+- Guarded patterns (`when`) for validation; do not replace schema parsing of untrusted JSON (still parse at the boundary).
+- Map/list patterns are for **already-validated** structures. Network JSON still goes through Freezed / `json_serializable`.
+- Primary constructors (`class Money(final int cents);`) are stable on 3.13+ (`environment: sdk:` floor). Optional for small values; not a Freezed replacement.
+- Official examples that use `ChangeNotifier`, `package:http`, or `dart:convert` JSON maps for app models are **REJECT**.
+
+---
+
 ## Quick Reference
 
 | Pitfall | Bad Signal | Fix |
@@ -273,3 +398,6 @@ The `new` keyword is also unnecessary in Dart 2+ — never use it.
 | Unsafe cast | `obj as SomeType` without check | `if (obj is SomeType)` smart cast |
 | String concat | `"a" + b + "c"` | `"a${b}c"` interpolation |
 | Collection ctor | `List<T>()` / `Map<K,V>()` | `<T>[]` / `<K,V>{}` |
+| Giant State class | One 1500-line `State` | `part` + `mixin on` split, behaviour unchanged |
+| False "clean" analyze | `head -5` or `grep -c error` | Count all severities; exit code is the verdict |
+| Incomplete switch | missing sealed variant | exhaustive `switch` / `when` guards |

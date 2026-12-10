@@ -1,13 +1,7 @@
 # Lessons — Shared Correction Log
 
-## Purpose
-
-This file records mistakes Claude made that a developer corrected, expressed
-as concise rules to prevent recurrence. It is auto-loaded every session.
-
-## Hard Cap: 15 entries maximum
-
-15 entries x 4 lines = ~60 lines. Negligible token cost. Forces curation.
+Corrected mistakes, as short rules. Auto-loaded. **Maximum 15 entries.**
+Writes need native approval (`core-behaviors.md` §5).
 
 ## Entry Format (4 lines max — no exceptions)
 
@@ -40,8 +34,3 @@ as concise rules to prevent recurrence. It is auto-loaded every session.
 ---
 
 <!-- Entries below. Empty = no corrections recorded yet. -->
-
-## [2026-03-28] Architecture [x1]
-**Mistake:** Told sub-agent to run `/scaffold-flutter-app` as bash; agent fell back to `flutter create`, skipping the full industry-standard structure (design_system/, core/di/, clean arch layers).
-**Rule:** Scaffold slash commands MUST be run by the orchestrator in the main session via Skill tool BEFORE spawning any agents — sub-agents cannot invoke slash commands.
-**Applies:** All multi-agent project creation tasks (Flutter, Angular, NestJS, Python, Spring)

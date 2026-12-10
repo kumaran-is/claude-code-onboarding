@@ -11,7 +11,7 @@
 - Implement token refresh with `refresh_token` grant type
 - Use Redis-backed token storage for production (TTL-based expiry)
 - Require `code_challenge` with S256 method for all authorization requests
-- See [production-deployment.md](production-deployment.md) for full OAuth implementation
+- See [security-core.md](security-core.md) for full OAuth implementation
 
 **API Keys**:
 - Store API keys in environment variables, never in code
@@ -25,6 +25,14 @@
 - Check parameter sizes and ranges
 - Prevent command injection in system calls
 - Use schema validation (Pydantic/Zod) for all inputs
+- Strict objects (`z.strictObject`, Pydantic `extra="forbid"`): an unknown field such as a smuggled `tenant_id` is a validation error, not silently stripped. With `z.object` (strip) the smuggled call executed (planted defect)
+
+**Tool boundary order, every call:** tool exists → schema version supported → payload conforms to the pinned schema → authorization permits the action. Any failure: return a stable code and do **not** execute.
+
+- Version the contract: a `schema_version` (`"<major>.<minor>"`) argument or a versioned tool name. Unsupported major → `SCHEMA_VERSION_MISMATCH`; minor bumps are additive only; enum changes and new required fields need a compatibility review.
+- TypeScript SDK v2 validates the whole `inputSchema` before the handler runs and answers with `isError` and the text `Input validation error: …` (not a custom code). That still meets the control (nothing executes); map it to `SCHEMA_VALIDATION_FAILED` in clients or traces if you need one code. Check the major version first thing in the handler.
+- Tested (SDK v2 2.4.0, 2026-11-23): unknown field, missing required field, bad enum and `schema_version: "2.0"` were each rejected with no side effect; removing the major-version check failed the suite.
+- The advertised tool surface (name, description, input schema) is locked in CI so prompts, tool declarations and backend schemas cannot drift apart unnoticed: `eval-guide/reference/mcp-eval-patterns.md` (tool-surface lock).
 
 ### Error Handling
 
@@ -71,11 +79,14 @@ try {
   const result = performOperation();
   return { content: [{ type: "text", text: result }] };
 } catch (error) {
+  const correlationId = randomUUID(); // from node:crypto
+  logger.error({ errorType: error instanceof Error ? error.name : typeof error, correlationId }, "operation failed");
   return {
     isError: true,
     content: [{
       type: "text",
-      text: `Error: ${error.message}. Try using filter='active_only' to reduce results.`
+      // stable code + safe message: never the upstream error text
+      text: `OPERATION_FAILED (ref ${correlationId}). Try using filter='active_only' to reduce results.`
     }]
   };
 }
@@ -172,9 +183,10 @@ describe('search_users tool', () => {
 Use MCP Inspector to validate tool registration and end-to-end behavior:
 
 ```bash
-# Build and test with MCP Inspector
+# Build and test with MCP Inspector CLI (pin 2.18.0; GHSA-2mr9-588x-f57x).
+# The CLI is the CI gate. The web UI is interactive and is not a gate. TUI issue #3135 remains open (unrelated to the CLI C0/C1 escape fix).
 npm run build
-npx @modelcontextprotocol/inspector dist/index.js
+npx -y @modelcontextprotocol/inspector@2.18.0 --cli node dist/stdio.js --method tools/list
 ```
 
 Verify in Inspector:
@@ -248,6 +260,7 @@ describe('security middleware', () => {
 Every MCP server MUST implement audit logging:
 
 - Generate a `correlation_id` for every incoming request
+- Write tools: one record per decision (allowed and denied) with the required field set in [security-pii-compliance.md](security-pii-compliance.md) §3, written before the effect
 - Log tool invocations with: tool name, input hash (not raw input), output status, duration
 - Include tenant context if multi-tenant (tenant_id, organization_id)
 - Track the full tool chain for multi-step operations

@@ -23,7 +23,7 @@ Created by `/plan-review`. Validated by `subagent-driven-development` Step 0-PRE
 
 ### Task 1: [Title]
 
-**Stack:** NestJS 11.x | Angular 21.x | Flutter 3.38 | Spring Boot 3.5.x | FastAPI | PostgreSQL | Firebase
+**Stack:** NestJS 12.x | Angular 22.3.x | React 19.3 | Flutter 3.50 | Spring Boot 4.2 | FastAPI | PostgreSQL | Firebase
 
 #### Context Brief
 
@@ -31,10 +31,15 @@ Created by `/plan-review`. Validated by `subagent-driven-development` Step 0-PRE
 
 | Field | Value |
 |-------|-------|
-| **Affected files** | `src/path/to/file.ts`, `src/path/to/other.ts` |
+| **Affected files** | `src/path/to/file.ts`, `src/path/to/other.ts` (create or modify) |
 | **Preconditions** | What must be true before this task starts (e.g. "Task 0 complete — users table exists") |
 | **Invariants** | What must remain true throughout (e.g. "existing /api/users endpoint must continue to respond 200") |
-| **Verification command** | `npm test -- --testPathPattern=auth` or `flutter test test/feature_test.dart` |
+| **Verification command** | Stack-specific, exact: `npm test -- --testPathPattern=auth` or `flutter test test/feature_test.dart` — never a generic placeholder |
+| **Interfaces consumed** | Existing functions/types/routes this task calls (`none` if none) |
+| **Interfaces produced** | New functions/types/routes this task adds (`none` if none) |
+| **Review focus** | What a fresh reviewer should inspect (risks, error paths, authz) |
+| **Completion evidence** | Command + expected observable (e.g. `pytest tests/test_foo.py` exit 0, 2 passed) |
+| **Out of scope** | Explicit non-goals for this task |
 
 #### Rollback Strategy
 
@@ -51,15 +56,15 @@ Created by `/plan-review`. Validated by `subagent-driven-development` Step 0-PRE
 - [ ] [Specific, testable criterion 1]
 - [ ] [Specific, testable criterion 2]
 
-#### Implementation Notes
+#### Architecture and engineering constraints
 
-[Optional: constraints, tech decisions, patterns to follow — e.g. "use Riverpod AsyncNotifier not StateProvider"]
+[Patterns to follow or forbidden shortcuts — e.g. "use Riverpod AsyncNotifier not StateProvider". Omit on Complexity S when the Context Brief already states them.]
+
+Complexity S (one file, no new public contract) may set Interfaces consumed/produced to `none`. Do not omit Review focus, Completion evidence, or Out of scope. Do not write a second plan when an approved plan already exists — enrich this file instead.
 
 ---
 
-### Task 2: [Title]
-
-[Repeat Task structure above]
+<!-- Copy the Task 1 block for Task 2+. Each copy must include the Context Brief contract rows. -->
 
 ---
 
@@ -90,13 +95,19 @@ Record every change to this plan after it is APPROVED. Do NOT edit tasks silentl
 - `reorder` — dependency order changed
 - `abandon` — task permanently dropped (must state what replaces it or why it's no longer needed)
 
-> Every mutation must also be appended to `blackbox/session-log.md` under `### Decisions`.
+> Every mutation must be recorded in this table before work continues.
 
 ---
 
 ## Known Gaps / Deferred
 
 [Populated from implementer handoff tag `DEFERRED:` entries after all tasks complete]
+
+---
+
+## Implementation notes
+
+[Do not log decisions in this plan. Decisions too small for an ADR go in `docs/plans/<issue-N>-implementation-notes.md` (or `<branch-slug>-implementation-notes.md` when there is no issue), append-only, using the entry schema in `.claude/skills/next-issue/references/implementation-notes.md` (Category, Files, Reversibility, Needs human review); validate with `python3 .claude/skills/next-issue/scripts/check-next-issue.py --check-notes <file>`. The PR body lists every entry flagged `needs human review: yes`. Link the notes file here: ]
 
 ---
 

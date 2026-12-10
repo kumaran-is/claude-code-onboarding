@@ -1,256 +1,136 @@
 # NestJS Core Templates — Main Entry & Root Modules
 
-Production-ready core templates for NestJS 11.x application bootstrapping and module architecture.
+Production-ready core templates for NestJS 12.x application bootstrapping and module architecture.
 
 ## Main Entry Point (src/main.ts)
 
+ESM entry (`"type": "module"`): top-level `await`, relative imports with `.js`, no `dotenv` import (the shell, CI or
+container sets the environment; `ConfigModule` validates it). The runtime-verified minimal form is in
+`nestjs-production-baseline.md`; this is the larger template with CORS, Swagger options and versioning.
+
 ```typescript
 /**
- * my-service - Main Application Entry Point
- *
- * NestJS backend service
- *
- * NestJS 11.x with enhanced shutdown hooks and logging
+ * my-service - Main Application Entry Point (NestJS 12.x, Fastify, ESM)
  */
+import 'reflect-metadata';
+import { readFileSync } from 'node:fs';
+import type { IncomingHttpHeaders } from 'node:http';
+import { join } from 'node:path';
 
-import 'dotenv/config';
-import { readFileSync } from 'fs';
-import { join } from 'path';
-
-import { Logger, VersioningType, LogLevel } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ConsoleLogger, Logger, type LogLevel, VersioningType } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { FastifyAdapter } from '@nestjs/platform-fastify';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
-import { AppModule } from './app.module';
-import { MiddlewareConfigurationService } from './common/middleware/config/middleware-configuration.service';
-import { registerSecurityMiddleware } from './common/middleware/security.middleware';
-import { requestContext } from './common/context/request-context.service';
-
-import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { AppModule } from './app.module.js';
+import { envSchema } from './config/env.js';
+import { MiddlewareConfigurationService } from './common/middleware/config/middleware-configuration.service.js';
+import { registerSecurityMiddleware } from './common/middleware/security.middleware.js';
 
 interface IPackageJson {
   version?: string;
   name?: string;
 }
 
-let app: NestFastifyApplication | null = null;
-
-/**
- * Determine log levels based on environment
- */
 function getLogLevels(environment: string): LogLevel[] {
-  if (environment === 'production') {
-    return ['error', 'warn', 'log'];
-  }
-  if (environment === 'test') {
-    return ['error', 'warn'];
-  }
+  if (environment === 'production') return ['error', 'warn', 'log'];
+  if (environment === 'test') return ['error', 'warn'];
   return ['error', 'warn', 'log', 'debug', 'verbose'];
 }
 
-async function bootstrap(): Promise<void> {
-  // NestJS 11.x: Enhanced Logger with timestamp option
-  const logger = new Logger('Bootstrap', { timestamp: true });
+// import.meta.dirname replaces __dirname in ESM (dist/main.js -> ../package.json).
+const packageJson = JSON.parse(
+  readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8'),
+) as IPackageJson;
+const version = packageJson.version ?? '0.0.0';
+const serviceName = packageJson.name ?? 'my-service';
+// Logger options are needed before the container exists: wait until ConfigModule has loaded .env (importing
+// AppModule started it), then read the env schema (its NODE_ENV default applies).
+await ConfigModule.envVariablesLoaded;
+const nodeEnv = envSchema.parse(process.env).NODE_ENV;
 
-  logger.log('Starting my-service with STRICT configuration mode');
+// NestJS 12: JSON lines; structured params (logger.log('msg', { key })) are on by default.
+const logger = new ConsoleLogger({
+  json: nodeEnv === 'production',
+  logLevels: getLogLevels(nodeEnv),
+  redact: ['authorization', 'password', 'passwordHash'],
+});
+const bootstrapLog = new Logger('Bootstrap');
 
-  // Read version from package.json
-  let version = '0.0.0';
-  let serviceName = 'my-service';
-  try {
-    const packageJsonPath = join(process.cwd(), 'package.json');
-    const packageJsonContent = readFileSync(packageJsonPath, 'utf8');
-    const packageJson = JSON.parse(packageJsonContent) as unknown as IPackageJson;
-    version = packageJson.version ?? '0.0.0';
-    serviceName = packageJson.name ?? 'my-service';
-  } catch (error) {
-    logger.error('Failed to read version from package.json', error);
-    throw new Error('Package.json must be accessible for version information');
-  }
-
-  // Determine environment early for log levels
-  const nodeEnv = process.env.NODE_ENV ?? 'development';
-
-  try {
-    // Create NestJS application with Fastify adapter
-    app = await NestFactory.create<NestFastifyApplication>(
-      AppModule,
-      new FastifyAdapter({
-        logger: false,
-        trustProxy: true,
-        maxParamLength: 500,
-        bodyLimit: 1048576, // 1MB
-        keepAliveTimeout: 72000,
-        connectionTimeout: 10000,
-        caseSensitive: false,
-        ignoreTrailingSlash: true,
-        // Fastify request ID for correlation
-        genReqId: (req) => {
-          return req.headers['x-correlation-id'] as string ?? crypto.randomUUID();
-        },
-      }),
-      {
-        // NestJS 11.x: Configure log levels at creation
-        logger: getLogLevels(nodeEnv),
-        bufferLogs: true, // Buffer logs until logger is ready
+try {
+  const app = await NestFactory.create<NestFastifyApplication>(
+    AppModule,
+    new FastifyAdapter({
+      logger: false,
+      trustProxy: false, // true only behind a known proxy (it makes req.ip client-controlled otherwise)
+      maxParamLength: 500,
+      bodyLimit: 1_048_576, // 1 MB; larger bodies -> 413
+      keepAliveTimeout: 72_000,
+      connectionTimeout: 10_000,
+      genReqId: (req: { headers: IncomingHttpHeaders }) => { // HTTP/1 or HTTP/2 request
+        const header = req.headers['x-correlation-id'];
+        return typeof header === 'string' && /^[\w-]{8,64}$/.test(header) ? header : crypto.randomUUID();
       },
-    );
+    }),
+    {
+      logger,
+      // NestJS 12 opt-in: fail bootstrap on identical routes, warn when one route shadows another.
+      routeConflictPolicy: { duplicate: 'error', shadow: 'warn' },
+    },
+  );
 
-    // Use buffered logger
-    app.useLogger(app.get(Logger));
+  const configService = app.get(ConfigService);
+  // Values were validated by ConfigModule at import time; getOrThrow documents that they are required.
+  const port = configService.getOrThrow<number>('application.port');
+  const apiPrefix = configService.getOrThrow<string>('application.apiPrefix');
+  const enableSwagger = configService.getOrThrow<boolean>('application.enableSwagger');
+  const swaggerPath = configService.getOrThrow<string>('application.swaggerPath');
 
-    const configService = app.get(ConfigService);
+  await registerSecurityMiddleware(app, app.get(MiddlewareConfigurationService));
 
-    // STRICT MODE: Validate required configuration
-    const port = configService.get<number>('application.port');
-    const environment = configService.get<string>('application.environment');
-    const apiPrefix = configService.get<string>('application.apiPrefix');
-    const enableSwagger = configService.get<boolean>('application.enableSwagger');
-    const swaggerPath = configService.get<string>('application.swaggerPath');
-
-    if (port === undefined) {
-      throw new Error('Missing required configuration: PORT');
-    }
-    if (!environment) {
-      throw new Error('Missing required configuration: NODE_ENV');
-    }
-    if (!apiPrefix) {
-      throw new Error('Missing required configuration: API_PREFIX');
-    }
-
-    // Security & Performance middleware
-    const middlewareConfigService = app.get(MiddlewareConfigurationService);
-    await registerSecurityMiddleware(app, middlewareConfigService);
-
-    // CORS configuration
-    const corsOrigins = configService.get<string[]>('security.cors.origins');
-    const corsCredentials = configService.get<boolean>('security.cors.credentials');
-
-    if (!corsOrigins || corsOrigins.length === 0) {
-      throw new Error('Missing required configuration: SECURITY_CORS_ORIGINS');
-    }
-
-    app.enableCors({
-      origin: corsOrigins,
-      credentials: corsCredentials ?? true,
-      methods: configService.get<string[]>('security.cors.methods'),
-      allowedHeaders: configService.get<string[]>('security.cors.allowedHeaders'),
-      exposedHeaders: configService.get<string[]>('security.cors.exposedHeaders'),
-      maxAge: configService.get<number>('security.cors.maxAge'),
-    });
-
-    // NestJS 11.x: More explicit shutdown hooks with signal array
-    app.enableShutdownHooks(['SIGTERM', 'SIGINT', 'SIGUSR2']);
-
-    // API Versioning
-    app.enableVersioning({
-      type: VersioningType.URI,
-      defaultVersion: '1',
-      prefix: 'v',
-    });
-
-    app.setGlobalPrefix(apiPrefix);
-
-    // Swagger API documentation
-    if (enableSwagger === true) {
-      const config = new DocumentBuilder()
-        .setTitle('my-service API')
-        .setDescription('NestJS backend service')
-        .setVersion(version)
-        .addBearerAuth()
-        .addServer(`http://localhost:${port}`, 'Local Development')
-        .addTag('health', 'Health check endpoints')
-        .addTag('config', 'Configuration management')
-        .build();
-
-      const document = SwaggerModule.createDocument(app, config);
-      SwaggerModule.setup(swaggerPath ?? 'api/docs', app, document, {
-        swaggerOptions: {
-          persistAuthorization: true,
-          displayRequestDuration: true,
-          filter: true,
-          showExtensions: true,
-        },
-        customSiteTitle: `${serviceName} API Documentation`,
-      });
-
-      logger.log(`API Documentation available at http://localhost:${port}/${swaggerPath}`);
-    }
-
-    // Start the application
-    await app.listen(port, '0.0.0.0', () => {
-      logger.log(`Server is listening on all network interfaces`);
-    });
-
-    logger.log(`my-service started successfully`);
-    logger.log(`Server running on http://localhost:${port}`);
-    logger.log(`Environment: ${environment}`);
-    logger.log(`API Prefix: /${apiPrefix}/v1`);
-    logger.log(`Version: ${version}`);
-
-  } catch (error) {
-    logger.error('Failed to start my-service', error);
-    if (app) {
-      await app.close();
-    }
-    process.exit(1);
-  }
-}
-
-async function gracefulShutdown(signal: string): Promise<void> {
-  const logger = new Logger('GracefulShutdown', { timestamp: true });
-  logger.log(`Received ${signal} signal. Starting graceful shutdown...`);
-
-  if (app) {
-    try {
-      const shutdownTimeout = setTimeout(() => {
-        logger.error('Graceful shutdown timeout (10s) - forcing exit');
-        process.exit(1);
-      }, 10000);
-
-      // Flush any pending logs/metrics
-      logger.log('Flushing pending operations...');
-
-      await app.close();
-      clearTimeout(shutdownTimeout);
-      logger.log('Application closed successfully');
-    } catch (error) {
-      logger.error('Error during graceful shutdown', error);
-      process.exit(1);
-    }
-  }
-
-  process.exit(0);
-}
-
-function registerProcessHandlers(): void {
-  const logger = new Logger('ProcessHandlers', { timestamp: true });
-
-  process.on('uncaughtException', (error: Error, origin: string) => {
-    logger.error(`Uncaught Exception (${origin}):`, error);
-    // Allow some time for logging before exit
-    setTimeout(() => process.exit(1), 1000);
+  app.enableCors({
+    origin: configService.getOrThrow<string[]>('security.cors.origins'),
+    credentials: configService.getOrThrow<boolean>('security.cors.credentials'),
+    methods: configService.getOrThrow<string[]>('security.cors.methods'),
+    allowedHeaders: configService.getOrThrow<string[]>('security.cors.allowedHeaders'),
+    exposedHeaders: configService.getOrThrow<string[]>('security.cors.exposedHeaders'),
+    maxAge: configService.getOrThrow<number>('security.cors.maxAge'),
   });
 
-  process.on('unhandledRejection', (reason: unknown, promise: Promise<unknown>) => {
-    logger.error('Unhandled Rejection at:', promise);
-    logger.error('Reason:', reason);
-    // Allow some time for logging before exit
-    setTimeout(() => process.exit(1), 1000);
-  });
+  // Single owner of signal handling: runs onModuleDestroy -> beforeApplicationShutdown ->
+  // onApplicationShutdown (NestJS 12: ordered by module hierarchy level), then re-raises the signal.
+  // Do NOT add process.on('SIGTERM') handlers that call app.close(): hooks then run twice.
+  app.enableShutdownHooks();
+  app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1', prefix: 'v' });
+  app.setGlobalPrefix(apiPrefix, { exclude: ['health'] });
 
-  // Note: SIGTERM/SIGINT/SIGUSR2 handled by app.enableShutdownHooks()
-  // These are fallbacks if app is not yet initialized
-  process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));
-  process.on('SIGINT', () => void gracefulShutdown('SIGINT'));
-  process.on('SIGUSR2', () => void gracefulShutdown('SIGUSR2'));
+  if (enableSwagger) {
+    const config = new DocumentBuilder()
+      .setTitle(`${serviceName} API`)
+      .setVersion(version)
+      .addBearerAuth()
+      .addTag('health', 'Health check endpoints')
+      .build();
+    // Swagger 12 builds request/response schemas from the Zod schemas on the routes.
+    SwaggerModule.setup(swaggerPath, app, SwaggerModule.createDocument(app, config), {
+      swaggerOptions: { persistAuthorization: true, displayRequestDuration: true },
+      customSiteTitle: `${serviceName} API Documentation`,
+    });
+  }
+
+  // 0.0.0.0: Fastify listens on 127.0.0.1 by default, unreachable from outside a container.
+  await app.listen({ port, host: '0.0.0.0' });
+  bootstrapLog.log('started', { service: serviceName, version, environment: nodeEnv, port });
+} catch (error: unknown) {
+  bootstrapLog.error('startup failed', error instanceof Error ? error.stack : String(error));
+  // exitCode alone is not enough: Redis/BullMQ/pg handles opened during init keep the loop alive.
+  process.exit(1);
 }
-
-registerProcessHandlers();
-void bootstrap();
 ```
+
+`uncaughtException` / `unhandledRejection` policy (log, then exit non-zero) is in
+`../../typescript-expert/references/node-service-engineering.md` §11; SIGTERM/SIGINT stay owned by `enableShutdownHooks()`.
 
 ## Root Module (src/app.module.ts)
 
@@ -264,23 +144,31 @@ void bootstrap();
  * - CoreModule aggregates all core infrastructure
  * - FeaturesModule aggregates all business feature modules
  */
-import { Module, ValidationPipe, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  Logger,
+  Module,
+  type OnModuleInit,
+  StandardSchemaSerializerInterceptor,
+  StandardSchemaValidationPipe,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE, Reflector } from '@nestjs/core';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 import { TerminusModule } from '@nestjs/terminus';
-import { ThrottlerModule, ThrottlerModuleOptions } from '@nestjs/throttler';
+import { ThrottlerGuard, ThrottlerModule, type ThrottlerModuleOptions } from '@nestjs/throttler';
 
 // Aggregated modules
-import { AuthModule } from './auth/auth.module';
-import { CommonModule } from './common/common.module';
-import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
-import { LoggingInterceptor } from './common/interceptors/implementations/logging.interceptor';
-import { TransformInterceptor } from './common/interceptors/implementations/transform.interceptor';
-import { ConfigModule } from './config/config.module';
-import { CoreModule } from './core/core.module';
-import { FeaturesModule } from './features/features.module';
+import { AuthModule } from './auth/auth.module.js'; // provides and exports TokenVerifier (production baseline §2)
+import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
+import { CommonModule } from './common/common.module.js';
+import { PrincipalThrottlerGuard, principalThrottler } from './common/principal-throttler.guard.js';
+import { GlobalExceptionFilter } from './common/filters/global-exception.filter.js';
+import { LoggingInterceptor } from './common/interceptors/implementations/logging.interceptor.js';
+import { TransformInterceptor } from './common/interceptors/implementations/transform.interceptor.js';
+import { ConfigModule } from './config/config.module.js';
+import { CoreModule } from './core/core.module.js';
+import { FeaturesModule } from './features/features.module.js';
 
 interface IThrottlerConfig {
   short: { ttl: number; limit: number };
@@ -314,10 +202,10 @@ interface IThrottlerConfig {
           throw new Error('Throttler configuration is missing');
         }
 
+        // Names matter: per-route @Throttle({ ip: ... }) overrides apply by name (nestjs-rate-limiting.md)
         return [
-          { name: 'short', ttl: config.short.ttl, limit: config.short.limit },
-          { name: 'medium', ttl: config.medium.ttl, limit: config.medium.limit },
-          { name: 'long', ttl: config.long.ttl, limit: config.long.limit },
+          { name: 'ip', ttl: config.short.ttl, limit: config.short.limit },
+          principalThrottler(config.long.ttl, config.long.limit),
         ];
       },
     }),
@@ -339,33 +227,23 @@ interface IThrottlerConfig {
       provide: APP_FILTER,
       useClass: GlobalExceptionFilter,
     },
-    // Global validation pipe
-    {
-      provide: APP_PIPE,
-      useFactory: (configService: ConfigService) => {
-        const environment = configService.get<string>('application.environment');
-        return new ValidationPipe({
-          whitelist: true,
-          forbidNonWhitelisted: true,
-          transform: true,
-          transformOptions: {
-            enableImplicitConversion: true,
-            enableCircularCheck: true,
-          },
-          disableErrorMessages: environment === 'production',
-          forbidUnknownValues: true,
-          stopAtFirstError: false,
-          validationError: {
-            target: false,
-            value: environment !== 'production',
-          },
-        });
-      },
-      inject: [ConfigService],
-    },
+    // Global validation: every parameter declared with { schema } (Zod / any Standard Schema) is
+    // validated; failure -> 400. Parameters without a schema pass through untouched.
+    { provide: APP_PIPE, useValue: new StandardSchemaValidationPipe() },
     // Global interceptors
     { provide: APP_INTERCEPTOR, useClass: LoggingInterceptor },
     { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
+    // Registered LAST = innermost: it validates the handler's own return value against
+    // @SerializeOptions({ schema }) (stripping undeclared fields) BEFORE TransformInterceptor wraps it.
+    {
+      provide: APP_INTERCEPTOR,
+      inject: [Reflector],
+      useFactory: (reflector: Reflector) => new StandardSchemaSerializerInterceptor(reflector),
+    },
+    // Every route is throttled and authenticated by default (opt out with @Public()). Order = registration order.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PrincipalThrottlerGuard },
   ],
 })
 export class AppModule implements OnModuleInit {
@@ -381,14 +259,14 @@ export class AppModule implements OnModuleInit {
 ## Core Module (src/core/core.module.ts)
 
 ```typescript
-import { Global, Module, Logger, OnModuleInit } from '@nestjs/common';
+import { Global, Logger, Module, type OnModuleInit } from '@nestjs/common';
 
-import { ApiModule } from './api/api.module';
-import { CacheModule } from './cache/cache.module';
-import { DatabaseModule } from './database/database.module';
-import { DynamicConfigurationModule } from './dynamic-configuration/dynamic-configuration.module';
-import { HealthModule } from './health/health.module';
-import { ResilienceModule } from './resilience/resilience.module';
+import { ApiModule } from './api/api.module.js';
+import { CacheModule } from './cache/cache.module.js';
+import { DatabaseModule } from './database/database.module.js';
+import { DynamicConfigurationModule } from './dynamic-configuration/dynamic-configuration.module.js';
+import { HealthModule } from './health/health.module.js';
+import { ResilienceModule } from './resilience/resilience.module.js';
 
 /**
  * Unified Core Module

@@ -92,8 +92,8 @@ START: What is your MAIN architectural concern?
 - Add Repository: when you need unit testing with mocks OR when data source may change
 - Add CQRS: only with `@nestjs/cqrs` when command/query handlers diverge meaningfully
 
-### Spring Boot WebFlux
-- Default: Repository interface (Spring Data R2DBC handles it)
+### Spring Boot (MVC default, WebFlux when justified)
+- Default: Repository interface (Spring Data JPA/JDBC handles it; Spring Data R2DBC on WebFlux)
 - Add Domain Services: for complex business logic spanning aggregates
 - Add Event-driven: use Spring Application Events for in-process, Kafka for cross-service
 
@@ -105,4 +105,19 @@ START: What is your MAIN architectural concern?
 ### Flutter
 - Default: Riverpod providers calling repository
 - Repository pattern: always (testability is critical in mobile)
-- State: Riverpod AsyncNotifier for server state, StateNotifier for local UI state
+- State: Riverpod 3 `AsyncNotifier` for server state, `Notifier` for local UI state (`StateNotifier`/`StateProvider` are legacy imports in Riverpod 3)
+
+## Monorepo tooling
+
+Not an application pattern — package managers vs task orchestration. Load `polyglot-monorepo` (do not copy Melos/uv/Nx setup here).
+
+```
+Multiple packages in one git repo? Load polyglot-monorepo (MONO-ARCH-001).
+  native-only   -> small/simple; pub / uv / npm / Gradle + Makefile
+  melos-only    -> Flutter/Dart multi-package, no substantial JS/Java
+  nx-only       -> Angular/React/Node/Java (+ optional Python) IF justified + human yes
+  nx-plus-melos -> Flutter PLUS substantial JS/Java/Python IF justified + human yes
+                  one Flutter Nx bridge; Melos owns Dart tests
+  turbo.json    -> keep Turbo; do not add Nx
+  nx.json       -> keep; unique Flutter bridge; graph audit fail-closed
+```

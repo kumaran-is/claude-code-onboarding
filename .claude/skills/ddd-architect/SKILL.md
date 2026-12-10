@@ -1,6 +1,5 @@
 ---
 name: ddd-architect
-allowed-tools: Read, Write, Edit
 argument-hint: "[domain or bounded context]"
 description: "Comprehensive Domain-Driven Design analysis and architecture generation — use when designing bounded contexts, defining aggregates, creating context maps, or decomposing systems into microservices or modular monolith. Triggers: DDD, domain-driven design, bounded context, aggregate design, context map, subdomain, ubiquitous language, strategic/tactical design, domain model."
 metadata:
@@ -10,10 +9,12 @@ metadata:
   role: architect
   scope: system-design
   output-format: architecture
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
-**Iron Law:** Never design domain boundaries without analyzing existing bounded contexts first; always map ubiquitous language before proposing aggregates.
+## Iron Law
+
+Never design domain boundaries without analyzing existing bounded contexts first; always map ubiquitous language before proposing aggregates.
 
 
 # DDD Architect Skill

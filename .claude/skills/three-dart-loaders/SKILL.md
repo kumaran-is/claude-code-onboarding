@@ -1,10 +1,16 @@
 ---
 name: three-dart-loaders
-allowed-tools: Read, Glob
 description: three_dart loaders — GLTFLoader, loading GLTF/GLB models, textures, async patterns, Flutter asset loading. Use when loading 3D models, textures, or external assets into a Flutter three_dart scene.
+metadata:
+  triggers: three_dart loader, GLTFLoader Flutter, load GLB Flutter, load 3D model Flutter, texture loading Flutter
+disable-model-invocation: true
 ---
 
 # three_dart Loaders
+
+> **UNSUPPORTED / UNQUALIFIED — historical reference only.**
+>
+> **STOP: unmaintained package.** `three_dart` 0.0.16 (2022-11) and `flutter_gl` 0.0.21 (2022-10) have had no release since 2022, and the snippets here are unverified on current Flutter. Tell the user and get their decision before adding either. Maintained candidates to evaluate: `flutter_scene`, `three_js`.
 
 ## Iron Law
 

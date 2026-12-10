@@ -76,10 +76,10 @@ def content_hash(text: str) -> str:
 ```
 1.  Load latest document
 2.  Parse document into text
-3.  Normalize full document text
-4.  Compute document hash
-5.  If document hash is unchanged → skip document entirely
-6.  If document hash changed → split into chunks using stable chunking
+3.  Compute document hash (over a normalized copy) and metadata hash (ACL included)
+4.  If metadata hash changed → update metadata on all existing chunks and invalidate caches
+5.  If document hash is unchanged → skip parsing into chunks and embedding
+6.  If document hash changed → split the parsed original text into chunks using stable chunking
 7.  Compute chunk hash for each chunk
 8.  Load previous chunk records for this doc_id from metadata store
 9.  Build lookup: old_chunks_by_id = {chunk.chunk_id: chunk for chunk in old_chunks}
@@ -98,14 +98,24 @@ def content_hash(text: str) -> str:
 ```python
 def ingest_document(doc_id: str, raw_content: str, metadata: dict) -> str:
     parsed_text = parse_document(raw_content)
-    normalized_doc = normalize_text(parsed_text)
-    new_doc_hash = content_hash(normalized_doc)
+    # normalization is for hashing only: chunk, embed, store and cite the parsed original
+    new_doc_hash = content_hash(parsed_text)
+    new_meta_hash = hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()  # import json
 
     old_doc = get_document_record(doc_id)
+    # ACL/metadata changes apply even when the text is unchanged, or revoked access stays retrievable
+    meta_changed = old_doc is not None and old_doc.meta_hash != new_meta_hash
+    if meta_changed:
+        update_document_chunks_metadata(doc_id, metadata)  # every chunk of this doc
+        invalidate_caches(doc_id)                          # retrieval and answer caches
     if old_doc and old_doc.doc_hash == new_doc_hash:
+        if meta_changed:
+            update_document_record(doc_id=doc_id, doc_hash=new_doc_hash, meta_hash=new_meta_hash,
+                                   doc_version=metadata.get("doc_version"))
+            return "metadata updated: content unchanged"
         return "skipped: document unchanged"
 
-    new_chunks = chunk_document(normalized_doc, doc_id=doc_id)
+    new_chunks = chunk_document(parsed_text, doc_id=doc_id)
     old_chunks = get_existing_chunks(doc_id)
     old_by_chunk_id = {c.chunk_id: c for c in old_chunks}
     new_chunk_ids = set()
@@ -137,10 +147,13 @@ def ingest_document(doc_id: str, raw_content: str, metadata: dict) -> str:
     update_document_record(
         doc_id=doc_id,
         doc_hash=new_doc_hash,
+        meta_hash=new_meta_hash,
         doc_version=metadata.get("doc_version"),
     )
     return "ingestion complete"
 ```
+
+A corpus ingested from normalized (lower-cased, single-line) text must be re-ingested once: the hashes still match, so a normal run will not repair it.
 
 ---
 
@@ -153,14 +166,16 @@ When a chunk is removed from a new document version, choose one of two behaviors
 | **Hard delete** | Remove row and vector from vector DB | No historical retrieval needed; old policy text must never be returned; storage cleanup matters |
 | **Soft delete** | Set `is_active = false`, keep row | Audit trail required; rollback possible; document version comparison needed |
 
-**Production recommendation:** Use soft delete for auditability.
+**Production recommendation:** Use soft delete for content *updates* (auditability, rollback). It is never an erasure: an erasure/RTBF request is a tenant-scoped hard delete of every version plus a tombstone (`versioning-and-freshness.md` §8).
+
+**One update strategy per source type:** content-hash chunk diff (this guide — frequently edited knowledge bases) OR version supersession (`versioning-and-freshness.md` §5 — legally versioned documents). Never mix both on one source type. Write the new generation before retiring the old one (no delete-then-insert window), and after a diff ingest run the recall smoke test plus a golden case for the edited document. A failed stale-chunk retire is an error to surface, not acceptable stale data.
 
 ```python
 def soft_delete_chunk(chunk_id: str) -> None:
     update_chunk_metadata(
         chunk_id=chunk_id,
         is_active=False,
-        deleted_at=datetime.utcnow().isoformat(),
+        deleted_at=datetime.now(UTC).isoformat(),   # from datetime import UTC, datetime
     )
 ```
 
@@ -169,7 +184,7 @@ def soft_delete_chunk(chunk_id: str) -> None:
 Always filter to active chunks at retrieval time. Without this, soft-deleted chunks from old versions contaminate answers.
 
 ```python
-# Applied at the pre-filter chokepoint — never skip
+# Applied inside the scoped retrieval chokepoint (rag-security-reviewer §2) — never skip
 base_filter = {
     "tenant_id": tenant_id,
     "is_active": True,
@@ -199,14 +214,15 @@ When any of these change, chunk hashes will no longer match vectors in the index
 | New section added | No | New chunks added, unchanged chunks kept |
 | Section deleted | No | Removed chunks soft-deleted |
 | Metadata-only change | No | Update metadata row; no re-embedding needed |
-| ACL / permission changed | No | Update metadata; no re-embedding needed |
+| ACL / permission changed | No | Update metadata; no re-embedding needed — but invalidate retrieval/answer caches built under the old ACL (`rag-operations-guide.md` §1) |
 
 **Store these version fields on every chunk** so you can detect when a full re-embed is needed:
 
 ```json
 {
-  "embedding_model": "text-embedding-004",
+  "embedding_model": "<provider-model-id>",
   "embedding_dimensions": 768,
+  "embedding_task_type": "RETRIEVAL_DOCUMENT",
   "chunker_version": "v2",
   "parser_version": "v1",
   "normalizer_version": "v1"
@@ -261,7 +277,7 @@ def post_ingestion_smoke_test(doc_id: str, sample_queries: list[str]) -> bool:
   "chunks_updated": 1,
   "chunks_added": 2,
   "chunks_deleted": 1,
-  "embedding_model": "text-embedding-004",
+  "embedding_model": "<provider-model-id>",
   "duration_ms": 1240,
   "smoke_test_passed": true
 }

@@ -15,7 +15,7 @@ Docs to reference if needed:
 - Use a virtual environment via `venv`
 - Use `uv` for Python project/dependency management.
 - Do not manually author `pyproject.toml` or `uv.lock`; let `uv` generate/update them.
-- Use this install set: `uv add dspy python-dotenv`
+- Use this install set: `uv add dspy==3.5.0 python-dotenv==1.2.4`
 - Customise this cookbook to the users specification, ask them for details if not given.
 
 ## Env Rules
@@ -112,7 +112,7 @@ Usage:
 
 ```python
 router = RouterAgent(
-    model="<model_name>",  # e.g. claude-sonnet-4-5, gpt-5.2, gemini-3.1-pro
+    model="<model_name>",  # e.g. claude-sonnet-5-5, gpt-5.2, gemini-3.1-pro
     tools=[your_tool_function]
 )
 response, tool_result = router.get_response("user query here")

@@ -1,7 +1,6 @@
 ---
 name: screenshot-to-flutter
-description: "Pixel-perfect Flutter widget replication from a screenshot. Use when the user provides a UI screenshot and asks to replicate, clone, implement, or build it in Flutter. Enforces design system tokens (ColorScheme tokens, AppSpacing, TextTheme) — never raw hex or hardcoded values. Triggers: screenshot to flutter, replicate this screen, clone this UI, build this screen in flutter, implement this design in flutter."
-allowed-tools: Read, Write, Edit, Bash, Glob, Grep
+description: "Replicate a UI screenshot as a Flutter widget using theme tokens."
 metadata:
   triggers: screenshot to flutter, replicate screen, clone UI, pixel perfect flutter, implement design flutter, build this screen flutter, recreate UI flutter
   related-skills: flutter-mobile, mobile-design, ui-standards-tokens, riverpod-patterns
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-04-04"
+  last-reviewed: "2026-04-04"
 ---
 
 ## Iron Law
@@ -23,6 +22,10 @@ last-reviewed: "2026-04-04"
 Replicate a UI screenshot as a production-ready Flutter widget with pixel-perfect visual accuracy, while staying compliant with your project's design system.
 
 ---
+
+### Step 0 — Project DESIGN.md (before analysing the screenshot)
+
+The screenshot owns WHAT the screen shows; the project's `DESIGN.md` owns HOW. Find it and read only the token, component and state sections this screen needs (`.claude/skills/design-system/reference/design-md-governance.md`). Map every colour, size and spacing to the project's tokens, never to the mock's raw values; reuse its shared components (and their tiers) before creating new ones. No DESIGN.md: say so, use the existing theme, invent no brand values. A value with no matching token is a gap: use the closest token and list it under "Design gaps" in the output for the human. New shared components follow `atomic-decision-tree.md` (line-1 `// Tier:`, presentational). Finish with `python3 .claude/scripts/check-design-system.py --root .`.
 
 ## Phase 1 — Screenshot Analysis (mandatory before writing code)
 
@@ -40,10 +43,10 @@ Extract these properties visually from the screenshot. Document them before codi
 
 ### Color Extraction (map to tokens — do NOT use raw hex)
 ```
-□ Background color   → map to: surface / background / surfaceVariant
+□ Background color   → map to: surface / surfaceContainerLowest…Highest (background, surfaceVariant are deprecated)
 □ Primary accent     → map to: primary / secondary / tertiary
 □ Card background    → map to: surfaceContainer / surfaceContainerHigh
-□ Text (heading)     → map to: onSurface / onBackground
+□ Text (heading)     → map to: onSurface (onBackground is deprecated)
 □ Text (body)        → map to: onSurface / onSurfaceVariant
 □ Icon color         → map to: onSurfaceVariant / primary
 □ Divider color      → map to: outlineVariant
@@ -92,6 +95,8 @@ Extract these properties visually from the screenshot. Document them before codi
 - Extract repeated sub-components (e.g. a repeated card) into separate widget files
 
 ### Flutter-Specific Replication Rules
+
+Flutter 3.50.x: import Material widgets from `package:material_ui/material_ui.dart` (pin `material_ui: 1.11.1`); `package:flutter/material.dart` is deprecated since 3.47 and fails a zero-issue `flutter analyze`.
 
 | Screenshot Element | Flutter Implementation |
 |---|---|
@@ -180,14 +185,17 @@ AppSpacing.xxl // 48
 
 ## Quality Gates (check before reporting done)
 
-- [ ] Zero raw hex color values in output
-- [ ] Zero hardcoded `fontSize`, `padding`, or spacing numbers
+- [ ] Zero raw hex color values in output (`grep -rn "0x[0-9a-fA-F]\|Color(0" lib/` returns no hits in new code)
+- [ ] Zero hardcoded `fontSize`, `padding`, or spacing numbers (`grep -rn "fontSize:" lib/` returns no hits in new code; spacing only via `AppSpacing.*`)
+- [ ] Touch targets ≥ 48dp for every interactive element (house standard; WCAG 2.2 AA minimum is 24×24)
+- [ ] `/lint-design-system` run with zero violations
 - [ ] Every interactive element has a pressed state (`InkWell` / `GestureDetector`)
 - [ ] Images use `placeholder` pattern (not missing or broken)
 - [ ] `flutter analyze` would pass (no obvious type errors, no unused imports)
 - [ ] Navigation bar / AppBar replicated if present in screenshot
 - [ ] Widget file placed in correct feature directory
 - [ ] `ConsumerWidget` used only if Riverpod state is actually needed
+- [ ] Reviewers dispatched: `riverpod-reviewer` (if providers were added), `accessibility-auditor` (Semantics, contrast, touch targets), `ui-standards-expert` (token compliance)
 
 ---
 

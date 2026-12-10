@@ -20,9 +20,9 @@ First implement the basic agent from [here](./basic_agent.md). Then modify accor
 - Use a virtual environment via `venv`
 - Use `uv` for Python project/dependency management.
 - Do not manually author `pyproject.toml` or `uv.lock`; let `uv` generate/update them.
-- Use this install set: `uv add weaviate-client python-dotenv dspy`
-- Add `weaviate-agents` if using the Query Agent: `uv add "weaviate-client[agents]"`
-- Add `elysia-ai` if using Elysia: `uv add elysia-ai`
+- Use this install set: `uv add weaviate-client==4.24.1 python-dotenv==1.2.4 dspy==3.5.0`
+- Add `weaviate-agents==1.9.1` if using the Query Agent: `uv add "weaviate-client[agents]==4.24.1"`
+- Add `elysia-ai==0.2.8` if using Elysia: `uv add elysia-ai==0.2.8` (its PyPI metadata declares `requires-python <3.13`: check it installs on your runtime before choosing it on Python 3.14)
 - Customise this cookbook to the users specification, ask them for details if not given.
 
 Assume the user has data already to be used, do not create data unless asked to.
@@ -134,33 +134,45 @@ def format_filters(search_filters: list[SearchFilter]):
 3. The hierarchical query tool (replaces the naive retrieval tool):
 
 ```python
-def query_agent_tool(collection_name: str, user_prompt: str):
-    """
-    Given a query (free text), return the most relevant documents from the vector database using hybrid search with LLM-generated filters.
-    """
-    client = connect_to_weaviate_cloud(
-        cluster_url=os.getenv("WEAVIATE_URL", ""),
-        auth_credentials=os.getenv("WEAVIATE_API_KEY", ""),
-    )
-    collection = client.collections.use(collection_name)
-    config = collection.config.get()
-    schema = [{"name": p.name, "type": p.data_type[:]} for p in config.properties]
+ALLOWED_COLLECTIONS = frozenset({"<collection_name>"})  # multi-tenant collections this agent may read
+MAX_RESULTS = 10
 
-    query_model = dspy.ChainOfThought(SearchCreation)
-    query_output = query_model(
-        user_prompt=user_prompt,
-        schema=schema,
-        lm=dspy.LM("<subtask_model_name>")
-    )
+def make_query_agent_tool(tenant_id: str):  # tenant from the verified auth context, never from the model
+    def query_agent_tool(collection_name: str, user_prompt: str):
+        """
+        Given a query (free text), return the most relevant documents from the vector database using hybrid search with LLM-generated filters.
+        """
+        if collection_name not in ALLOWED_COLLECTIONS:  # the model chooses this: check it
+            raise ValueError("collection is not available")
+        client = connect_to_weaviate_cloud(
+            cluster_url=os.getenv("WEAVIATE_URL", ""),
+            auth_credentials=os.getenv("WEAVIATE_API_KEY", ""),
+        )
+        try:
+            collection = client.collections.use(collection_name)
+            config = collection.config.get()
+            schema = [{"name": p.name, "type": p.data_type[:]} for p in config.properties]
 
-    response = collection.query.hybrid(
-        query=query_output.search.query,
-        filters=format_filters(query_output.search.filters),
-        limit=query_output.search.limit
-    )
-    client.close()
-    return f"{[obj.properties for obj in response.objects]}"
+            query_model = dspy.ChainOfThought(SearchCreation)
+            query_output = query_model(
+                user_prompt=user_prompt,
+                schema=schema,
+                lm=dspy.LM("<subtask_model_name>")
+            )
+
+            response = collection.with_tenant(tenant_id).query.hybrid(  # fails closed if not multi-tenant
+                query=query_output.search.query,
+                filters=format_filters(query_output.search.filters),
+                limit=max(1, min(query_output.search.limit, MAX_RESULTS)),
+            )
+            return f"{[obj.properties for obj in response.objects]}"
+        finally:
+            client.close()
+
+    return query_agent_tool
 ```
+
+Register `make_query_agent_tool(principal.tenant_id)` per request. The same rule applies to the naive tool above, the Query Agent and Elysia below as soon as the collection holds more than one tenant's data.
 
 Schema information is required for the LLM to construct filters. Fetch dynamically via `collection.config.get()` or provide manually if the schema is stable. Consider enriching the schema with sample data or enumerated values for better filter accuracy.
 
@@ -211,11 +223,20 @@ class AgentResponse(dspy.Signature):
 3. Add `create_memory` and `retrieve_memories` methods to `RouterAgent`:
 
 ```python
+import hashlib
+from datetime import datetime, timedelta, timezone
+
 from weaviate import connect_to_weaviate_cloud
-from weaviate.classes.config import Configure
+from weaviate.classes.config import Configure, DataType, Property
+from weaviate.classes.query import Filter
+
+MEMORY_TTL = timedelta(days=90)  # set from your retention policy
 
 class RouterAgent:
-    def __init__(self, model: str, memory_model: str | None = None, tools: List[Callable] = []):
+    def __init__(self, model: str, memory_model: str | None = None, tools: List[Callable] = [],
+                 *, tenant_id: str, user_id: str):  # verified principal; one agent per user session
+        # one Weaviate tenant per (tenant, user): memories can never cross users
+        self.memory_scope = hashlib.sha256(f"{tenant_id}\0{user_id}".encode()).hexdigest()
         self.tools: list[Callable] = tools
         self.model = dspy.LM(model)
         self.memory_model = dspy.LM(memory_model) if memory_model else dspy.LM(model)
@@ -242,19 +263,41 @@ class RouterAgent:
         if not self.weaviate_client.collections.exists("Agent_Memory"):
             self.weaviate_client.collections.create(
                 "Agent_Memory",
-                vector_config=Configure.Vectors.text2vec_weaviate()
+                vector_config=Configure.Vectors.text2vec_weaviate(),
+                multi_tenancy_config=Configure.multi_tenancy(enabled=True, auto_tenant_creation=True),
+                properties=[
+                    Property(name="memory", data_type=DataType.TEXT),
+                    Property(name="created_at", data_type=DataType.DATE),
+                ],
             )
 
-        collection = self.weaviate_client.collections.use("Agent_Memory")
-        collection.data.insert({"user_prompt": user_prompt, "memory": result.memory})
+        collection = self.weaviate_client.collections.use("Agent_Memory").with_tenant(self.memory_scope)
+        # store the distilled fact only (redact secrets and PII first), never the raw prompt
+        collection.data.insert({"memory": result.memory, "created_at": datetime.now(timezone.utc)})
         return result.memory
 
-    def retrieve_memories(self, user_prompt: str):
+    def _own_memories(self):
+        """This user's partition, or None when nothing was ever written."""
         if not self.weaviate_client.collections.exists("Agent_Memory"):
-            return []
+            return None
         collection = self.weaviate_client.collections.use("Agent_Memory")
+        if not collection.tenants.exists(self.memory_scope):
+            return None
+        return collection.with_tenant(self.memory_scope)
+
+    def retrieve_memories(self, user_prompt: str):
+        collection = self._own_memories()
+        if collection is None:
+            return []
+        cutoff = datetime.now(timezone.utc) - MEMORY_TTL
+        collection.data.delete_many(where=Filter.by_property("created_at").less_than(cutoff))  # retention
         query = collection.query.near_text(query=user_prompt, limit=5)
         return [memory.properties["memory"] for memory in query.objects]
+
+    def forget_me(self) -> None:
+        """Erasure request: drop the user's whole partition."""
+        if self._own_memories() is not None:
+            self.weaviate_client.collections.use("Agent_Memory").tenants.remove([self.memory_scope])
 ```
 
 Call `retrieve_memories` at the start of each interaction and pass results to the `memories` field of `AgentResponse`. Call `create_memory` after each interaction.

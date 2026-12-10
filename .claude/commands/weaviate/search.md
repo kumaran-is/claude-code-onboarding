@@ -1,8 +1,11 @@
 ---
 description: Search a Weaviate collection using hybrid, semantic, or keyword search
 argument-hint: query [search text] collection [name] type [hybrid|semantic|keyword] alpha [0.5] limit [10]
-allowed-tools: Bash, AskUserQuestion, Skill
 disable-model-invocation: true
+allowed-tools:
+  - Bash(uv run .claude/skills/weaviate/scripts/hybrid_search.py *)
+  - Bash(uv run .claude/skills/weaviate/scripts/semantic_search.py *)
+  - Bash(uv run .claude/skills/weaviate/scripts/keyword_search.py *)
 ---
 
 # Search Weaviate
@@ -28,17 +31,17 @@ When necessary, use AskUserQuestion to make entering arguments easier.
 
 ### Hybrid (default)
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/hybrid_search.py --query "USER_QUERY" --collection "COLLECTION_NAME" --alpha 0.7 --limit 10
+uv run .claude/skills/weaviate/scripts/hybrid_search.py --query "USER_QUERY" --collection "COLLECTION_NAME" --alpha 0.7 --limit 10
 ```
 
 ### Semantic
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/semantic_search.py --query "USER_QUERY" --collection "COLLECTION_NAME" --limit 10
+uv run .claude/skills/weaviate/scripts/semantic_search.py --query "USER_QUERY" --collection "COLLECTION_NAME" --limit 10
 ```
 
 ### Keyword
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/keyword_search.py --query "USER_QUERY" --collection "COLLECTION_NAME" --limit 10
+uv run .claude/skills/weaviate/scripts/keyword_search.py --query "USER_QUERY" --collection "COLLECTION_NAME" --limit 10
 ```
 
 ## Examples

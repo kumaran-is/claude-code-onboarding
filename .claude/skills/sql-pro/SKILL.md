@@ -2,7 +2,6 @@
 name: sql-pro
 description: "Masters modern SQL across PostgreSQL, BigQuery, Snowflake, and hybrid OLTP/OLAP systems — covering advanced query techniques, dimensional modeling, time-series SQL, and data warehouse patterns. Use when writing complex analytics SQL, designing cloud database schemas, or optimizing cross-platform SQL workloads."
 argument-hint: "[query goal, schema, or workload type]"
-allowed-tools: Read
 context: fork
 metadata:
   triggers: SQL expert, complex SQL, analytics SQL, HTAP, BigQuery SQL, Snowflake SQL, OLAP, OLTP, cloud database, dimensional modeling, time-series SQL, data warehouse, ETL SQL, SQL architecture
@@ -11,7 +10,7 @@ metadata:
   role: architect
   scope: design
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
@@ -122,7 +121,7 @@ SELECT * FROM org_tree ORDER BY depth, name;
 ### HTAP Pattern — Separate Read/Write Paths
 ```sql
 -- Write path: OLTP primary (PostgreSQL)
-INSERT INTO orders (user_id, total, created_at) VALUES ($1, $2, NOW());
+INSERT INTO orders (user_id, total, created_at) VALUES (\$1, \$2, NOW());
 
 -- Read path: replica or analytics DB
 -- Use logical replication to BigQuery/Snowflake for heavy aggregations
@@ -137,10 +136,10 @@ GROUP BY 1 ORDER BY 1;
 -- Invalidate current record, insert new version
 UPDATE dim_customers
 SET valid_to = NOW(), is_current = FALSE
-WHERE customer_id = $1 AND is_current = TRUE;
+WHERE customer_id = \$1 AND is_current = TRUE;
 
 INSERT INTO dim_customers (customer_id, name, email, valid_from, valid_to, is_current)
-VALUES ($1, $2, $3, NOW(), '9999-12-31', TRUE);
+VALUES (\$1, \$2, \$3, NOW(), '9999-12-31', TRUE);
 ```
 
 ## Anti-Patterns

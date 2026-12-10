@@ -2,7 +2,6 @@
 name: sql-optimization-patterns
 description: "Transforms slow PostgreSQL queries into fast operations through systematic EXPLAIN ANALYZE, indexing strategies, N+1 elimination, cursor pagination, and materialized views. Use when diagnosing slow queries, optimizing database performance, or designing index strategies — always profile before optimizing."
 argument-hint: "[slow query, table name, or optimization goal]"
-allowed-tools: Read
 context: fork
 metadata:
   triggers: slow query, query optimization, EXPLAIN ANALYZE, N+1 query, index strategy, cursor pagination, missing index, seq scan, query performance, database performance, slow endpoint, database slow, optimize SQL, PostgreSQL optimization, batch operations, materialized view, table partitioning, pg_stat_statements
@@ -11,7 +10,7 @@ metadata:
   role: optimizer
   scope: implementation
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
@@ -56,6 +55,16 @@ FROM pg_stat_statements
 ORDER BY mean_exec_time DESC
 LIMIT 10;
 ```
+
+No `pg_stat_statements`? Turn on the slow-query log server-wide. A session `SET` only logs your own
+session, and the parameter needs superuser (or `GRANT SET`/`ALTER SYSTEM ON PARAMETER`):
+```sql
+ALTER SYSTEM SET log_min_duration_statement = '100ms';  -- persisted to postgresql.auto.conf
+SELECT pg_reload_conf();                                 -- applies without a restart
+-- revert: ALTER SYSTEM RESET log_min_duration_statement; SELECT pg_reload_conf();
+```
+Cloud SQL: set the database flag instead (`gcloud sql instances patch INSTANCE --database-flags=log_min_duration_statement=100`;
+the call replaces **all** existing flags, so list every flag you keep).
 
 ### Step 2 — Profile with EXPLAIN
 ```sql
@@ -103,8 +112,9 @@ Load `resources/implementation-playbook.md` for full SQL code examples.
 ## Stack Integration
 
 ### Python / FastAPI (asyncpg + SQLAlchemy)
-- N+1 → use `selectinload` or `joinedload` in SQLAlchemy async
-- Batch insert → `execute_many` with asyncpg
+- N+1 → use `selectinload` or `joinedload` in SQLAlchemy async; make accidental lazy loads fail with `lazy="raise"` (see `python-dev/reference/sqlalchemy-async-sessions-and-transactions.md` section 6)
+- Batch insert → `await session.execute(insert(Model), list_of_dicts)` (SQLAlchemy 2.x batches it) or asyncpg `Connection.executemany` / `copy_records_to_table` (there is no `execute_many`)
+- Raw SQL in `text()`: write `CAST(:p AS uuid)`, never `:p::uuid` (the `::` form loses the bind and fails with a syntax error); verify by running it through the real session, not by EXPLAIN on a hand-substituted copy
 - Slow query → enable `echo=True` on engine to capture SQL, then EXPLAIN
 
 ### NestJS / Prisma

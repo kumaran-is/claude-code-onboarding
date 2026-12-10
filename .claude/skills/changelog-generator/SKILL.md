@@ -1,7 +1,7 @@
 ---
 name: changelog-generator
-description: This skill should be used when preparing releases, writing app store updates, or maintaining a CHANGELOG.md. It parses conventional commits and outputs polished release notes.
-allowed-tools: Bash, Read, Write, Edit
+model: haiku
+description: "Release notes, CHANGELOG.md and store \"What's New\" text from conventional commits."
 metadata:
   triggers: changelog, release notes, CHANGELOG.md, git log, release preparation, conventional commits, app store update, version release
   related-skills: pr-review, documentation-generation, verification-before-completion
@@ -9,10 +9,12 @@ metadata:
   role: specialist
   scope: analysis
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
-**Iron Law:** Never generate a changelog without reading actual git history or diff; always base entries on verified commits, not assumptions.
+## Iron Law
+
+Never generate a changelog without reading actual git history or diff; always base entries on verified commits, not assumptions.
 
 # Changelog Generator Skill
 
@@ -53,7 +55,7 @@ For output format examples (App Store, Keep a Changelog, internal/technical, Sla
 
 ## Automation Tip
 
-Suggest to the user: add a `pre-release` hook or CI step that runs this skill automatically when tagging a new version. Pair with the `/changelog` command for quick manual runs.
+Suggest to the user: add a `pre-release` hook or CI step that runs this skill automatically when tagging a new version. Invoke it manually with `/changelog-generator`.
 
 For tool configuration (`cliff.toml`, `release.config.js`, GitHub Actions release workflow) -> Read [reference/changelog-automation-tools.md](reference/changelog-automation-tools.md)
 

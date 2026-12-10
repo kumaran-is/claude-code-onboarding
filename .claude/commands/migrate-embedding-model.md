@@ -1,7 +1,6 @@
 ---
-description: Plan and generate an embedding model migration — switches embedding model across pgvector tables or Weaviate collections. Produces affected table/collection list, API cost estimate, reversible expand-deploy-contract SQL migrations, and re-embedding script. Safe to run on production — uses expand-then-contract pattern.
+description: Plan and generate an embedding model migration — switches embedding model across pgvector tables or Weaviate collections. Produces affected table/collection list, API cost estimate, reversible expand-deploy-contract SQL migrations, and re-embedding script. Uses expand-then-contract; the destructive contract step is staged outside the migrations folder until verification and explicit approval.
 argument-hint: "[from model] [to model] [table or collection name(s)]"
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
 disable-model-invocation: true
 ---
 
@@ -9,7 +8,7 @@ disable-model-invocation: true
 
 Plan and generate a safe embedding model migration using expand-deploy-contract.
 
-**Input:** $ARGUMENTS (e.g., "text-embedding-3-small text-embedding-3-large vendors tickets")
+**Input:** $ARGUMENTS (e.g., "text-embedding-3-small text-embedding-3-large documents support_cases")
 
 ## Steps
 
@@ -31,7 +30,8 @@ Plan and generate a safe embedding model migration using expand-deploy-contract.
 4. **Estimate cost**:
    - For each table: `SELECT COUNT(*), AVG(LENGTH({text_col})) FROM {table}`
    - Calculate: `total_tokens = row_count × avg_chars / 4`
-   - Cost at both model rates (from skill's model table)
+   - Cost at the to-model's current price (read it from the provider's pricing page; never hard-code)
+   - New dimension > 2000 with an HNSW/IVFFlat index → stop and choose reduced dimensions or a `halfvec` expression index
    - Report: "Estimated cost: $X.XX for {from_model} → {to_model}"
 
 5. **Generate migration artifacts**:
@@ -41,18 +41,18 @@ Plan and generate a safe embedding model migration using expand-deploy-contract.
    V{N}__expand_embedding_{table}_{new_model_slug}.sql
    ```
    - Adds `embedding_v2 vector({new_dims})` column
-   - Adds `embedding_model_v2 varchar(100)` column
-   - Creates HNSW index on `embedding_v2`
+   - Adds `embedding_model_v2 varchar(100)` column (stamped by the re-embed writer, no `DEFAULT`)
+   - Creates HNSW index on `embedding_v2` with `CREATE INDEX CONCURRENTLY` outside the migration transaction
    - Adds `reembedding_status varchar(20) DEFAULT 'pending'`
 
    ### Re-embedding script
    ```
    scripts/re_embed_{table}.py
    ```
-   - Batch async re-embedding using `embed_batch()`
-   - Reads from `{text_col}`, writes to `embedding_v2`
-   - Progress logging + `reembedding_status` tracking
-   - Idempotent: `WHERE embedding_v2 IS NULL`
+   - Pattern: `references/embedding-migration-guide.md` §Re-Embedding Script (keyset pagination, one transaction per batch, `asyncio.sleep` not `time.sleep`, structured logging not `print`)
+   - Embeds through the embedding chokepoint with the new model and document task type (dimension asserted)
+   - Reads from `{text_col}`, writes to `embedding_v2` and stamps `embedding_model_v2`
+   - Idempotent and resumable: `WHERE embedding_v2 IS NULL AND id > last_id`
    - Dry-run mode: `--dry-run` flag to preview without writing
 
    ### Verification queries
@@ -60,21 +60,21 @@ Plan and generate a safe embedding model migration using expand-deploy-contract.
    scripts/verify_reembedding_{table}.sql
    ```
    - Count pending vs done
-   - Spot-check recall comparison (old vs new similarity scores)
+   - Recall gate on the golden set: Recall@k (new) ≥ Recall@k (old) − 0.02, per query slice — similarity scores across two models are not comparable
+   - While both columns are live, every query filters on the model that matches the column it searches
 
-   ### Phase 3 — Contract migration
+   ### Phase 3 — Contract migration (staged, never in the migrations folder)
    ```
-   V{N+1}__contract_embedding_{table}.sql
+   docs/migrations-pending/V{N+1}__contract_embedding_{table}.sql
    ```
+   Write it outside the folder Flyway or Alembic scans: a file in that folder is applied on the next deploy, before any row is re-embedded.
    - Drops old `embedding` and `embedding_model` columns
-   - Renames `embedding_v2` → `embedding`
-   - Renames index
+   - Does not rename: the application keeps reading `embedding_v2`, so nothing breaks during the deploy
    - Down section with data-loss warning
 
-6. **Update application code references** — List every file that hardcodes the old model name. Provide sed command:
-   ```bash
-   sed -i 's/{from_model}/{to_model}/g' {file_list}
-   ```
+   Move it into the migrations folder only after Phase 2 verification and the recall gate pass, the application reads the new column, and the user explicitly approves dropping the old columns.
+
+6. **Prepare application changes** — List every file that names the old model (`grep -rn '{from_model}' {paths}`). Never edit applied migrations. Make the model name and column a configuration value, defaulting to the old model, so the switch is a config change made after the recall gate, not a search-and-replace now.
 
 7. **Run `pgvector-schema-reviewer` agent** on Phase 1 and Phase 3 migrations.
 
@@ -95,12 +95,13 @@ Plan and generate a safe embedding model migration using expand-deploy-contract.
 ### Phase 2: Re-embed (run during low traffic)
 - [ ] Run: python scripts/re_embed_{table}.py
 - [ ] Verify: psql -f scripts/verify_reembedding_{table}.sql
-- [ ] Spot-check recall quality manually
+- [ ] Recall gate passed on the golden set (command + output attached; otherwise NOT RUN)
 
 ### Phase 3: Contract (irreversible after this point)
-- [ ] Deploy: V{N+1}__contract_embedding_{table}.sql
-- [ ] Update application model references
-- [ ] Run: /review-code src/ (verify no references to old model)
+- [ ] Switch the application's model setting and confirm reads use the new column (rollback window starts)
+- [ ] User approves dropping the old columns
+- [ ] Move docs/migrations-pending/V{N+1}__contract_embedding_{table}.sql into the migrations folder and deploy
+- [ ] Run: /review-code src/ (no code path still reads the old column; the old model name remains only as unused configuration, then remove it)
 ```
 
 $ARGUMENTS

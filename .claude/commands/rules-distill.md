@@ -1,3 +1,8 @@
+---
+description: "Scan skills for behavioral patterns repeated across 2+ skills and propose promoting them to rules."
+argument-hint: '"[skill-name filter]"'
+---
+
 # /rules-distill — Distill Skill Patterns Into Rules
 
 Scan all skills for repeated behavioral patterns and promote high-value ones to rules.
@@ -87,6 +92,7 @@ For each candidate, show:
 
 ## Related
 
+- Use instead when: `/promote-lessons` — the source is `lessons.md` corrections (x3 promotion), not skills
 - Agent: `.claude/agents/rules-distill.md`
 - Rules: `.claude/rules/`
 - Skills: `.claude/skills/`

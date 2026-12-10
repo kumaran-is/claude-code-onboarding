@@ -1,7 +1,6 @@
 ---
 name: api-design-principles
-description: Use before designing any REST API endpoint — covers URL structure, HTTP method semantics, pagination, caching, idempotency, and bulk operations across Python FastAPI, NestJS 11.x, and Spring Boot WebFlux 3.5.x. Complements openapi-spec-generation (spec format) and stack-specific implementation skills (code patterns).
-allowed-tools: Read
+description: "Design REST endpoints: URLs, methods, pagination, caching, idempotency, bulk operations."
 metadata:
   triggers: REST API design, API versioning, idempotency key, ETag caching, bulk operations, pagination pattern, API checklist, URL design, HTTP methods, REST principles, CORS, rate limiting header
   related-skills: openapi-spec-generation, java-spring-api, nestjs-api, python-dev, architecture-design
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: design
   output-format: specification
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 ## Iron Law
@@ -18,7 +17,7 @@ last-reviewed: "2026-03-14"
 
 # API Design Principles
 
-Stack-agnostic REST design principles for APIs built with Python FastAPI, NestJS 11.x, or Spring Boot WebFlux 3.5.x. Use this skill during the design phase — before writing controllers or route handlers.
+Stack-agnostic REST design principles for APIs built with Python FastAPI, NestJS 12.x, or Spring Boot 4.2 (MVC default, WebFlux when justified). Use this skill during the design phase — before writing controllers or route handlers.
 
 ## When to Use
 
@@ -36,7 +35,7 @@ Stack-agnostic REST design principles for APIs built with Python FastAPI, NestJS
 |-------|-------|
 | **api-design-principles** (this skill) | Design phase — REST semantics, patterns, checklist |
 | **openapi-spec-generation** | Documentation phase — OpenAPI 3.1 spec, developer guide |
-| **java-spring-api** | Implementation — Spring WebFlux controllers, services |
+| **java-spring-api** | Implementation — Spring MVC (default) or WebFlux controllers, services |
 | **nestjs-api** | Implementation — NestJS modules, controllers, DTOs |
 | **python-dev** | Implementation — FastAPI routes, Pydantic models |
 
@@ -64,8 +63,11 @@ Read `reference/rest-design-principles.md` for detailed patterns covering:
 - **Caching** — Cache-Control, ETags, conditional GET (304) — all 3 stacks
 - **Idempotency keys** — mutation safety for payment and order endpoints — all 3 stacks
 - **Bulk operations** — batch endpoints with 207 Multi-Status partial failure — all 3 stacks
+- **Collection read fan-out (N+1 across the network)** — see `reference/collection-read-fanout.md`
 - CORS configuration — all 3 stacks
 - Health and monitoring endpoints
+
+For FastAPI implementation of what the design decides, load `python-dev/reference/`: `fastapi-authorization-boundaries.md` (actor vs subject, object scope, service-only endpoints), `fastapi-rate-limiting.md`, `fastapi-error-handling.md`, and `fastapi-architecture-and-config.md` §7 (atomic idempotency). Two design decisions to settle up front: the **wire type** of money/decimal fields (`Decimal` serialises as a string, `float` as a number: changing it later breaks clients), and what **queue-replaying clients** receive (a 4xx makes them drop the queued operation).
 
 ### Step 3: Document with OpenAPI
 
@@ -75,7 +77,8 @@ Once the design is finalized, hand off to `openapi-spec-generation` to generate 
 
 | File | Content | Load When |
 |------|---------|-----------|
-| `reference/rest-design-principles.md` | URL structure, HTTP methods, pagination, caching, idempotency, bulk ops, CORS — examples for FastAPI, NestJS, Spring WebFlux | Designing new endpoints or reviewing REST compliance |
+| `reference/rest-design-principles.md` | URL structure, HTTP methods, pagination, caching, idempotency, bulk ops, CORS — examples for FastAPI, NestJS, Spring Boot (reactive WebFlux samples) | Designing new endpoints or reviewing REST compliance |
+| `reference/collection-read-fanout.md` | N+1 across network, ORM, cache and model calls: pre-flight questions, set-based reads, scope-preserving batching, single-flight, pagination completeness, request-budget tests with controls | Designing or reviewing any endpoint, screen or read model that returns a collection |
 | `assets/api-design-checklist.md` | 60-item pre-implementation checklist (REST only) with stack-specific items for all 3 backends | Before starting any new endpoint or reviewing an existing API |
 
 ## Error Handling

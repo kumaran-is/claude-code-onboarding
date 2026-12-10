@@ -8,10 +8,26 @@ An optional plugin that logs structured agent events directly to BigQuery via th
 
 | Method | How |
 |--------|-----|
-| **At scaffold time** | `uvx agent-starter-pack create . --bq-analytics` |
+| **At scaffold time** | `uvx agent-starter-pack==0.41.3 create . --bq-analytics` |
 | **Post-scaffold** | Add the plugin manually to `app/agent.py` (see ADK docs link below) |
 
 Infrastructure (BigQuery dataset, GCS offloading) is provisioned automatically by Terraform when enabled at scaffold time.
+
+## Content is logged by default
+
+Rows include LLM prompts and responses unless you change it. The OTel/ADK capture variables do not apply to this plugin.
+
+```python
+from google.adk.plugins.bigquery_agent_analytics_plugin import BigQueryLoggerConfig
+
+config = BigQueryLoggerConfig(
+    content_formatter=lambda content, event_type: "[REDACTED]",  # or a real redactor
+    log_multi_modal_content=False,
+)
+# pass config=config to BigQueryAgentAnalyticsPlugin; also set event_denylist for events you never need
+```
+
+Set a table retention period and decide who can read the dataset before the first deploy.
 
 ## Key Features
 

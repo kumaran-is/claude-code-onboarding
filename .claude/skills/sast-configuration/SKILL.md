@@ -1,7 +1,6 @@
 ---
 name: sast-configuration
-description: Static Application Security Testing (SAST) configuration skill. Use when setting up security scanning, configuring Semgrep rules, running SAST in CI/CD, reviewing SAST findings, or writing custom security rules. Triggers: SAST, static analysis, Semgrep, Bandit, ESLint security, code scanning, vulnerability detection, security scan setup.
-allowed-tools: Read, Grep, Glob, Bash
+description: "Set up SAST: Semgrep, Bandit, ESLint security, CI scanning, custom rules."
 metadata:
   triggers: SAST, static analysis, Semgrep, security scanning, static code analysis, security rules, Bandit, gosec
   related-skills: security-reviewer, threat-modeling, code-reviewer
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: infrastructure
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law: NO SAST CONFIGURATION WITHOUT READING THE CUSTOM RULES FILE FIRST

@@ -1,7 +1,6 @@
 ---
 name: weaviate-cookbooks
-description: "Build complete AI applications with Weaviate — Query Agent chatbots, data explorers, multimodal PDF RAG, basic/advanced/agentic RAG pipelines, and DSPy tool-calling agents. Use when scaffolding a full-stack Weaviate application from scratch. Triggers: 'build a chatbot', 'RAG pipeline', 'Query Agent app', 'document search', 'data explorer', 'multimodal search', 'agentic RAG', 'Weaviate app'."
-allowed-tools: Read, Glob, Grep
+description: "Scaffold a full Weaviate app: chatbot, data explorer, multimodal or agentic RAG."
 metadata:
   triggers: Query Agent, RAG pipeline, chatbot, Weaviate app, document search, data explorer, multimodal RAG, agentic RAG, DSPy agent
   related-skills: vector-database, weaviate, agentic-ai-dev, python-dev
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # Weaviate Cookbooks
@@ -74,5 +73,5 @@ If the user has no Weaviate instance, direct them to [Weaviate Cloud](https://co
 
 After scaffolding a cookbook app, dispatch:
 - `weaviate-schema-reviewer` — collection schema, v4 API compliance, multi-tenancy
-- `rag-pipeline-reviewer` — if the cookbook includes a RAG pipeline
+- `rag-implementation-reviewer` — if the cookbook includes a RAG pipeline
 - `security-reviewer` — if the app handles user input or external data

@@ -1,8 +1,11 @@
 ---
 description: Interactive onboarding guide — set up Weaviate Cloud, configure credentials, load data, and learn every command
 argument-hint:
-allowed-tools: Bash, AskUserQuestion, Skill
 disable-model-invocation: true
+allowed-tools:
+  - Bash(uv run .claude/skills/weaviate/scripts/list_collections.py)
+  - Bash(uv --version)
+  - Bash(python3 --version)
 ---
 
 # Weaviate Plugin Quickstart
@@ -129,7 +132,7 @@ Ask which domain interests them using AskUserQuestion:
 Then run the example data script for their chosen domain:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/example_data.py --domain "CHOSEN_DOMAIN"
+uv run .claude/skills/weaviate/scripts/example_data.py --domain "CHOSEN_DOMAIN"
 ```
 
 Valid `--domain` values: `academic` (default), `finance`, `ecommerce`, `medical`, `customer_support`.
@@ -137,7 +140,7 @@ Valid `--domain` values: `academic` (default), `finance`, `ecommerce`, `medical`
 After it completes, confirm the collection was created:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/list_collections.py
+uv run .claude/skills/weaviate/scripts/list_collections.py
 ```
 
 ### If "Import my own data":
@@ -163,7 +166,7 @@ Walk the user through importing their local data:
    Supported data types: `text`, `text[]`, `boolean`, `boolean[]`, `int`, `int[]`, `number`, `number[]`, `date`, `date[]`, `uuid`, `uuid[]`, `geoCoordinates`, `phoneNumber`, `blob`, `object`, `object[]`.
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/create_collection.py CollectionName \
+   uv run .claude/skills/weaviate/scripts/create_collection.py CollectionName \
      --properties '[{"name": "prop1", "data_type": "text"}, {"name": "prop2", "data_type": "number"}]' \
      --description "Description of the collection"
    ```
@@ -173,13 +176,13 @@ Walk the user through importing their local data:
    First, list available collections so the user can pick one:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/list_collections.py
+   uv run .claude/skills/weaviate/scripts/list_collections.py
    ```
 
    Then inspect the target collection's schema to see its property names and data types:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/get_collection.py --name "COLLECTION_NAME"
+   uv run .claude/skills/weaviate/scripts/get_collection.py --name "COLLECTION_NAME"
    ```
 
    Compare the collection's property names against the file's column/key names. The import script matches columns to properties **by name (case-sensitive)**. If names don't match, you must provide a `--mapping` to map file columns to collection properties, or the mismatched columns will be silently skipped. Also check if the collection has multi-tenancy enabled — if it does, the `--tenant` flag is **required**.
@@ -187,26 +190,26 @@ Walk the user through importing their local data:
 4. Run the import:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/import.py "PATH_TO_FILE" --collection "COLLECTION_NAME"
+   uv run .claude/skills/weaviate/scripts/import.py "PATH_TO_FILE" --collection "COLLECTION_NAME"
    ```
 
    If column names don't match collection property names, use `--mapping` (maps file column → collection property):
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/import.py "PATH_TO_FILE" --collection "COLLECTION_NAME" \
+   uv run .claude/skills/weaviate/scripts/import.py "PATH_TO_FILE" --collection "COLLECTION_NAME" \
      --mapping '{"file_column_name": "collection_property_name"}'
    ```
 
    If the collection has multi-tenancy enabled, add `--tenant`:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/import.py "PATH_TO_FILE" --collection "COLLECTION_NAME" --tenant "tenant_name"
+   uv run .claude/skills/weaviate/scripts/import.py "PATH_TO_FILE" --collection "COLLECTION_NAME" --tenant "tenant_name"
    ```
 
 5. Verify the import by exploring the collection:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/explore_collection.py "COLLECTION_NAME" --limit 3
+   uv run .claude/skills/weaviate/scripts/explore_collection.py "COLLECTION_NAME" --limit 3
    ```
 
    Check that the object count increased and sample objects look correct.
@@ -216,7 +219,7 @@ Walk the user through importing their local data:
 Help the user design their schema interactively. Ask them what kind of data they plan to store and suggest properties and data types. Do not specify a vectorizer unless the user explicitly requests one. Collection names must start with an uppercase letter. Then create it:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/create_collection.py CollectionName \
+uv run .claude/skills/weaviate/scripts/create_collection.py CollectionName \
   --properties '[{"name": "title", "data_type": "text"}, {"name": "content", "data_type": "text"}]' \
   --description "Description of the collection"
 ```

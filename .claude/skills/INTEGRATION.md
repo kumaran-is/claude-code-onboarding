@@ -75,7 +75,7 @@ When loading the primary skill (left column), also consider loading the companio
 ```
 1. writing-skills             — governs skill authoring conventions
 2. (implement the skill)
-3. Register in .claude/SKILLS_GUIDE.md
+3. Add a row to the Routing table in `.claude/SKILLS_GUIDE.md` (technology → skill / agent / command / reviewer)
 ```
 
 ### UI / Design System Work
@@ -84,7 +84,7 @@ When loading the primary skill (left column), also consider loading the companio
 1. {stack skill}              — angular-spa or flutter-mobile
 2. ui-standards-tokens        — tokens, spacing, color, typography
 3. ui-standards-expert        — post-implementation UI review
-4. accessibility-auditor      — WCAG 2.1 AA check
+4. accessibility-auditor      — WCAG 2.2 AA check (web + Flutter)
 ```
 
 ---
@@ -95,17 +95,17 @@ Map file patterns to the skill that should be loaded automatically.
 
 | File Pattern | Load Skill |
 |-------------|------------|
-| `*.java`, `pom.xml`, `@RestController`, `@Service` annotations | `java-spring-api` |
+| `*.java`, `pom.xml`, `@RestController`, `@Service` annotations in Java | `java-spring-api` |
 | `*.ts` + `@Module()`, `@Controller()`, `@Injectable()` | `nestjs-api` |
 | `*.dart`, `pubspec.yaml`, `@riverpod`, `ConsumerWidget` | `flutter-mobile` |
-| `*.component.ts`, `*.module.ts`, Angular `standalone: true` | `angular-spa` |
+| `angular.json`, `*.ts` with `@Component()` (v22 file names drop the `.component` suffix), `*.routes.ts`, Angular `@Service()` | `angular-spa` |
 | `*.py` + `FastAPI`, `@app.get`, `APIRouter` | `python-dev` |
 | `*.py` + `LangChain`, `LangGraph`, `StateGraph`, `AgentExecutor` | `agentic-ai-dev` |
 | `*.sql`, `db/migration/V*.sql`, `prisma/migrations/` | `database-schema-designer` |
 | `pgvector`, `CREATE EXTENSION vector`, `weaviate` | `vector-database` |
 | `*.tf`, `*.tfvars`, `terraform {}` blocks | `terraform-skill` |
 | `Dockerfile`, `docker-compose.yml` | `docker` |
-| `*.spec.ts`, `*.test.ts`, Vitest imports | `nestjs-api` (if NestJS) or `angular-spa` (if Angular) |
+| `*.spec.ts`, `*.test.ts`, Vitest imports | `nestjs-api` (if NestJS), `angular-spa` (if Angular) or `react-spa` (if React) |
 | `test/widget_test.dart`, `flutter_test` imports | `flutter-mobile` |
 | `conftest.py`, `pytest`, `*.test.py` | `python-dev` |
 
@@ -135,7 +135,7 @@ After implementation, dispatch the matching reviewer:
 
 | Changed Files | Reviewer Agent |
 |--------------|----------------|
-| `*.java`, Spring annotations | `spring-reactive-reviewer` |
+| `*.java`, Spring annotations | `spring-boot-reviewer` |
 | `*.ts` with NestJS decorators | `nestjs-reviewer` |
 | `*.dart`, Riverpod providers | `riverpod-reviewer` |
 | `*.dart`, auth / secure storage | `flutter-security-expert` |
@@ -143,7 +143,7 @@ After implementation, dispatch the matching reviewer:
 | SQL migrations, schema files | `postgresql-database-reviewer` |
 | pgvector schema | `pgvector-schema-reviewer` |
 | Weaviate collections | `weaviate-schema-reviewer` |
-| RAG pipeline code | `rag-pipeline-reviewer` |
+| RAG pipeline code | `rag-implementation-reviewer` |
 | Auth, crypto, input handling | `security-reviewer` |
 | UI components | `ui-standards-expert` |
 | Accessibility-sensitive UI | `accessibility-auditor` |

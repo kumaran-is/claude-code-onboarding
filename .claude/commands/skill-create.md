@@ -1,3 +1,7 @@
+---
+description: "Generate a new skill from git history patterns, matching the writing-skills spec."
+---
+
 # /skill-create — Generate a New Skill from Git History
 
 Analyzes git log to detect patterns, then generates a new skill file that matches the workspace's `writing-skills` spec.
@@ -7,6 +11,7 @@ Analyzes git log to detect patterns, then generates a new skill file that matche
 - You've noticed a repeated workflow not yet captured in a skill
 - A pattern has emerged from 3+ similar commits
 - You want to codify a debugging or implementation technique
+- `/promote-lessons` routed a **procedure** or a **success** to a skill (improve path below)
 
 ## Process
 
@@ -37,7 +42,6 @@ Output a complete skill file matching the `writing-skills` spec:
 ---
 name: {skill-name}
 description: {CSO trigger words — "Use when...", specific scenario, not vague}
-allowed-tools: {minimal set — only what the skill needs}
 metadata:
   triggers: {comma-separated trigger words}
   related-skills: {comma-separated related skill names}
@@ -68,7 +72,7 @@ last-reviewed: "{YYYY-MM-DD}"
 Before outputting, self-check:
 - [ ] Iron Law present and labeled?
 - [ ] Description has CSO trigger words ("Use when...")?
-- [ ] allowed-tools is minimal (not `*`)?
+- [ ] No `allowed-tools` (it pre-approves tools and makes the skill prompt on load)?
 - [ ] Body ≤ 500 lines?
 - [ ] Anti-patterns section present?
 - [ ] Error handling shown?
@@ -78,7 +82,7 @@ If any item fails: fix before outputting.
 
 ### Step 5: Save location
 
-Skills go in: `.claude/skills/{skill-name}/SKILL.md`
+Skills live in `.claude/skills/{skill-name}/SKILL.md`. Write `.claude/` files directly with Edit/Write: routine files need no prompt, and the rest (rules, hooks, scripts, settings, gate files) raise a native approval prompt for the human (`core-behaviors.md` §5). Refused with nobody to answer: report it.
 
 Reference files go in: `.claude/skills/{skill-name}/reference/`
 
@@ -94,12 +98,20 @@ Lines: {count}
 Spec compliance: {list of checks — all green}
 ```
 
+## Improve path: change an existing skill from a lesson
+
+When the destination is a skill that already exists, do not create a new one:
+
+1. Write the change as an edit to the skill's `SKILL.md` or the narrowest `reference/` file, in the pairing form "avoid X, do Y, because Z", with the evidence (commit, finding id, incident) in the commit message, not the skill.
+2. Run `bash .claude/scripts/lint-skills.sh` and dispatch `skill-reviewer` on the changed skill; fix every FAIL.
+3. Open a PR with the change; a person reviews and merges it. Never merge a shared skill change yourself.
+
 ## Constraints
 
 - Do NOT create skills for one-off tasks (Rule of Three: pattern must appear 3+ times)
 - Do NOT reference external scripts that don't exist in this workspace
 - Do NOT add `agent:` frontmatter field unless an agent file also exists at `.claude/agents/{name}.md`
-- Stack scope: Java 21/Spring Boot, NestJS 11.x, Python 3.14/FastAPI, Angular 21.x, Flutter 3.41.x
+- Stack scope: Java 25/Spring Boot 4.2, NestJS 12.x, Python 3.14/FastAPI, Angular 22.3.x, React 19.3, Flutter 3.50.x
 - Reference spec: `.claude/skills/writing-skills/SKILL.md`
 
 ## Edge Cases

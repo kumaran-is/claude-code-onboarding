@@ -1,12 +1,11 @@
 ---
-description: Create a Hookify rule to prevent an unwanted behavior. Describe the behavior or leave blank to scan the conversation. Usage: /hookify [description of behavior to prevent]
-allowed-tools: Bash, Read, Write, Glob, AskUserQuestion
+description: "Create a Hookify rule to prevent an unwanted behavior. Describe the behavior or leave blank to scan the conversation. Usage: /hookify [description of behavior to prevent]"
+argument-hint: "[behaviour to prevent]"
 ---
 
 # Hookify — Create Rule
 
-Create a `.claude/hookify.*.local.md` rule file to prevent an unwanted behavior.
-Rules are active immediately — no restart needed.
+Draft a `.claude/hookify.*.local.md` rule to prevent an unwanted behavior. Agents cannot write under `.claude/`, so the user saves it; the rule is active as soon as the file exists.
 
 ## Rule File Format
 
@@ -72,20 +71,17 @@ Pattern tips:
 - `|` for OR: `console\.log\(|debugger`
 - Too broad → add `tool_matcher` to limit which tools fire
 
-## Step 4 — Create the Rule File
+## Step 4 — Hand the Rule File to the User
 
-Write to `.claude/hookify.{descriptive-name}.local.md` (relative to project root).
+Write the rule to a file outside the repository (session scratchpad) with the Write tool, then give the user the one command that installs it:
+
+```
+! cp <scratchpad>/hookify.{name}.local.md .claude/hookify.{name}.local.md
+```
 
 Naming: `warn-console-log`, `block-force-push`, `require-tests-before-stop`
 
-Show user what was created:
-```
-Created: .claude/hookify.{name}.local.md
-  event: {event}  |  action: {action}  |  pattern: {pattern}
-Active immediately — trigger it to test.
-```
-
-Verify file exists with Glob: `.claude/hookify.*.local.md`
+Report `NOT ACTIVE until you run the command above`, with event, action and pattern. Confirm with Glob after the user ran it.
 
 **To test the pattern:**
 ```bash

@@ -1,7 +1,11 @@
 # Angular Forms Advanced Patterns
 
 Multi-step forms, dynamic fields, form arrays, and file upload patterns.
-Angular 21+ with daisyUI 5.5.5 + TailwindCSS 4.x. Standalone, OnPush, signal-based.
+Angular 22+ with daisyUI 5.8.2 + Tailwind CSS 4.3.5. Standalone, OnPush, signal-based.
+
+> **Scope:** the form examples use typed reactive forms (`FormBuilder`, `ReactiveFormsModule`) and are for existing
+> reactive-forms code. New forms use Signal Forms (`@angular/forms/signals`, stable in v22) with `[formField]`:
+> `angular/references/signal-forms.md`.
 
 ---
 
@@ -13,31 +17,30 @@ Signals-based wizard. Each step is a standalone component; the orchestrator mana
 
 ```typescript
 import {
-  Component, ChangeDetectionStrategy, inject, input
+  Component, inject, input
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 @Component({
   selector: 'app-wizard-step-personal',
-  standalone: true,
   imports: [ReactiveFormsModule],
   template: `
     <div class="space-y-4">
       <h3 class="text-lg font-semibold">Personal Information</h3>
       <div [formGroup]="form" class="space-y-4">
-        <div class="form-control">
+        <div class="fieldset">
           <label class="label" for="firstName">
-            <span class="label-text">First Name <span class="text-error" aria-hidden="true">*</span></span>
+            <span>First Name <span class="text-error" aria-hidden="true">*</span></span>
           </label>
           <input id="firstName" type="text" formControlName="firstName"
-            class="input input-bordered"
+            class="input"
             [class.input-error]="hasError('firstName')"
             [attr.aria-invalid]="hasError('firstName')"
             [attr.aria-describedby]="hasError('firstName') ? 'firstName-error' : null"
             aria-required="true" />
           @if (hasError('firstName')) {
             <label class="label">
-              <span id="firstName-error" class="label-text-alt text-error" role="alert">
+              <span id="firstName-error" class="label text-error" role="alert">
                 {{ getError('firstName') }}
               </span>
             </label>
@@ -46,7 +49,6 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
       </div>
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class WizardStepPersonalComponent {
   private readonly fb = inject(FormBuilder);
@@ -75,13 +77,12 @@ export class WizardStepPersonalComponent {
 
 ```typescript
 import {
-  Component, ChangeDetectionStrategy, signal, computed
+  Component, signal, computed
 } from '@angular/core';
 import { WizardStepPersonalComponent } from './wizard-step-personal.component';
 
 @Component({
   selector: 'app-multi-step-wizard',
-  standalone: true,
   imports: [WizardStepPersonalComponent],
   template: `
     <div class="card bg-base-100 shadow-xl max-w-2xl mx-auto">
@@ -130,7 +131,6 @@ import { WizardStepPersonalComponent } from './wizard-step-personal.component';
       </div>
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class MultiStepWizardComponent {
   protected readonly currentStep = signal(0);
@@ -178,7 +178,7 @@ export class MultiStepWizardComponent {
 
 ```typescript
 import {
-  Component, ChangeDetectionStrategy, signal, computed, inject
+  Component, signal, computed, inject
 } from '@angular/core';
 import { HttpClient, HttpEventType, HttpErrorResponse } from '@angular/common/http';
 
@@ -187,16 +187,15 @@ const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 @Component({
   selector: 'app-file-upload',
-  standalone: true,
   template: `
-    <div class="form-control w-full space-y-3">
+    <div class="fieldset w-full space-y-3">
       <label class="label" for="file-input">
-        <span class="label-text font-medium">Upload File</span>
-        <span class="label-text-alt text-base-content/60">JPEG, PNG, WebP, PDF — max 10 MB</span>
+        <span class="font-medium">Upload File</span>
+        <span class="label text-base-content/60">JPEG, PNG, WebP, PDF — max 10 MB</span>
       </label>
       <input id="file-input" type="file"
         accept=".jpg,.jpeg,.png,.webp,.pdf"
-        class="file-input file-input-bordered w-full"
+        class="file-input w-full"
         [class.file-input-error]="state() === 'error'"
         [disabled]="state() === 'uploading'"
         (change)="onFileSelected($event)" />
@@ -227,7 +226,6 @@ const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
       </button>
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class FileUploadComponent {
   private readonly http = inject(HttpClient);
@@ -269,7 +267,7 @@ export class FileUploadComponent {
     this.state.set('uploading');
     this.progress.set(0);
     this.http.post<{ url: string }>('/api/upload', form, {
-      reportProgress: true, observe: 'events'
+      reportUploadProgress: true, observe: 'events'
     }).subscribe({
       next: (event) => {
         if (event.type === HttpEventType.UploadProgress && event.total) {
@@ -288,7 +286,9 @@ export class FileUploadComponent {
 ```
 
 **Key rules:**
-- `reportProgress: true` + `observe: 'events'` enables `HttpEventType.UploadProgress`
+- `reportUploadProgress: true` + `observe: 'events'` enables `HttpEventType.UploadProgress` (`reportProgress` is
+  deprecated in v22). The default `FetchBackend` throws on `reportUploadProgress`: register
+  `provideHttpClient(withXhr())` in browser apps that show upload progress.
 - Client-side type/size validation is UX only — backend MUST also validate both
-- For GCS presigned URL uploads: set `Content-Type` header to match what was used when generating the signed URL — mismatch causes 403
+- For GCS presigned URL uploads: send exactly the `uploadHeaders` the server returned (content type and signed size range) — a mismatch causes 403
 - Never log or store a presigned URL — it is a credential valid for 15 minutes

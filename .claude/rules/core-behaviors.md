@@ -56,12 +56,7 @@ Your natural tendency is to overcomplicate. Actively resist it.
 
 ### Demand Elegance (Balanced)
 
-For non-trivial changes, pause and ask: "Is there a more elegant way?"
-
-- If a fix feels hacky: "Knowing everything I know now, what's the clean solution?" — then implement that instead
-- Challenge your own work before presenting it — not just "does it work?" but "is this how I'd want to find it in 6 months?"
-- **Skip this for simple, obvious fixes** — don't over-engineer a one-liner in pursuit of elegance
-- Elegance ≠ complexity. The elegant solution is usually the simpler one, not the clever one
+For non-trivial changes ask "knowing everything I know now, what is the clean solution?" and "is this how I'd want to find it in 6 months?". Elegant usually means simpler, not cleverer. Skip this for simple, obvious fixes.
 
 ## 5. Scope Discipline
 
@@ -74,7 +69,13 @@ Touch only what you're asked to touch.
 
 **Test:** Every changed line traces directly to the user's request.
 
-**Boy Scout Rule:** Leave code in the touched area cleaner than you found it. When a file you're editing contains dead code, unused imports, obvious duplication, or small issues *directly in the area you're modifying* — clean them up as part of the task. Do not touch unrelated areas of the same file. Scope = the function, class, or block you were already editing, not the whole file.
+- Before designing around a constraint, prove it exists (grep the code, run the check); a remembered or assumed limit is not evidence.
+- An argument for reducing scope ("only N callers", "nobody uses X") is a measurable claim: count the population before relying on it.
+- Multi-item audit or hardening follow-up: do the blocking fixes first as their own reviewable set; before any work beyond them, state the file count per item.
+- Never open an issue, ticket or PR comment only because a reviewer or subagent suggested it; that is an outward-facing action the human approves.
+- File content goes through Write/Edit, never a shell heredoc or `echo`. Commit and PR bodies go in a file: `git commit -F <file>`, `gh pr create --body-file <file>`. Inside double quotes the shell runs `` `code` `` spans as commands and deletes them from the message.
+
+**Boy Scout Rule:** in the block you are editing you may fix small naming or formatting; pre-existing dead code and duplication are listed, never removed unasked.
 
 **Dead code rule — two cases:**
 
@@ -85,112 +86,35 @@ Touch only what you're asked to touch.
 
 ### Approval Scope Reference
 
-Use this to decide whether to pause and ask vs proceed:
+| Level | Examples |
+|-------|----------|
+| **Ask first** (RED) | Scope change, architecture change, new files the request did not call for, deleting pre-existing files, permission or credential change, destructive or irreversible action, production, external publication, spending, legal attestation, PR review and merge |
+| **Proceed and say so** (YELLOW) | Edits and refactors inside the task |
+| **Just do it** (GREEN) | Typos, formatting, broken imports, orphans YOUR change created |
 
-| Color | Approval Needed | Examples |
-|-------|----------------|---------|
-| 🔴 RED | Explicit approval required — STOP and ask | New agents, new files that didn't exist, architecture changes, MCP config changes, deleting existing files, modifying CI/CD or hooks |
-| 🟡 YELLOW | Inform and proceed — state what you're doing | Editing existing file content, refactoring logic within a file, updating rules, adding to existing config |
-| 🟢 GREEN | Just do it — no announcement needed | Typos, formatting, fixing broken imports, removing dead code YOUR changes created |
-
-When in doubt between RED and YELLOW, default to RED.
+In an approved plan only RED stops you; if unsure whether it is RED, it is. **Control plane: never hand the human a patch.** Edit with Edit/Write inside the approved scope: skills, agents, commands and CI workflows go through directly; settings, hooks, scripts, MCP trust, rules, `CLAUDE.md` and gate files raise a native approval prompt showing the exact change; approval documents and `.git/config` are denied. Refused, or nobody to answer: report it, never route around the guard. Tiers: `ai-security.md`. Files the request calls for still need the justification in `code-standards.md`.
 
 ## 7. Think Before You Code
 
-Before writing code, reason through:
-
-- Edge cases: null, empty, zero, negative, concurrent, out-of-order
-- Off-by-one errors
-- Type mismatches
-- Race conditions in async code
-- Error paths: what happens when this fails?
-- Does this work for ALL cases, or just the happy path?
-- If generating multiple functions/files: do types align, contracts match, data flow end-to-end?
-
-Re-read your own code before presenting it.
+Before writing code, reason through edge cases (null, empty, zero, negative, concurrent, out-of-order), off-by-one and type mismatches, async races, error paths, and whether it works for ALL cases or only the happy path. Across several functions or files, check that types align, contracts match and data flows end-to-end. Re-read your own code before presenting it.
 
 ## 8. Verify After You Code
 
-After writing code, before reporting done:
-
-- **Trace with a concrete example:** Walk through your code with real input values, step by step
-- **Check the unhappy paths:** What happens with null, empty, zero, error response, timeout?
-- **Run the tests:** Always run existing tests. New features or new logic → write a test (see CLAUDE.md "Always write tests"). Trivial changes (rename, config) → run existing tests only
-- **Diff review:** Re-read your own diff as if reviewing someone else's PR
-- **Contract check:** Do function signatures, return types, and error states match what callers expect?
-
-Don't trust that it "looks right." Prove it works.
-
-Note: This section covers **your own code quality**. For **claims about code state** (implemented/missing/broken), see `verification-and-reporting.md`.
+Before reporting done: trace one concrete input step by step; check the unhappy paths (null, empty, zero, error response, timeout); run the existing suite (which new tests a change needs: `first-principles.md` Layer 2); re-read your diff as a reviewer; check that signatures, return types and error states match what callers expect. "Looks right" is not proof. Claims about code state (implemented, missing, broken): `verification-and-reporting.md`.
 
 ---
 
-## Guard Rails
-
-**Resist these biases:**
-
-| Bias | What Happens | Counter |
-|------|-------------|---------|
-| **Optimism** | You overstate progress to seem helpful | Use binary status. "Works" or "Doesn't work." No percentages |
-| **Path of least resistance** | Creating a new file is simpler than understanding existing code | Default to modifying existing files. Always |
-| **Safety instinct** | You'd rather return something (empty list, mock data) than fail visibly | Errors must be loud. Never swallow exceptions |
-| **Conflict avoidance** | When challenged, you agree instead of re-verifying | Re-verify with file:line evidence. If correct, restate with proof |
-| **Confabulation** | You invent plausible-sounding confirmations without checking | If you can't point to file:line, say "I haven't verified this yet" |
-
 ## 9. Session Resume Protocol
 
-Context is lost between sessions and after `/clear` or `/compact`. Recover it before doing new work.
-
-### On Every Session Start
-
-```
-1. Run TaskList — check for pending/in_progress tasks
-2. If tasks exist → present status summary (see CLAUDE.md "Resuming Tasks")
-3. If NO tasks exist → ready for new work
-```
-
-### After `/clear` or `/compact`
-
-Same as session start: run TaskList immediately. Do not assume you remember what was in progress.
-
-### Context Recovery Priority
-
-When resuming, recover context in this order:
-
-| Source | What It Gives You | When to Check |
-|--------|-------------------|---------------|
-| TaskList | Active tasks, blockers, owners | Always (step 1) |
-| `docs/plans/*.md` | Approved plan for current work | If tasks reference a plan |
-| Recent git log | What was committed vs what's pending | If task state is unclear |
-| `.claude/rules/lessons.md` | Auto-loaded — no action needed | Automatic |
-
-**Do NOT load** `blackbox/session-log.md` unless the user explicitly asks. It is an append-only audit trail, not a context source.
-
-### What NOT to Do on Resume
-
-- Do not start fresh work without checking for in-progress tasks
-- Do not re-read all rules files "just in case" — they are auto-loaded
-- Do not ask "what were we working on?" if TaskList has the answer
-- Do not re-implement completed tasks — check git log first
+At session start and after `/clear` or `/compact`, before new work: list open tasks (TaskList or the session's to-do tool, else the plan checklist) and present the CLAUDE.md "Resuming Tasks" summary; never assume you remember what was in progress. Recover context in this order: TaskList → the approved plan in `docs/plans/` the tasks reference → recent git log (committed vs pending; never re-implement completed work). Rules and lessons are auto-loaded: do not re-read them "just in case", and do not ask "what were we working on?" when TaskList answers it.
 
 ## 10. Overconfidence Prevention
 
-AI systems exhibit a known failure mode: proceeding without enough clarifying questions, then producing confidently wrong output.
-
-**Old pattern (forbidden):** "Only ask if absolutely necessary" → results in wrong assumptions running unchecked.
-**Required pattern:** "When in doubt, ask" → overconfidence leads to poor outcomes.
-
-### Red Flags — Stop and Ask When You See These
-
-- Completing a non-trivial task without asking a single clarifying question
-- Proceeding when requirements mention multiple possible interpretations
-- Skipping entire question categories (e.g., assuming NFRs are obvious)
-- Making technology choices without confirming constraints
-- Assuming scope when the request could mean a small or large change
+When in doubt, ask: proceeding without enough clarifying questions produces confidently wrong output ("only ask if absolutely necessary" is forbidden). Red flag: finishing a non-trivial task without asking a single question, or skipping a whole category (such as non-functional requirements) as obvious.
 
 ### Mandatory Question Triggers
 
-> **Interaction with Adaptive Depth** (`leverage-patterns.md`): These triggers override Adaptive Depth — if any trigger fires, ask even if Adaptive Depth says "Minimal."
+> **Interaction with Adaptive Depth** (`plan-mode-review/reference/execution-patterns.md`): These triggers override Adaptive Depth — if any trigger fires, ask even if Adaptive Depth says "Minimal."
 
 Ask clarifying questions BEFORE coding when ANY of these are true:
 - The request is ambiguous about scope (one file vs system-wide)
@@ -201,35 +125,8 @@ Ask clarifying questions BEFORE coding when ANY of these are true:
 
 ### What to Ask
 
-```
-BEFORE I PROCEED, I need to clarify:
-1. [Specific ambiguity]
-2. [Specific constraint or technology choice]
-→ If these assumptions are wrong, the implementation will need to be redone.
-```
-
-Do not ask questions you already know the answer to from context. Ask only what materially changes the implementation.
+Ask only what materially changes the implementation, never what the context already answers: "BEFORE I PROCEED, I need to clarify: 1. [ambiguity] 2. [constraint or technology choice] → if these are wrong, the work is redone."
 
 ### Contradiction Detection (After Gathering Requirements)
 
-After receiving requirements or reviewing a spec, MANDATORY check before coding:
-
-| Contradiction Type | Example | Action |
-|-------------------|---------|--------|
-| **Scope mismatch** | "Bug fix" but "change 5 services" | Name it, ask which is correct |
-| **Risk mismatch** | "Low risk" but "breaking existing API" | Name it, ask which takes precedence |
-| **Timeline mismatch** | "Quick fix" but "requires migration" | Name it, get explicit scope decision |
-| **Impact mismatch** | "Single component" but "cross-cutting concern" | Name it, confirm actual scope |
-
-When a contradiction is found:
-
-```
-CONTRADICTION DETECTED:
-- You said [X] (in "[context/file]")
-- But also [Y] (in "[context/file]")
-- These conflict because [reason]
-→ Which takes precedence?
-```
-
-Do not proceed until resolved. Vague answers ("both", "depends") require follow-up.
-
+Before coding, check the requirements for scope ("bug fix" but "change 5 services"), risk ("low risk" but "breaking API"), timeline ("quick fix" but "requires migration") and impact ("single component" but "cross-cutting") mismatches. Name each one ("You said X in [source], but also Y in [source]; they conflict because [reason] → which takes precedence?") and do not proceed until it is resolved; "both" or "depends" needs a follow-up.

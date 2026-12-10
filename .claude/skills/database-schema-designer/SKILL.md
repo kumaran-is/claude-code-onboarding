@@ -1,8 +1,7 @@
 ---
 name: database-schema-designer
-description: This skill should be used when designing database schemas for SQL or NoSQL databases. It provides normalization guidelines, indexing strategies, migration patterns, and performance optimization.
+description: "Design SQL/NoSQL schemas: normalization, indexes, constraints, safe migrations."
 argument-hint: "[domain or requirements]"
-allowed-tools: Read
 agent: database-designer
 context: fork
 metadata:
@@ -12,7 +11,7 @@ metadata:
   role: architect
   scope: design
   output-format: document
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 ## Iron Law
@@ -77,7 +76,9 @@ Read `reference/normalization-guide.md` for 1NF/2NF/3NF rules and examples.
 
 Read `reference/migration-patterns.md` for zero-downtime patterns and rollback strategies.
 
-Read `reference/expand-contract-migrations.md` for zero-downtime Expand-Contract strategy, CONCURRENTLY index operations, and batched SKIP LOCKED backfills.
+Read `reference/expand-contract-migrations.md` for the zero-downtime Expand-Contract strategy, CONCURRENTLY index operations, NOT VALID constraints and keyset backfills.
+
+Pick the migration tool from the stack, not from habit: Python/SQLAlchemy -> Alembic (read `python-dev/reference/alembic-migration-safety.md`), Java/Spring -> Flyway, NestJS -> Prisma Migrate. The design (ERD, indexes, expand/contract phases) is tool-neutral.
 
 ### NoSQL Design
 
@@ -112,7 +113,7 @@ NEVER use these types — they have silent, hard-to-debug failure modes:
 
 | Avoid | Why | Instead |
 |-------|-----|---------|
-| VARCHAR(255) everywhere | Wastes storage, hides intent | Size appropriately per field |
+| VARCHAR(255) everywhere | Arbitrary limit, hides intent | `text` + named `CHECK` where a length rule exists |
 | Missing FK constraints | Orphaned data | Always define foreign keys |
 | No indexes on FKs | Slow JOINs | Index every foreign key |
 | Storing dates as strings | Cannot compare/sort | DATE, TIMESTAMPTZ types |
@@ -142,7 +143,7 @@ Before generating schemas or queries, consult these sources:
 | `reference/constraints-and-relationships.md` | PKs, FKs, CHECK, UNIQUE, relationship patterns |
 | `reference/nosql-design-patterns.md` | MongoDB/Firestore embedding vs referencing |
 | `reference/migration-patterns.md` | Zero-downtime migrations, rollback strategies |
-| `reference/expand-contract-migrations.md` | Expand-Contract pattern, CONCURRENTLY index ops, SKIP LOCKED backfills |
+| `reference/expand-contract-migrations.md` | Expand-Contract pattern, CONCURRENTLY index ops, NOT VALID constraints, keyset backfills (Flyway/Prisma; Alembic in `python-dev/reference/alembic-migration-safety.md`) |
 | `assets/templates/migration-template.sql` | SQL migration file template |
 | `reference/postgresql-review-checklist.md` | PostgreSQL review checklist (used by `postgresql-database-reviewer` agent) |
 

@@ -42,17 +42,13 @@ on:
 jobs:
   semgrep:
     runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:1.186.0  # native Semgrep; the semgrep-action wrapper is deprecated and archived
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run Semgrep
-        uses: returntocorp/semgrep-action@v1
-        with:
-          config: >-
-            .semgrep.yml
-            p/security-audit
-            p/owasp-top-ten
-        env:
-          SEMGREP_RULES: .semgrep.yml
+        run: semgrep scan --config .semgrep.yml --config p/security-audit --config p/owasp-top-ten --error
+        # With a Semgrep AppSec Platform token, `semgrep ci` (env SEMGREP_APP_TOKEN) replaces the line above.
 ```
 
 ## Bandit Configuration
@@ -202,14 +198,15 @@ flutter analyze --fatal-infos --fatal-warnings
 risk_score = min(100, CRITICAL x 10 + HIGH x 7 + MEDIUM x 4 + LOW x 1)
 ```
 
-### Severity Thresholds
+### Verdict (severity decides, not the score)
 
-| Score Range | Risk Level | Required Action |
-|-------------|-----------|-----------------|
-| 0-20 | Low | Review in next sprint |
-| 21-50 | Medium | Fix before next release |
-| 51-80 | High | Fix before merge |
-| 81-100 | Critical | Block merge, fix immediately |
+The score only tracks trend between runs: one CRITICAL scores 10, so score bands would defer it.
+
+| Highest open finding | Verdict | Required Action |
+|----------------------|---------|-----------------|
+| CRITICAL | BLOCK | Fix before merge |
+| HIGH, or a scanner BLOCKED / NOT RUN | NEEDS_REVIEW | Fix, or justify each HIGH in the PR |
+| MEDIUM / LOW only | APPROVE with advisories | Track MEDIUMs as follow-ups |
 
 ### Severity Mapping Across Tools
 

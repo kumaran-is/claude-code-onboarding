@@ -83,25 +83,21 @@ import { z } from 'zod';
 
 const orderSchema = z.object({
   orderId: z.string().refine(OrderId.validate, 'Invalid order ID format').transform(OrderId.from),
-  userId: z.string().refine(UserId.validate, 'Invalid user ID format').transform(UserId.from),
-  sessionId: z.string().refine(SessionId.validate, 'Invalid session ID format').transform(SessionId.from),
   amount: z.number().positive(),
   currency: z.enum(['USD', 'EUR', 'GBP']),
-});
+}).strict(); // no userId or sessionId: identity comes from the verified token, never from arguments
 
 type OrderInput = z.infer<typeof orderSchema>;
 
 const result = orderSchema.safeParse({
   orderId: 'ord_abc123def456ghi789jkl012',
-  userId: 'usr_xyz789uvw456rst123qpo987',
-  sessionId: 'ses_lmn456opq789rst012uvw345',
   amount: 99.99,
   currency: 'USD',
 });
 
 if (result.success) {
   const order = result.data;
-  await processOrder(order.orderId, order.userId);
+  await processOrder(order.orderId, UserId.from(principal.subject)); // principalFrom, security-core.md
 }
 ```
 
@@ -149,6 +145,9 @@ export interface AuditEntry {
 ```typescript
 import { createHash } from 'node:crypto';
 import { appendFile } from 'node:fs/promises';
+import { pino } from 'pino';
+
+const logger = pino({}, pino.destination(2));
 
 export class AuditLogger {
   private readonly logPath: string;
@@ -168,8 +167,9 @@ export class AuditLogger {
     try {
       await appendFile(this.logPath, logLine, 'utf8');
     } catch (err) {
-      console.error('Failed to write audit log:', err);
-      // Don't throw - audit logging should not break app flow
+      // Fail closed: an action that cannot be audited must not be reported as done.
+      logger.error({ err, tool: entry.tool_name, correlation_id: entry.correlation_id }, 'audit log write failed');
+      throw err;
     }
   }
 
@@ -191,21 +191,21 @@ import { z } from 'zod';
 
 const orderInputSchema = z.object({
   orderId: z.string().refine(OrderId.validate).transform(OrderId.from),
-  userId: z.string().refine(UserId.validate).transform(UserId.from),
-});
+}).strict(); // no userId: identity is never a tool argument
 
 const auditLogger = new AuditLogger();
 
 async function getOrderTool(
   input: unknown,
-  correlationId: string
+  correlationId: string,
+  userId: UserId // from the verified token (principalFrom, security-core.md), never from input
 ): Promise<{ content: Array<{ type: string; text: string }> } | { isError: true; content: Array<{ type: string; text: string }> }> {
   const startTime = Date.now();
 
   const parseResult = orderInputSchema.safeParse(input);
   if (!parseResult.success) {
     const error = MCPErrorFactory.create(MCPErrorCode.VALIDATION_FAILED, 'Invalid input parameters', {
-      details: { errors: parseResult.error.errors },
+      details: { issues: parseResult.error.issues },
       correlation_id: correlationId,
     });
 
@@ -221,25 +221,26 @@ async function getOrderTool(
     return { isError: true, content: [{ type: 'text', text: JSON.stringify(error, null, 2) }] };
   }
 
-  const { orderId, userId } = parseResult.data;
+  const { orderId } = parseResult.data;
+
+  // Audit the call before acting: if this write throws, nothing is fetched or changed.
+  await auditLogger.log({
+    correlation_id: correlationId,
+    tool_name: 'get_order',
+    action: 'fetch_order_allowed',
+    input_hash: AuditLogger.hashInput(input),
+    output_status: 'success',
+    duration_ms: Date.now() - startTime,
+    user_id: userId,
+  });
 
   try {
     const order = await fetchOrder(orderId, userId);
 
-    await auditLogger.log({
-      correlation_id: correlationId,
-      tool_name: 'get_order',
-      action: 'fetch_order',
-      input_hash: AuditLogger.hashInput(input),
-      output_status: 'success',
-      duration_ms: Date.now() - startTime,
-      user_id: userId,
-    });
-
     return { content: [{ type: 'text', text: JSON.stringify(order, null, 2) }] };
   } catch (err) {
     const error = MCPErrorFactory.create(MCPErrorCode.INTERNAL_ERROR, 'Failed to fetch order', {
-      details: { orderId, error: err instanceof Error ? err.message : String(err) },
+      details: { orderId }, // never the upstream error text
       correlation_id: correlationId,
     });
 
@@ -251,7 +252,7 @@ async function getOrderTool(
       output_status: 'error',
       duration_ms: Date.now() - startTime,
       user_id: userId,
-      metadata: { error: err instanceof Error ? err.message : String(err) },
+      metadata: { error_type: err instanceof Error ? err.name : typeof err },
     });
 
     return { isError: true, content: [{ type: 'text', text: JSON.stringify(error, null, 2) }] };
@@ -269,6 +270,6 @@ async function fetchOrder(orderId: OrderId, userId: UserId): Promise<unknown> {
 2. **Validate at boundaries** — Use Zod schemas to validate and transform at API entry points
 3. **Structured error responses** — Return MCPError objects with recovery actions, not plain strings
 4. **Audit all tool calls** — Log correlation ID, duration, and outcome for observability
-5. **Don't throw in audit logging** — Logging failures should not break application flow
+5. **Audit fails closed** — Write the record before the effect; if the write throws, do not act
 6. **Hash sensitive inputs** — Store only SHA-256 hash prefixes in audit logs
 7. **Use correlation IDs** — Propagate through entire request chain for distributed tracing

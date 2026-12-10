@@ -1,7 +1,6 @@
 ---
 name: nestjs-coding-standard
-description: This skill should be activated when reviewing NestJS/TypeScript code or enforcing coding standards in NestJS 11.x services. It covers naming conventions, TypeScript strictness, DTO patterns, module organization, and error handling.
-allowed-tools: Read
+description: This skill should be activated when reviewing NestJS/TypeScript code or enforcing coding standards in NestJS 12.x services. It covers naming conventions, TypeScript strictness, Zod request/response schemas (Standard Schema), ESM imports, module organization, and error handling.
 metadata:
   triggers: NestJS coding standard, NestJS code review, NestJS best practices, TypeScript backend standard, NestJS style
   related-skills: nestjs-api, code-reviewer, security-reviewer
@@ -9,14 +8,16 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-11-24"
 ---
 
-**Iron Law:** Always load the nestjs-api skill before writing NestJS code; never generate Prisma or Fastify patterns without consulting current documentation.
+## Iron Law
+
+Always load the nestjs-api skill before writing NestJS code; never generate Prisma or Fastify patterns without consulting current documentation.
 
 # NestJS + TypeScript Coding Standards
 
-Standards for readable, maintainable TypeScript code in NestJS 11.x + Fastify services.
+Standards for readable, maintainable TypeScript code in NestJS 12.x (verified on 12.6.0) + Fastify services. The runtime-verified reference implementation is `../nestjs-api/reference/nestjs-production-baseline.md`.
 
 ## Core Principles
 
@@ -32,14 +33,17 @@ Standards for readable, maintainable TypeScript code in NestJS 11.x + Fastify se
 | **Naming** | Classes: `PascalCase`, files: `kebab-case`, constants: `UPPER_SNAKE_CASE` |
 | **TypeScript Strictness** | `strict: true` always; no `any`, use `unknown` with type guards |
 | **Immutability** | `readonly` on injected dependencies; spread for updates, never mutate |
-| **Error Handling** | Custom exceptions extend `BaseException`; log + rethrow, never swallow |
-| **DTOs** | `class-validator` on every field; separate Create/Update/Response DTOs |
+| **Error Handling** | Custom exceptions extend an `HttpException` subclass, or use built-in ones with a stable code (`new NotFoundException('…', { errorCode: 'ORDER_NOT_FOUND' })`); log + rethrow, never swallow |
+| **Schemas** | Zod 4 schemas in `<entity>.schemas.ts`: request `z.strictObject` bound with `@Body({ schema })` / `@Param(name, { schema })` / `@Query({ schema })`, response `z.object` via `@SerializeOptions({ schema })`; `.meta({ id })` names the OpenAPI component; types via `z.infer`. class-validator DTOs only in a codebase that already uses them, never mixed in one module |
+| **ESM** | `"type": "module"`; relative imports end in `.js`; `import.meta.dirname`, never `__dirname` or `require()` |
 | **Modules** | Feature-first modules; explicit imports/exports, no implicit dependencies |
 | **Logging** | Logger per class with structured key-value pairs; never log PII |
 | **Testing** | AAA pattern (Arrange-Act-Assert); one assertion focus per test |
-| **Null Handling** | Use `null` over `undefined` for explicit absence; validate with DTOs |
+| **Null Handling** | Use `null` over `undefined` for explicit absence; schemas say which fields are `.nullable()` vs `.optional()` |
 | **Generics** | Explicit return types on public methods; use type inference for locals |
-| **Environment** | All required env vars in `.env` with working defaults; no `??` fallbacks in config code; `.env` written via Bash (hooks block Write/Edit) |
+| **Environment** | One Zod env schema: required settings have no default (boot fails without them), optional settings get `.default()` there, once; config factories and services never use `?? literal` for configuration (`nestjs-api` › `nestjs-config-basics.md`); commit `.env.example`, never create or change `.env` with a tool |
+| **Auth & tenancy** | Global auth guard (opt out with `@Public()`, built with `Reflector.createDecorator`); JWT verified with pinned `algorithms`, `issuer`, `audience`; tenant/owner id only from the verified token; cross-tenant read → 404 |
+| **Tests** | Vitest (`vi.fn()`), never Jest APIs; e2e through the production `configureApp()`; every guard/validation rule has a negative test |
 | **Prisma 7.x** | `provider = "prisma-client"` with `output` path; no `url` in schema; use `prisma.config.ts`; PrismaService via composition (not inheritance) with `@prisma/adapter-pg` |
 
 ## Project Structure
@@ -52,13 +56,13 @@ src/
       <entity>.module.ts
       <entity>.controller.ts
       <entity>.service.ts
-      dto/
-      repository/
+      <entity>.schemas.ts
+      <entity>.repository.ts
 ```
 
 ## Code Examples & Detailed Patterns
 
-For naming examples, TypeScript strictness, immutability patterns, DTO validation, module organization, error handling, service patterns, controller patterns, logging, formatting, code smells, and testing expectations, Read `reference/nestjs-standards-examples.md`.
+For naming examples, TypeScript strictness, immutability patterns, schema validation, module organization, error handling, service patterns, controller patterns, logging, formatting, code smells, and testing expectations, Read `reference/nestjs-standards-examples.md`.
 
 **Remember**: Keep code intentional, typed, and observable. Optimize for maintainability over micro-optimizations unless proven necessary.
 
@@ -128,6 +132,6 @@ const stats = await this.statsService.forUser(userId)
 
 ## Error Handling
 
-**Exception hierarchy**: Use `HttpException` subclasses (`NotFoundException`, `BadRequestException`). Global exception filter returns RFC 9457 ProblemDetail.
+**Exception hierarchy**: Use `HttpException` subclasses (`NotFoundException`, `BadRequestException`). An RFC 9457 ProblemDetail filter is optional (nestjs-api `nestjs-rest-upload-errors.md`); Nest's default error body is acceptable.
 
-**Validation failures**: Use `class-validator` decorators on DTOs. Global `ValidationPipe` auto-returns 422 with field-level details.
+**Validation failures**: Declare a Zod schema on every parameter. The global `StandardSchemaValidationPipe` returns **400** with `"path: message"` entries (default `errorHttpStatusCode` 400, not 422) and never echoes the input; unknown request keys are rejected by `z.strictObject`. A parameter without `{ schema }` is not validated at all. In a class-validator codebase the same 400 comes from `ValidationPipe` with `whitelist` + `forbidNonWhitelisted`.

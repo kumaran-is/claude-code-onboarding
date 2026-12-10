@@ -1,5 +1,5 @@
 ---
-description: Autonomous metric-driven improvement loop. Measures codebase quality, proposes improvements, runs an implementer agent, keeps changes only if the metric improves — git reset on regression. Loops until stopped or max-iterations reached.
+description: Autonomous metric-driven improvement loop. Measures codebase quality, proposes improvements, runs an implementer agent, keeps changes only if the metric improves — stashes the iteration on regression. Loops until stopped or max-iterations reached.
 argument-hint: '[--metric METRIC] [--target N] [--max-iterations N]'
 ---
 
@@ -7,33 +7,33 @@ argument-hint: '[--metric METRIC] [--target N] [--max-iterations N]'
 
 Measure → Improve → Verify → Keep or Rollback → Repeat.
 
-Unlike `/ralph-loop` (which runs blind), this loop is **metric-gated**: changes are committed only when the score improves. Regressions are automatically rolled back with `git reset --hard`.
+Unlike `/ralph-loop` (which runs blind), this loop is **metric-gated**: changes are committed only when the score improves. The loop starts only on a clean tree; a regression stashes that iteration's changes after `--guard-rollback` allows it. Never `git reset --hard` on a dirty or shared worktree without explicit human authorization.
 
 ## Step 1 — Parse arguments and set defaults
 
 ```bash
-METRIC="${METRIC:-all}"
-TARGET_REDUCTION="${TARGET_REDUCTION:-5}"
-MAX_ITERATIONS="${MAX_ITERATIONS:-10}"
+# Arguments: $ARGUMENTS
+# Claude: set these from the arguments above (defaults shown). No `$#`/`shift` loop: a Bash tool call has
+# no positional parameters, so such a loop never runs and every option was silently ignored.
+METRIC="all"              # --metric METRIC
+TARGET_REDUCTION=5        # --target N
+MAX_ITERATIONS=10         # --max-iterations N
 ITERATION=1
-
-# Parse $ARGUMENTS
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --metric)    METRIC="$2";            shift 2 ;;
-    --target)    TARGET_REDUCTION="$2";  shift 2 ;;
-    --max-iterations) MAX_ITERATIONS="$2"; shift 2 ;;
-    *) shift ;;
-  esac
-done
 
 echo ""
 echo "🔬 Autoresearch loop starting"
 echo "   Metric:         $METRIC"
 echo "   Target/iter:    -$TARGET_REDUCTION issues per loop"
 echo "   Max iterations: $MAX_ITERATIONS"
-echo "   Stop:           /cancel-ralph  (shares the same cancel mechanism)"
+echo "   Stop:           interrupt the session; the loop is bounded by --max-iterations"
 echo ""
+```
+
+**Precondition — a clean tree on a working branch.** Run this first and stop if it fails. A rejected iteration sets aside every change in the tree, so none of yours may be in it.
+
+```bash
+test -z "$(git status --porcelain)" || { echo "STOP: commit or stash your changes before autoresearch."; exit 1; }
+case "$(git branch --show-current)" in main|master|develop|"") echo "STOP: switch to a feature branch first."; exit 1 ;; esac
 ```
 
 ## Step 2 — Measure baseline
@@ -85,8 +85,8 @@ echo ""
 
 Save state:
 ```bash
-mkdir -p "$CLAUDE_PROJECT_DIR/.claude"
-cat > "$CLAUDE_PROJECT_DIR/.claude/autoresearch.local.md" <<EOF
+STATE="${TMPDIR:-/tmp}/autoresearch-$(git rev-parse --show-toplevel | cksum | cut -d" " -f1).md"   # outside the repo: nothing to commit or stash
+cat > "$STATE" <<EOF
 ---
 active: true
 iteration: 1
@@ -114,6 +114,7 @@ Pick **one category** per iteration. Fix the 3–5 easiest instances. Do not att
 
 Make the changes now. Do not ask for confirmation — just fix.
 
+
 ## Step 4 — Re-measure and decide
 
 After making changes, re-run the same measurement commands from Step 2.
@@ -126,26 +127,41 @@ DELTA=$((BASELINE_SCORE - NEW_SCORE))
 **Decision gate:**
 
 ```bash
+ROOT=$(git rev-parse --show-toplevel)
+# The tree was clean when the iteration began, so these are exactly this iteration's changes.
+# Unstage first (nothing is lost) so staged edits and renames are listed too.
+git -C "$ROOT" reset -q
+TOUCHED=$(git -C "$ROOT" -c core.quotePath=false diff --name-only
+          git -C "$ROOT" -c core.quotePath=false ls-files --others --exclude-standard)
 if [[ $NEW_SCORE -lt $BASELINE_SCORE ]]; then
   # ✅ IMPROVED — commit and continue
-  git add -p   # stage only relevant changes
+  printf '%s\n' "$TOUCHED" | git -C "$ROOT" add -A --pathspec-from-file=-
   git commit -m "refactor: autoresearch iteration $ITERATION — $DELTA issues resolved ($METRIC)
 
   Before: $BASELINE_SCORE issues | After: $NEW_SCORE issues | Delta: -$DELTA
   Loop: autoresearch iteration $ITERATION of $MAX_ITERATIONS"
   echo "✅ Iteration $ITERATION complete. Score: $BASELINE_SCORE → $NEW_SCORE (improved by $DELTA)"
 else
-  # ❌ NO IMPROVEMENT — rollback
-  git reset --hard HEAD
-  echo "❌ Iteration $ITERATION: no improvement (score unchanged or worse). Changes rolled back."
+  # ❌ NO IMPROVEMENT — set this iteration's changes aside. Never git reset --hard.
+  FILES_CSV=$(printf '%s' "$TOUCHED" | tr '\n' ',' | sed 's/,$//')
+  python3 "$ROOT/.claude/scripts/check-worktree-isolation.py" \
+    --guard-rollback --files "$FILES_CSV" --root "$ROOT" || {
+    echo "❌ Iteration $ITERATION: rollback blocked (shared worktree or unexpected changes). Report and stop."
+    exit 1
+  }
+  # Stash instead of git restore + delete: nothing is destroyed and `git stash list` shows each rejected attempt.
+  if [[ -n "$TOUCHED" ]]; then
+    printf '%s\n' "$TOUCHED" | git -C "$ROOT" stash push --include-untracked -m "autoresearch rejected iteration $ITERATION" --pathspec-from-file=-
+  fi
+  echo "❌ Iteration $ITERATION: no improvement. Changes stashed."
   echo "   Next iteration will attempt a different category."
 fi
 ```
 
 Update state file with new score:
 ```bash
-sed -i '' "s/baseline_score: .*/baseline_score: $NEW_SCORE/" "$CLAUDE_PROJECT_DIR/.claude/autoresearch.local.md"
-sed -i '' "s/iteration: .*/iteration: $((ITERATION + 1))/" "$CLAUDE_PROJECT_DIR/.claude/autoresearch.local.md"
+STATE="${TMPDIR:-/tmp}/autoresearch-$(git rev-parse --show-toplevel | cksum | cut -d" " -f1).md"
+sed -i.bak "s/baseline_score: .*/baseline_score: $NEW_SCORE/; s/^iteration: .*/iteration: $((ITERATION + 1))/" "$STATE"   # the .bak beside it is a disposable temp file
 ```
 
 ## Step 5 — Loop or exit
@@ -154,7 +170,7 @@ sed -i '' "s/iteration: .*/iteration: $((ITERATION + 1))/" "$CLAUDE_PROJECT_DIR/
 NEXT_ITERATION=$((ITERATION + 1))
 
 if [[ $NEXT_ITERATION -gt $MAX_ITERATIONS ]]; then
-  rm -f "$CLAUDE_PROJECT_DIR/.claude/autoresearch.local.md"
+  : > "${TMPDIR:-/tmp}/autoresearch-$(git rev-parse --show-toplevel | cksum | cut -d" " -f1).md"   # empty = no active loop
   echo ""
   echo "🏁 Autoresearch complete after $MAX_ITERATIONS iterations."
   echo "   Final score: $NEW_SCORE (started at $BASELINE_SCORE)"
@@ -173,7 +189,7 @@ If `$NEXT_ITERATION > MAX_ITERATIONS` or the score has reached 0, clean up the s
 ## Rules
 
 1. **One category per iteration** — fixing one type of issue reliably beats attempting everything poorly
-2. **Never commit regressions** — `git reset --hard` is not failure, it's discipline
+2. **Never commit regressions** — stash the iteration's changes only after `--guard-rollback` exits 0. Never git reset --hard (or `git checkout HEAD -- .` / `git restore --source=HEAD .`) on a dirty or shared worktree without explicit human authorization.
 3. **Skip files you don't understand** — if fixing a `console.log` requires understanding complex business logic, move to the next instance
 4. **No new functionality** — refactor only, no feature additions
 5. **Run tests after each change** — if tests break, that counts as a regression, rollback

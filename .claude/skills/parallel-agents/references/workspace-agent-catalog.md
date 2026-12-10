@@ -1,6 +1,6 @@
 # Workspace Agent Catalog
 
-Complete descriptions of all 42 agents available in this workspace (.claude/agents/). Use this to select the right agent for each orchestration role.
+Descriptions of the agents in this workspace. The authoritative list and count is whatever `.claude/agents/*.md` contains (`ls .claude/agents/*.md | wc -l`); do not rely on a hard-coded number. Use this to select the right agent for each orchestration role.
 
 Last verified: 2026-03-15
 
@@ -10,13 +10,13 @@ Last verified: 2026-03-15
 
 | Agent | Trigger Phrases | Key Capabilities |
 |-------|----------------|-----------------|
-| `java-spring-api` | Java, Spring Boot, WebFlux, reactive | Controllers, services, R2DBC repos, DTOs, WebTestClient tests |
+| `java-spring-api` | Java, Spring Boot, Spring MVC, WebFlux, reactive | Controllers, services, JPA/JDBC or R2DBC repos, DTOs, MockMvc/WebTestClient tests |
 | `nestjs-api` | NestJS, Fastify, Prisma, TypeScript | Modules, controllers, guards, interceptors, Vitest tests |
 | `python-dev` | Python, FastAPI, Pydantic, async | Async endpoints, Pydantic schemas, pytest tests |
 | `flutter-mobile` | Flutter, Dart, Riverpod, Firebase | Cross-platform screens, providers, Firebase integration |
 | `angular-spa` | Angular, standalone, signals, TailwindCSS | Standalone components, lazy routing, daisyUI |
 | `agentic-ai-dev` | LangGraph, LangChain, agent, RAG | StateGraph, tool nodes, memory, RAG pipelines |
-| `google-adk` | Google ADK, Gemini, SequentialAgent | ADK agents, McpToolset, session management |
+| `google-adk` | Google ADK, Gemini, Workflow | ADK 2.x Workflow graphs, McpToolset, session management |
 | `database-designer` | schema design, ERD, migrations | Flyway migrations, index strategy, Firestore collections |
 | `deployment-engineer` | CI/CD, Docker, Cloud Run, GitHub Actions | Multi-stage Dockerfiles, Workload Identity, pipeline |
 | `terraform-specialist` | Terraform, GCP, Cloud Run, Cloud SQL | Cloud Run v2, Cloud SQL, Artifact Registry, IAM |
@@ -36,7 +36,7 @@ Last verified: 2026-03-15
 | `comment-analyzer` | Comment accuracy vs actual implementation | Comment rot findings |
 | `type-design-analyzer` | TypeScript, Dart, Java, Pydantic type design quality | Encapsulation score per type |
 | `dedup-code-agent` | Duplicate code, unused code, dependency bloat | Duplication map |
-| `output-evaluator` | LLM-as-Judge: staged changes quality gate | APPROVE / NEEDS_REVIEW / REJECT with scores |
+| `output-evaluator` | LLM-as-Judge: advisory pre-commit check of staged changes (probabilistic; not a merge gate) | APPROVE / NEEDS_REVIEW / REJECT with scores (advisory) |
 
 ### Security
 | Agent | What It Reviews | Output |
@@ -49,7 +49,7 @@ Last verified: 2026-03-15
 ### Framework-Specific
 | Agent | What It Reviews | Output |
 |-------|----------------|--------|
-| `spring-reactive-reviewer` | Spring WebFlux reactive correctness, Resilience4j, R2DBC | Blocking calls in reactive chains, circuit breaker gaps |
+| `spring-boot-reviewer` | Spring Boot 4.2 on MVC or WebFlux: stack choice, transactions, JPA/R2DBC, security, Boot 3 leftovers | Blocking calls in reactive chains, HTTP client resilience gaps |
 | `nestjs-reviewer` | NestJS module correctness, JWT security, Prisma, tests | Module structure + security findings |
 | `riverpod-reviewer` | Riverpod provider types, ref.watch/read, AsyncValue, lifecycle | Provider correctness report |
 | `agentic-ai-reviewer` | LangGraph correctness, guardrails, iteration limits, cost | Graph structure + safety findings |
@@ -60,12 +60,12 @@ Last verified: 2026-03-15
 | `postgresql-database-reviewer` | Query optimization, schema, security, performance | EXPLAIN ANALYZE recommendations |
 | `pgvector-schema-reviewer` | Vector columns, HNSW/IVFFlat indexes, dimension alignment | Vector schema validation |
 | `weaviate-schema-reviewer` | Collection definition, vectorizer, multi-tenancy | Collection safety report |
-| `rag-pipeline-reviewer` | Chunking strategy, model pinning, reranking, error handling | RAG pipeline gaps |
+| `rag-implementation-reviewer` | Chunking strategy, model pinning, reranking, error handling | RAG pipeline gaps |
 
 ### UI/Accessibility
 | Agent | What It Reviews | Output |
 |-------|----------------|--------|
-| `accessibility-auditor` | WCAG 2.1, Semantics, focus management, color contrast | Accessibility violation list |
+| `accessibility-auditor` | WCAG 2.2 AA (web + Flutter), semantics, focus management, color contrast, target size | Accessibility violation list |
 | `ui-standards-expert` | Design tokens, theming, touch targets, responsive layout | Design system compliance report |
 | `reality-checker` | Final validation gate — requires screenshot evidence | APPROVED / NEEDS WORK (binary) |
 
@@ -91,7 +91,7 @@ Last verified: 2026-03-15
 | Agent | Role | Use For |
 |-------|------|---------|
 | `error-detective` | Runtime error investigator | Log analysis, stack traces, root cause from runtime data |
-| `browser-testing` | Browser automation | E2E flows, Chrome DevTools, performance testing |
+| `browser-testing` | Browser automation (web targets only) | E2E flows, Chrome DevTools, performance testing; Flutter mobile E2E is Maestro via `flutter-mobile` |
 | `tutorial-engineer` | Content creator | Onboarding guides, feature tutorials |
 | `dx-optimizer` | Dev experience | Setup automation, git hooks, IDE config, README |
 | `skill-reviewer` | Skills auditor | Checks .claude/skills/ compliance |
@@ -100,32 +100,6 @@ Last verified: 2026-03-15
 
 ## Selecting Agents for Common Orchestration Tasks
 
-### NestJS feature review
-```
-nestjs-reviewer + security-reviewer + silent-failure-hunter + pr-test-analyzer
-```
+Pick reviewers from `.claude/SKILLS_GUIDE.md` → "Reviewer agents by domain" (it is the only routing table). AI, LLM, RAG and agent code needs `ai-security-reviewer` for prompt injection; ADK code uses `adk-reviewer`; Python uses `python-reviewer`.
 
-### Spring Boot feature review
-```
-spring-reactive-reviewer + security-reviewer + silent-failure-hunter + postgresql-database-reviewer (if DB touched)
-```
-
-### Flutter feature review
-```
-riverpod-reviewer + flutter-security-expert + accessibility-auditor + ui-standards-expert
-```
-
-### Python/FastAPI feature review
-```
-code-reviewer + security-reviewer + silent-failure-hunter + pr-test-analyzer
-```
-
-### LangGraph agent review
-```
-agentic-ai-reviewer + security-reviewer + rag-pipeline-reviewer (if RAG) + silent-failure-hunter
-```
-
-### Pre-merge full audit
-```
-[stack-specific reviewer] + security-reviewer + silent-failure-hunter + pr-test-analyzer + output-evaluator
-```
+Optional advisory: `output-evaluator` (never the merge verdict; the merge verdict comes from synthesis under the Review Severity Policy, and `reality-checker` is the evidence gate for UI/user-visible work).

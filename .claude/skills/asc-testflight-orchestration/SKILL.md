@@ -1,7 +1,6 @@
 ---
 name: asc-testflight-orchestration
-description: Orchestrate TestFlight beta distribution, groups, testers, and What to Test notes using asc CLI. Use when rolling out beta builds, creating TestFlight groups, adding or inviting testers, distributing builds to groups, setting What to Test notes, or exporting TestFlight configuration. Triggers: "TestFlight", "beta testers", "beta group", "distribute beta", "testflight group", "add tester", "invite tester", "What to Test", "beta distribution", "asc testflight".
-allowed-tools: Bash, Read
+description: "TestFlight groups, testers, build distribution and What to Test notes with the asc CLI. Use when rolling out an iOS beta or managing testers."
 metadata:
   triggers: TestFlight, beta testers, beta group, distribute beta, testflight group, add tester, invite tester, What to Test, beta distribution, asc testflight, roll out beta
   related-skills: asc-cli-usage, asc-id-resolver, asc-release-flow, asc-build-lifecycle
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: commands
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # asc TestFlight orchestration
@@ -37,12 +36,12 @@ Use `--paginate` on all list commands for accounts with many testers or groups t
   - `asc testflight beta-testers invite --app "APP_ID" --email "tester@example.com"`
 
 ## Distribute builds
-- `asc builds add-groups --build "BUILD_ID" --group "GROUP_ID"`
+- `asc builds add-groups --build-id "BUILD_ID" --group "GROUP_ID"`
 - Remove from group:
-  - `asc builds remove-groups --build "BUILD_ID" --group "GROUP_ID"`
+  - `asc builds remove-groups --build-id "BUILD_ID" --group "GROUP_ID" --confirm`
 
 ## What to Test notes
-- `asc builds test-notes create --build "BUILD_ID" --locale "en-US" --whats-new "Test instructions"`
+- `asc builds test-notes create --build-id "BUILD_ID" --locale "en-US" --whats-new "Test instructions"`
 - `asc builds test-notes update --id "LOCALIZATION_ID" --whats-new "Updated notes"`
 
 ## Notes

@@ -1,7 +1,6 @@
 ---
 name: gpd-build-lifecycle
-description: Track build processing, upload status, and release management for Google Play using gpd publish commands. Use when uploading an Android AAB, waiting on build processing, checking release state on a track, using internal app sharing for fast distribution, halting a bad rollout, or rolling back a production release. Triggers: "upload AAB", "build lifecycle", "gpd upload", "release status", "internal app sharing", "halt rollout", "rollback release", "gpd build", "track status".
-allowed-tools: Bash, Read
+description: "Google Play AAB upload, build processing, track status, internal app sharing, rollout halt and rollback with the gpd CLI. Use when tracking an Android build after upload."
 metadata:
   triggers: upload AAB, build lifecycle, gpd upload, release status, internal app sharing, halt rollout, rollback release, gpd build, track status, build processing
   related-skills: gpd-cli-usage, gpd-id-resolver, gpd-release-flow, gpd-submission-health
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: commands
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # GPD Build Lifecycle
@@ -44,6 +43,8 @@ gpd publish internal-share upload app.aab --package com.example.app
 ```
 
 ## Cleanup and rollback
+**Human approval required** for production halt or rollback (`gpd-release-flow`): show package, version code and rollout fraction, then wait for an explicit "approved". `--confirm` is not approval.
+
 ```bash
 gpd publish halt --package com.example.app --track production --confirm
 gpd publish rollback --package com.example.app --track production --confirm

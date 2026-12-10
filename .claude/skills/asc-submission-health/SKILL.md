@@ -1,7 +1,6 @@
 ---
 name: asc-submission-health
-description: Preflight App Store submissions, submit builds, and monitor review status with asc CLI. Use when shipping to App Store review, troubleshooting review submission failures, checking encryption compliance, verifying version metadata, monitoring review status, cancelling a submission, or fixing "Version is not in valid state" errors. Triggers: "App Store submission", "submit for review", "submission health", "preflight check", "review status", "encryption compliance", "submission failed", "version not valid state", "asc submit", "review rejection".
-allowed-tools: Bash, Read
+description: "Preflight, submit and monitor App Store review with the asc CLI: encryption compliance, version metadata, review status, \"Version is not in valid state\". Use before or after an App Store submission."
 metadata:
   triggers: App Store submission, submit for review, submission health, preflight check, review status, encryption compliance, submission failed, version not valid state, asc submit, review rejection, content rights
   related-skills: asc-cli-usage, asc-id-resolver, asc-release-flow, asc-xcode-build
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: commands
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # asc Submission Health
@@ -28,9 +27,9 @@ Read `reference/submission-preflight-checklist.md` and complete every item befor
 
 ## Pre-submission Checklist
 
-The full 7-step checklist with commands is in `reference/submission-preflight-checklist.md`.
+The full 8-step checklist with commands is in `reference/submission-preflight-checklist.md`.
 
-**Quick reference — all 7 steps must pass before submitting:**
+**Quick reference — all 8 steps must pass before submitting:**
 1. Verify build status — build must be `VALID`, not `PROCESSING`
 2. Encryption compliance — declaration must exist and be assigned to build
 3. Content rights declaration — must be set on the app
@@ -38,10 +37,13 @@ The full 7-step checklist with commands is in `reference/submission-preflight-ch
 5. Localizations complete — all required locales have content
 6. Screenshots present — all required device sizes uploaded
 7. App info localizations — privacy policy URL set for all locales
+8. Privacy manifest — `PrivacyInfo.xcprivacy` declares approved reasons for required-reason APIs
 
 > For full commands for each step: Read `reference/submission-preflight-checklist.md`
 
 ## Submit
+
+**Human approval required** (`asc-cli-usage`) before submitting or cancelling: state the app, version and build, then wait for an explicit "approved". `--confirm` is not approval.
 
 ### Using Review Submissions API (Recommended)
 ```bash
@@ -50,9 +52,10 @@ asc review items-add --submission "SUBMISSION_ID" --item-type appStoreVersions -
 asc review submissions-submit --id "SUBMISSION_ID" --confirm
 ```
 
-### Using Submit Command
+### One-step wrapper
 ```bash
-asc submit create --app "APP_ID" --version "1.2.3" --build "BUILD_ID" --confirm
+asc review submit --app "APP_ID" --version "1.2.3" --build-id "BUILD_ID" --dry-run
+asc review submit --app "APP_ID" --version "1.2.3" --build-id "BUILD_ID" --confirm
 asc submit status --id "SUBMISSION_ID"
 asc submit status --version-id "VERSION_ID"
 ```
@@ -74,31 +77,31 @@ asc review submissions-cancel --id "SUBMISSION_ID" --confirm
 ### "Version is not in valid state"
 The version is in a state that does not allow submission. Check:
 ```bash
-asc versions get --version-id "VERSION_ID" --include-build
+asc versions view --version-id "VERSION_ID" --include-build
 ```
 Common causes: build not attached, metadata incomplete, prior submission not cancelled.
 
 ### "Export compliance must be approved"
 ```bash
 asc encryption declarations list --app "APP_ID"
-asc encryption declarations assign-builds --id "DECLARATION_ID" --build "BUILD_ID"
+asc encryption declarations assign-builds --id "DECLARATION_ID" --build-id "BUILD_ID"
 ```
 
 ### "Multiple app infos found"
 ```bash
-asc app-infos list --app "APP_ID"
+asc apps info list --app "APP_ID"
 ```
 Use the app info ID with `--app-info` flag on localizations commands.
 
 ## Notes
 - Build must be processed before submission — poll `asc builds info` until state is `VALID`
 - Encryption declaration must be assigned to the specific build, not just created
-- Use Review Submissions API for more control; `asc submit create` is a shorthand
+- Use Review Submissions API for more control; `asc review submit` is the wrapper (`asc submit create` was removed)
 
 ## Documentation Sources
 
 | Source | How to Access | Purpose |
 |--------|--------------|---------|
-| asc CLI help | `asc submit --help`, `asc review --help` | Current submission and review flags |
+| asc CLI help | `asc review --help`, `asc submit --help` | Current submission and review flags |
 | Preflight checklist | Read `reference/submission-preflight-checklist.md` | Full 7-step pre-submission commands |
 | asc-id-resolver skill | Load skill | Resolve app/version/build IDs before submitting |

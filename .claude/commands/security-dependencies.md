@@ -1,7 +1,6 @@
 ---
-description: Multi-ecosystem dependency vulnerability scanner with SBOM generation and risk-weighted prioritization. Scans npm (NestJS/Angular), pip (Python), Maven (Java), pub.dev (Flutter). Outputs CycloneDX SBOM and prioritized CVE list.
-allowed-tools: Bash, Read, Glob, Grep
-disable-model-invocation: true
+description: "Dependency vulnerability scan and SBOM (CVE audit) for npm, pip, Maven, pub."
+argument-hint: "[path]"
 ---
 
 # Dependency Vulnerability Scanner
@@ -14,125 +13,79 @@ $ARGUMENTS
 
 ## Instructions
 
-### Step 1: Determine scan path and detect ecosystems
+### Step 1: Detect ecosystems (all directories) and run their scanners
+
+Manifests are discovered recursively, so monorepos (`apps/`, `services/`) are covered. Every scanner records its OWN exit code to a log. Status per directory: **PASS** (scanner ran, exit 0), **FAIL** (scanner reported findings at or above the threshold), **BLOCKED** (scanner missing, crashed or not configured). A missing tool is never "no vulnerabilities". **NOT APPLICABLE** only when there is no manifest and no source file.
+
+Run this as one block (shell variables do not survive between Bash calls):
 
 ```bash
-SCAN_PATH="${1:-.}"
-echo "========================================="
-echo "DEPENDENCY VULNERABILITY SCAN"
-echo "========================================="
-echo "Scanning: $SCAN_PATH"
-echo ""
-
-echo "--- Ecosystem Detection ---"
-HAS_NPM=false
-HAS_PIP=false
-HAS_MAVEN=false
-HAS_PUB=false
-
-[ -f "$SCAN_PATH/package.json" ] && HAS_NPM=true && echo "  npm ecosystem detected (package.json)"
-[ -f "$SCAN_PATH/pyproject.toml" ] || [ -f "$SCAN_PATH/requirements.txt" ] && HAS_PIP=true && echo "  pip ecosystem detected"
-[ -f "$SCAN_PATH/pom.xml" ] && HAS_MAVEN=true && echo "  Maven ecosystem detected (pom.xml)"
-[ -f "$SCAN_PATH/pubspec.yaml" ] && HAS_PUB=true && echo "  pub.dev ecosystem detected (pubspec.yaml)"
-
-if [ "$HAS_NPM" = false ] && [ "$HAS_PIP" = false ] && [ "$HAS_MAVEN" = false ] && [ "$HAS_PUB" = false ]; then
-  echo "  No supported ecosystems detected. Supported: npm, pip, Maven, pub.dev"
-  echo "  Ensure $SCAN_PATH contains package.json, pyproject.toml, requirements.txt, pom.xml, or pubspec.yaml."
-  exit 1
+SCAN_PATH="$ARGUMENTS"; [ -n "$SCAN_PATH" ] || SCAN_PATH="."   # $ARGUMENTS is substituted by Claude Code; $1 is not set
+cd "$SCAN_PATH" || { echo "BLOCKED: $SCAN_PATH not found"; exit 2; }
+scan_find() { find . \( -name node_modules -o -name .git -o -name .claude -o -name .venv -o -name venv -o -name target -o -name build -o -name dist -o -name .dart_tool -o -name .angular -o -name Pods -o -name .symlinks -o -name ephemeral \) -prune -o -type f \( "$@" \) -print; }
+dirs_of() { scan_find "$@" | sed 's|/[^/]*$||' | sort -u; }
+slug() { printf '%s' "$1" | tr './' '__'; }
+NPM_DIRS=$(dirs_of -name package.json); PIP_DIRS=$(dirs_of -name pyproject.toml -o -name requirements.txt)
+MAVEN_DIRS=$(dirs_of -name pom.xml);    PUB_DIRS=$(dirs_of -name pubspec.yaml)
+oneline() { printf '%s' "$1" | tr '\n' ' '; }
+printf 'npm: %s\npip: %s\nmaven: %s\npub: %s\n' "$(oneline "$NPM_DIRS")" "$(oneline "$PIP_DIRS")" "$(oneline "$MAVEN_DIRS")" "$(oneline "$PUB_DIRS")"
+# A Flutter app's own android/ Gradle files are covered by its pubspec; any other Gradle build is not scanned
+GRADLE=$(scan_find -name 'build.gradle*' | while IFS= read -r f; do case $f in (*/android/*) [ -f "${f%/android/*}/pubspec.yaml" ] && continue ;; esac; echo "$f"; done)
+[ -z "$GRADLE" ] || echo "gradle: BLOCKED (no Gradle scanner in this command)"
+if [ -z "$NPM_DIRS$PIP_DIRS$MAVEN_DIRS$PUB_DIRS" ]; then
+  if [ -n "$(scan_find -name '*.ts' -o -name '*.js' -o -name '*.py' -o -name '*.java' -o -name '*.kt' -o -name '*.dart')" ]
+  then echo "dependencies: BLOCKED (source files found but no manifest, so no scanner ran)"
+  else echo "dependencies: NOT APPLICABLE"; fi
 fi
-echo ""
+# covered DIR LOCKFILE FILE REGEX: an ancestor holds LOCKFILE and declares a workspace in FILE
+covered() { p=$1; while [ "$p" != . ]; do p=$(dirname "$p"); [ -f "$p/$2" ] && grep -qE "$4" "$p/$3" 2>/dev/null && return 0; done; return 1; }
+
+# NestJS / Angular / React / Node; exit 1 = findings at --audit-level
+printf '%s\n' "$NPM_DIRS" | while IFS= read -r d; do [ -n "$d" ] || continue; out=/tmp/npm-audit$(slug "$d")
+  if ! command -v npm >/dev/null; then echo "npm $d: BLOCKED (npm not installed)"
+  elif [ -f "$d/package-lock.json" ] || [ -f "$d/npm-shrinkwrap.json" ]; then (cd "$d" && npm audit --audit-level=high --json </dev/null >"$out.json" 2>"$out.err"); echo "NPM AUDIT $d EXIT:$? ($out.json)"
+  elif covered "$d" package-lock.json package.json '"workspaces"'; then echo "npm $d: covered by the workspace root lock"
+  else echo "npm $d: BLOCKED (no package-lock.json; npm audit cannot read pnpm or yarn locks)"; fi
+done
+
+# Python: exit 1 = known vulnerabilities; --strict fails on unauditable deps.
+# Audit the LOCKED set. Bare `pip-audit` audits the interpreter it runs in (a uv tool venv, the global one), not this project.
+printf '%s\n' "$PIP_DIRS" | while IFS= read -r d; do [ -n "$d" ] || continue; out=/tmp/pip-audit$(slug "$d")
+  if [ -f "$d/uv.lock" ]; then
+    if (cd "$d" && uv export --locked --all-packages --no-dev --no-hashes --no-emit-workspace -o "$out.req.txt" </dev/null >"$out.export.log" 2>&1); then
+      uvx --from pip-audit==2.10.1 pip-audit -r "$out.req.txt" --no-deps --disable-pip --strict --format=json --desc </dev/null >"$out.json" 2>"$out.err"; echo "PIP-AUDIT $d EXIT:$? ($out.json)"
+    else echo "pip $d: BLOCKED (uv export --locked failed: stale or missing lock, see $out.export.log)"; fi
+  elif [ -f "$d/requirements.txt" ]; then   # only meaningful if every line is pinned (==)
+    uvx --from pip-audit==2.10.1 pip-audit -r "$d/requirements.txt" --strict --format=json --desc </dev/null >"$out.json" 2>"$out.err"; echo "PIP-AUDIT $d EXIT:$? ($out.json)"
+  elif covered "$d" uv.lock pyproject.toml '^\[tool\.uv\.workspace\]'; then echo "pip $d: covered by the workspace root lock"
+  else echo "pip $d: BLOCKED (pyproject.toml without uv.lock: run uv lock first)"; fi
+done
+
+# Maven: non-zero = CVSS >= 7 found, or plugin/NVD failure (read the log)
+printf '%s\n' "$MAVEN_DIRS" | while IFS= read -r d; do [ -n "$d" ] || continue; out=/tmp/mvn-dc$(slug "$d").log
+  if covered "$d" pom.xml pom.xml '<module>'; then echo "maven $d: covered by the aggregator pom (confirm it lists this module)"
+  elif ! command -v mvn >/dev/null; then echo "maven $d: BLOCKED (mvn not installed)"
+  else (cd "$d" && mvn -q org.owasp:dependency-check-maven:check -DfailBuildOnCVSS=7 -Dformat=JSON </dev/null >"$out" 2>&1); echo "DEPCHECK $d EXIT:$? ($out)"; fi
+done
+
+# There is no `pub audit` subcommand: on Flutter 3.50.1 `flutter pub audit` and `dart pub audit` exit 64
+# ("Could not find a subcommand"); 3.44.2 printed the help and exited 0, which read as a clean scan
+# (historical; not re-run on 3.50). Pub reports advisories during `pub get`
+# ("affected by advisory", dart.dev/tools/pub/security-advisories).
+printf '%s\n' "$PUB_DIRS" | while IFS= read -r d; do [ -n "$d" ] || continue; out=/tmp/pub-get$(slug "$d").log
+  if command -v flutter >/dev/null; then (cd "$d" && flutter pub get </dev/null >"$out" 2>&1); rc=$?
+  elif command -v dart >/dev/null; then (cd "$d" && dart pub get </dev/null >"$out" 2>&1); rc=$?
+  else echo "pub $d: BLOCKED (neither flutter nor dart installed)"; continue; fi
+  if [ "$rc" -ne 0 ]; then echo "pub $d: BLOCKED (pub get exit $rc)"
+  elif grep -qi 'advisor' "$out"; then echo "pub $d: FAIL (advisories)"; grep -i 'advisor' "$out"
+  else echo "pub $d: PASS (no advisories reported by pub get)"; fi
+done
 ```
+Read findings from the JSON/log files named in the output (`jq '.vulnerabilities'` for npm, `jq '.dependencies'` for pip-audit, each module's `target/dependency-check-report.json`). For a non-zero exit with no findings in the output, the scanner itself failed: BLOCKED, with the stderr tail.
 
-### Step 2: Run ecosystem-specific scanners
+### Step 2: Check coverage
 
-#### npm (NestJS / Angular)
-
-```bash
-if [ "$HAS_NPM" = true ]; then
-  echo "--- npm Audit ---"
-  cd "$SCAN_PATH"
-
-  if ! command -v npm &>/dev/null; then
-    echo "  [SKIP] npm not found. Install Node.js: https://nodejs.org/"
-  else
-    if command -v jq &>/dev/null; then
-      npm audit --json 2>/dev/null | jq '.vulnerabilities | to_entries[] | {name: .key, severity: .value.severity, cvss: .value.cvss.score, fixAvailable: .value.fixAvailable}' 2>/dev/null || echo "  No vulnerabilities found or npm audit not available."
-    else
-      npm audit 2>/dev/null | grep -E "CRITICAL|HIGH|MODERATE|LOW" || echo "  No vulnerabilities found or npm audit not available."
-      echo "  [NOTE] Install jq for structured JSON output: https://jqlang.github.io/jq/"
-    fi
-  fi
-  echo ""
-fi
-```
-
-#### pip (Python)
-
-```bash
-if [ "$HAS_PIP" = true ]; then
-  echo "--- pip Audit ---"
-  cd "$SCAN_PATH"
-
-  if command -v pip-audit &>/dev/null; then
-    pip-audit --format=json --desc 2>/dev/null || echo "  pip-audit scan completed with errors."
-  elif command -v safety &>/dev/null; then
-    safety check --json 2>/dev/null || echo "  safety check completed with errors."
-  else
-    echo "  [SKIP] Neither pip-audit nor safety found."
-    echo "  Install: pip install pip-audit"
-    echo "  Or:      pip install safety"
-    if command -v pip &>/dev/null; then
-      echo "  Falling back to outdated package check:"
-      pip list --outdated 2>/dev/null || echo "  Could not list outdated packages."
-    fi
-  fi
-  echo ""
-fi
-```
-
-#### Maven (Java)
-
-```bash
-if [ "$HAS_MAVEN" = true ]; then
-  echo "--- Maven Dependency Check ---"
-  cd "$SCAN_PATH"
-
-  if ! command -v mvn &>/dev/null; then
-    echo "  [SKIP] mvn not found. Install Maven: https://maven.apache.org/install.html"
-  else
-    mvn org.owasp:dependency-check-maven:check -DfailBuildOnCVSS=0 -Dformat=JSON 2>/dev/null
-    if [ -f "target/dependency-check-report.json" ]; then
-      echo "  Report written to: target/dependency-check-report.json"
-      if command -v jq &>/dev/null; then
-        jq '.dependencies[]? | select(.vulnerabilities != null) | {fileName, vulnerabilities: [.vulnerabilities[]? | {name, severity, cvssv3: .cvssv3?.baseScore}]}' target/dependency-check-report.json 2>/dev/null
-      fi
-    else
-      echo "  [NOTE] OWASP dependency-check plugin may not be configured."
-      echo "  Add to pom.xml or run: mvn org.owasp:dependency-check-maven:check"
-    fi
-  fi
-  echo ""
-fi
-```
-
-#### pub.dev (Flutter / Dart)
-
-```bash
-if [ "$HAS_PUB" = true ]; then
-  echo "--- pub.dev Audit ---"
-  cd "$SCAN_PATH"
-
-  if command -v flutter &>/dev/null; then
-    flutter pub audit 2>/dev/null || echo "  flutter pub audit not available (requires Flutter 3.10+)."
-  elif command -v dart &>/dev/null; then
-    dart pub outdated --json 2>/dev/null || echo "  dart pub outdated failed."
-  else
-    echo "  [SKIP] Neither flutter nor dart CLI found."
-    echo "  Install Flutter: https://docs.flutter.dev/get-started/install"
-  fi
-  echo ""
-fi
-```
+Every directory listed by Step 1 must have a PASS, FAIL, BLOCKED or "covered by" line. A listed directory without one is NOT RUN, never PASS.
 
 ### Step 3: Calculate priority scores
 
@@ -159,9 +112,9 @@ pkg:{ecosystem}/{package}@{version}
 
 Examples:
 - `pkg:npm/express@4.18.2`
-- `pkg:pypi/fastapi@0.135.2`
-- `pkg:maven/org.springframework.boot/spring-boot-starter@3.5.0`
-- `pkg:pub/flutter@3.38.0`
+- `pkg:pypi/fastapi@0.165.0`
+- `pkg:maven/org.springframework.boot/spring-boot-starter@4.2.0`
+- `pkg:pub/riverpod@3.0.0`
 
 ### Step 5: Produce final report
 
@@ -193,3 +146,5 @@ NEXT STEPS:
   [ ] Review short-term findings in next sprint planning
   [ ] Run /security-hardening for comprehensive remediation
 ```
+
+Use instead when: `/audit-security` — full audit (runs this as its dependency step); `/security-sast` — code-level findings.

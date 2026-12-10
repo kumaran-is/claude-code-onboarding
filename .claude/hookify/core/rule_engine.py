@@ -15,6 +15,21 @@ def compile_regex(pattern: str) -> re.Pattern:
     return re.compile(pattern, re.IGNORECASE)
 
 
+def invalid_regex_conditions(rule: Rule) -> List[str]:
+    """Return 'rule: pattern -> error' for each regex condition that does not compile.
+
+    An invalid pattern can never match, so the rule would silently enforce nothing.
+    """
+    problems = []
+    for c in rule.conditions or []:
+        if c.operator in ('regex_match',) and c.pattern:
+            try:
+                compile_regex(c.pattern)
+            except re.error as e:
+                problems.append(f"{rule.name}: field '{c.field}' pattern is not a valid Python regex ({e})")
+    return problems
+
+
 class RuleEngine:
     """Evaluates rules against hook input data."""
 
@@ -35,30 +50,57 @@ class RuleEngine:
         hook_event = input_data.get('hook_event_name', '')
         blocking_rules = []
         warning_rules = []
+        broken = []
 
         for rule in rules:
+            problems = invalid_regex_conditions(rule)
+            if problems:  # fail loudly: an uncompilable rule must not look like a passing one
+                broken.extend(problems)
+                continue
             if self._rule_matches(rule, input_data):
                 if rule.action == 'block':
                     blocking_rules.append(rule)
                 else:
                     warning_rules.append(rule)
 
+        if broken:
+            warning_rules.append(Rule(
+                name='hookify-invalid-rule',
+                enabled=True,
+                event='all',
+                conditions=[],
+                action='warn',
+                message=("These hookify rules are NOT enforced because a pattern does not compile "
+                         "(run python3 .claude/hookify/tests/test_rules.py):\n- " + "\n- ".join(broken)),
+            ))
+
         if blocking_rules:
             messages = [f"**[{r.name}]**\n{r.message}" for r in blocking_rules]
             combined_message = "\n\n".join(messages)
 
             if hook_event == 'Stop':
+                if input_data.get('stop_hook_active'):
+                    # Already continuing because of a stop hook: report, do not block again.
+                    return {"systemMessage": combined_message}
                 return {
                     "decision": "block",
                     "reason": combined_message,
                     "systemMessage": combined_message
                 }
-            elif hook_event in ['PreToolUse', 'PostToolUse']:
+            elif hook_event == 'PreToolUse':
                 return {
                     "hookSpecificOutput": {
                         "hookEventName": hook_event,
-                        "permissionDecision": "deny"
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": combined_message
                     },
+                    "systemMessage": combined_message
+                }
+            elif hook_event in ['PostToolUse', 'UserPromptSubmit']:
+                # permissionDecision is PreToolUse-only; these events block via decision/reason.
+                return {
+                    "decision": "block",
+                    "reason": combined_message,
                     "systemMessage": combined_message
                 }
             else:
@@ -66,7 +108,15 @@ class RuleEngine:
 
         if warning_rules:
             messages = [f"**[{r.name}]**\n{r.message}" for r in warning_rules]
-            return {"systemMessage": "\n\n".join(messages)}
+            combined_message = "\n\n".join(messages)
+            response = {"systemMessage": combined_message}  # shown to the user only
+            if hook_event in ['PreToolUse', 'PostToolUse', 'UserPromptSubmit']:
+                # additionalContext is the supported channel that reaches Claude.
+                response["hookSpecificOutput"] = {
+                    "hookEventName": hook_event,
+                    "additionalContext": combined_message
+                }
+            return response
 
         return {}
 
@@ -130,7 +180,7 @@ class RuleEngine:
             if field == 'reason':
                 return input_data.get('reason', '')
             elif field == 'user_prompt':
-                return input_data.get('user_prompt', '')
+                return input_data.get('prompt', '')  # the UserPromptSubmit input field
             elif field == 'transcript':
                 transcript_path = input_data.get('transcript_path')
                 if transcript_path:

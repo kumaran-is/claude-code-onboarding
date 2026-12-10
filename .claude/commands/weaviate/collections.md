@@ -1,8 +1,10 @@
 ---
 description: List all collections in Weaviate or get the schema of an individual collection
 argument-hint: [name]
-allowed-tools: Bash(uv:*), AskUserQuestion, Skill
 disable-model-invocation: true
+allowed-tools:
+  - Bash(uv run .claude/skills/weaviate/scripts/list_collections.py)
+  - Bash(uv run .claude/skills/weaviate/scripts/get_collection.py *)
 ---
 
 # Weaviate Collections
@@ -24,7 +26,7 @@ When no arguments are provided:
 
 1. Run the list collections script:
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/list_collections.py
+   uv run .claude/skills/weaviate/scripts/list_collections.py
    ```
 2. Display collection names with descriptions and properties
 
@@ -35,7 +37,7 @@ When a collection name is provided:
 1. Parse the name argument
 2. Run the get collection script:
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/get_collection.py --name "COLLECTION_NAME"
+   uv run .claude/skills/weaviate/scripts/get_collection.py --name "COLLECTION_NAME"
    ```
 3. Display detailed schema including:
    - Description

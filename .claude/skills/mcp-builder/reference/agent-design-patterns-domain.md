@@ -74,38 +74,27 @@ server.registerTool("search_users", ...);
 - Redundant parameter validation
 - Hard to maintain consistent error handling
 
-### Correct Pattern: Intent-Based Consolidation (2 Tools)
+### Correct Pattern: Consolidate Reads, Split Writes by Safety Boundary
+
+Merge tools that share a risk level (list + search). Do not merge across a safety boundary: delete and role change keep their own tool, scope and approval (`security-middleware-attacks.md` §1-2).
 
 ```typescript
-// GOOD: 2 intent-based tools
+// GOOD: one read tool; writes split by what they can damage
 server.registerTool(
-  "manage_user",
+  "update_user_profile",
   {
-    title: "Manage User",
-    description: "Create, update, or delete a user",
-    inputSchema: {
-      action: z.enum(["create", "update", "delete"]).describe("The action to perform"),
-      user_id: z.string().optional().describe("Required for update/delete"),
-      user_data: z.object({
-        name: z.string().optional(),
-        email: z.string().email().optional(),
-        role: z.enum(["user", "admin"]).optional()
-      }).optional().describe("Required for create/update")
-    },
-    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
+    title: "Update User Profile",
+    description: "Change a user's name or email. Cannot change roles.",
+    inputSchema: z.object({ user_id: z.string(), name: z.string().optional(), email: z.email().optional() }).strict(),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    scopeChallenge: requireScopes("users:write")
   },
-  async ({ action, user_id, user_data }) => {
-    // Single handler with consolidated logic
-    switch (action) {
-      case "create":
-        return createUser(user_data);
-      case "update":
-        return updateUser(user_id, user_data);
-      case "delete":
-        return deleteUser(user_id);
-    }
-  }
+  async ({ user_id, name, email }, ctx) =>
+    updateUser(principalFrom(ctx.http?.authInfo), user_id, { name, email }) // authorizes the target record
 );
+
+// create_user (users:write), set_user_role (users:admin + approval) and delete_user (users:delete + approval)
+// are separate tools built the same way.
 
 server.registerTool(
   "query_users",
@@ -165,7 +154,7 @@ server.registerTool(
     description: "Escalate decision to human operator",
     inputSchema: {
       reason: z.string().describe("Why escalation is needed"),
-      context: z.record(z.unknown()).describe("Relevant context for human reviewer"),
+      context: z.record(z.string(), z.unknown()).describe("Relevant context for human reviewer"),
       urgency: z.enum(["low", "medium", "high", "critical"]),
       suggested_action: z.string().optional()
     },
@@ -229,7 +218,7 @@ Implement patterns in this order. Each tier's patterns are prerequisites for the
 - [ ] **Tool count** — Between 10-25 tools (consolidate if >25 — see mcp-design-principles.md)
 
 **Next Steps:**
-1. Read `mcp-server-template.md` for modern SDK implementation examples
-2. Use `server.registerTool()` API (NOT deprecated `server.tool()` or `setRequestHandler`)
-3. Return responses in `{ content: [{ type: "text", text: JSON.stringify(...) }] }` format
+1. Read [node-mcp-setup.md](node-mcp-setup.md) or [python-mcp-setup.md](python-mcp-setup.md) for current SDK v2 implementation examples
+2. Use `server.registerTool()` (TypeScript) or `@mcp.tool()` on `MCPServer` (Python) — never the deprecated v1 `server.tool()`. The low-level `server.setRequestHandler(...)` is not deprecated; use it only for what `McpServer` does not cover (e.g. paginated `resources/list`)
+3. Return `structuredContent` (matching `outputSchema`) plus a `content` text block: `{ content: [{ type: "text", text: JSON.stringify(output) }], structuredContent: output }`
 4. Test with autonomous agent workflows, not just single tool calls

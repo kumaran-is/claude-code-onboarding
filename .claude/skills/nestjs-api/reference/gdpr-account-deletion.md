@@ -16,13 +16,14 @@ GDPR Article 17 (Right to Erasure) requires a complete account deletion flow. Us
 ```prisma
 model DeletionRequest {
   id          String          @id @default(uuid())
-  userId      String          @unique
+  userId      String?         @unique // null once the user is erased; the request row stays as evidence
   requestedAt DateTime        @default(now())
   scheduledAt DateTime        // requestedAt + 7 days
   status      DeletionStatus  @default(PENDING)
   processedAt DateTime?
-  user        User            @relation(fields: [userId], references: [id])
+  user        User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
 }
+// User also needs the back-relation field: deletionRequest DeletionRequest?
 
 enum DeletionStatus {
   PENDING
@@ -45,10 +46,10 @@ export class AccountDeletionService {
   ) {}
 
   async requestDeletion(userId: string): Promise<DeletionRequest> {
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const user = await this.prisma.client.user.findUniqueOrThrow({ where: { id: userId } });
     const scheduledAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    const request = await this.prisma.deletionRequest.create({
+    const request = await this.prisma.client.deletionRequest.create({
       data: { userId, scheduledAt },
     });
 
@@ -63,7 +64,7 @@ export class AccountDeletionService {
   }
 
   async cancelDeletion(userId: string): Promise<void> {
-    await this.prisma.deletionRequest.update({
+    await this.prisma.client.deletionRequest.update({
       where: { userId },
       data: { status: 'CANCELLED' },
     });
@@ -71,27 +72,45 @@ export class AccountDeletionService {
   }
 
   async processPendingDeletions(): Promise<void> {
-    const due = await this.prisma.deletionRequest.findMany({
-      where: { status: 'PENDING', scheduledAt: { lte: new Date() } },
+    // A PENDING row with no user means the account is already gone (onDelete: SetNull): close it.
+    await this.prisma.client.deletionRequest.updateMany({
+      where: { status: 'PENDING', userId: null },
+      data: { status: 'COMPLETED', processedAt: new Date() },
     });
+    const due = await this.prisma.client.deletionRequest.findMany({
+      where: { status: 'PENDING', scheduledAt: { lte: new Date() }, userId: { not: null } },
+    });
+    const failed: string[] = [];
 
     for (const request of due) {
-      await this.prisma.$transaction(async (tx) => {
-        // 1. Anonymize PII in audit logs
-        await tx.auditLog.updateMany({
-          where: { userId: request.userId },
-          data: { userId: 'DELETED_USER', userEmail: null },
+      const { userId } = request;
+      if (userId === null) continue; // excluded by the query; narrows the type
+      try {
+        await this.prisma.client.$transaction(async (tx) => {
+          const noPayloads = { oldValues: Prisma.DbNull, newValues: Prisma.DbNull, metadata: Prisma.DbNull };
+          // 1. Anonymize audit rows ABOUT the user (another actor's identity stays) ...
+          await tx.auditLog.updateMany({ where: { entityType: 'User', entityId: userId }, data: noPayloads });
+          // ... and rows written BY the user: actor, session, network identifiers and payloads
+          await tx.auditLog.updateMany({
+            where: { userId },
+            data: { ...noPayloads, userId: null, sessionId: null, ipAddress: null, userAgent: null },
+          });
+          // 2. Delete user data (every other relation to User needs its own onDelete)
+          await tx.user.delete({ where: { id: userId } });
+          // 3. Mark deletion complete
+          await tx.deletionRequest.update({
+            where: { id: request.id },
+            data: { status: 'COMPLETED', processedAt: new Date() },
+          });
         });
-        // 2. Delete user data (cascade handles related records)
-        await tx.user.delete({ where: { id: request.userId } });
-        // 3. Mark deletion complete
-        await tx.deletionRequest.update({
-          where: { id: request.id },
-          data: { status: 'COMPLETED', processedAt: new Date() },
-        });
-      });
-      this.logger.log(`Deletion completed for user ${request.userId}`);
+        this.logger.log(`Deletion completed for request ${request.id}`);
+      } catch (error) {
+        // One failing account must not block the others past their legal deadline.
+        this.logger.error(`Deletion failed for request ${request.id}`, error instanceof Error ? error.stack : String(error));
+        failed.push(request.id);
+      }
     }
+    if (failed.length > 0) throw new Error(`${failed.length} deletion request(s) failed: ${failed.join(', ')}`);
   }
 }
 ```
@@ -114,5 +133,6 @@ async handlePendingDeletions() {
 - [ ] PII anonymized in audit logs (not hard-deleted)
 - [ ] User record and related data cascade-deleted
 - [ ] Background job processes expired requests
+- [ ] Integration test against a real database runs the job and asserts the user is gone, no audit row holds their data and the request is COMPLETED
 - [ ] Firebase Auth user deleted (if using Firebase)
 - [ ] External service data deleted (Stripe customer, etc.)

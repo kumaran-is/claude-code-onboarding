@@ -1,20 +1,17 @@
 ---
 name: firebase-basics
-description: >-
-  Firebase CLI foundation for any project. Use when checking Firebase CLI
-  version, authenticating with Firebase, setting active projects, initializing
-  Firebase services, or running Firebase MCP commands. Triggers: firebase login,
-  firebase use, firebase projects list, firebase init, firebase MCP, Firebase CLI
-  setup, Firebase emulator start.
-allowed-tools: Bash, Read
+description: "Firebase CLI: auth, project selection, service init, Firebase MCP."
+metadata:
+  triggers: firebase login, firebase use, firebase projects list, firebase init, firebase MCP, Firebase CLI setup, Firebase emulator start
+  related-skills: firebase-hosting-basics, deployment-ci-cd
 ---
 
 ## Iron Law
 
-**NEVER use the naked `firebase` binary — always `npx -y firebase-tools@latest <cmd>`.**
+**NEVER use the naked `firebase` binary — always `npx -y firebase-tools@<pinned> <cmd>`** (toolkit pin: `15.37.0`, shared with `firebase-hosting-basics`; bump it deliberately after `npm view firebase-tools version`, never `@latest`).
 
-This guarantees the latest CLI version is used without polluting global node_modules.
-Every command in this skill prepends `npx -y firebase-tools@latest`.
+This keeps every developer and CI on the same reviewed CLI version without polluting global node_modules.
+Every command in this skill prepends `npx -y firebase-tools@15.37.0`.
 
 ## Project Context
 
@@ -29,27 +26,27 @@ Firebase project ID should be stored in an environment variable (e.g. `FIREBASE_
 
 1. **Local Environment Setup:**
    ```bash
-   npx -y firebase-tools@latest --version
+   npx -y firebase-tools@15.37.0 --version
    ```
-   Read [references/local-env-setup.md](references/local-env-setup.md) for full setup.
+   Requires Node.js (the workspace pins Node 26); `npx` downloads the pinned CLI on first use.
 
 2. **Authentication:**
    ```bash
-   npx -y firebase-tools@latest login
+   npx -y firebase-tools@15.37.0 login
    # Headless / remote shell:
-   npx -y firebase-tools@latest login --no-localhost
+   npx -y firebase-tools@15.37.0 login --no-localhost
    ```
 
 3. **Active Project:**
    ```bash
-   npx -y firebase-tools@latest use
+   npx -y firebase-tools@15.37.0 use
    # Set project from env var (preferred):
-   npx -y firebase-tools@latest use --add ${FIREBASE_PROJECT_ID}
+   npx -y firebase-tools@15.37.0 use --add ${FIREBASE_PROJECT_ID}
    ```
 
 # Firebase Usage Principles
 
-1. **npx always:** `npx -y firebase-tools@latest <cmd>` — never bare `firebase`
+1. **npx always:** `npx -y firebase-tools@15.37.0 <cmd>` (pinned) — never bare `firebase`, never `@latest`
 2. **Consult Firebase MCP first:** Use `developerknowledge_search_documents` before
    falling back to web search or memory
 3. **Use Firebase MCP tools for remote API calls:** Crashlytics, Firestore queries,
@@ -57,12 +54,20 @@ Firebase project ID should be stored in an environment variable (e.g. `FIREBASE_
 4. **Emulator for local dev:** Set `FIREBASE_AUTH_EMULATOR_HOST` and related emulator
    environment variables — without them, Admin SDK calls hit production Firebase with
    dev tokens
+   Use a `demo-*` project id (`--project demo-yourapp`): the emulators then refuse to reach
+   any real project. Flutter clients (FlutterFire firebase_auth 7.1.0 / cloud_firestore 7.2.0)
+   switch in debug builds only, right after `Firebase.initializeApp`:
+   `await FirebaseAuth.instance.useAuthEmulator(host, 9099);`
+   `FirebaseFirestore.instance.useFirestoreEmulator(host, 8080);` (host `10.0.2.2` on the
+   Android emulator, `localhost` on the iOS simulator). Rules checks:
+   `npx -y firebase-tools@15.37.0 emulators:exec --only firestore --project demo-yourapp ./check.sh`
 
 # References
 
-- **Initialize services:** [references/firebase-service-init.md](references/firebase-service-init.md)
-- **CLI commands:** [references/firebase-cli-guide.md](references/firebase-cli-guide.md)
-- **Local env setup:** [references/local-env-setup.md](references/local-env-setup.md)
+- **Initialize services and CLI commands:** `npx -y firebase-tools@15.37.0 init --help` and
+  `npx -y firebase-tools@15.37.0 <command> --help` (the pinned CLI's own help is the source of truth)
+- **Service documentation:** Firebase MCP `developerknowledge_search_documents`
+- **Hosting deploys, previews, rollback:** `firebase-hosting-basics` skill
 
 # Related Skills
 

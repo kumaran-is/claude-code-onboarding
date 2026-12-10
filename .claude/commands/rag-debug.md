@@ -7,6 +7,8 @@ argument-hint: "[symptom or query]"
 
 Diagnose a specific RAG failure by walking the 9-layer diagnostic chain (playbook §40).
 
+Load `rag-debugger` and `rag-architect`. If the pipeline is LlamaIndex, also load `llamaindex` (ingest cache, `doc_id` hash skip, `MetadataFilters`). If ADK, confirm retrieve is a `FunctionNode`/MCP tool and that a query engine is not also synthesizing. If LangChain, load `agentic-templates-rag.md`.
+
 **Symptom or failing query:** $ARGUMENTS
 
 ## Phase 1: Get the trace
@@ -49,6 +51,7 @@ Action: replay the query WITHOUT filters. Does the right chunk appear?
 
 - ❌ Right chunk only appears without filters → **stop here**. Root cause is filtering. Check tenant filter (should not exclude), version filter (`effective_to`), access_level mismatch.
 - Special case: post-filter on top-k → critical fix (§20.2)
+- Special case: right chunk appears with an exact scan but not with the ANN index under the same filter (pgvector `SET LOCAL enable_indexscan = off` to compare) → filter-after-index recall loss, not a filter bug; see `vector-database/references/ann-vs-knn.md` §Filtered ANN
 - ✅ Right chunk found with filters → continue to Layer 4.
 
 ### Layer 4: Sparse retrieval (BM25)
@@ -157,3 +160,5 @@ Don't suggest these as fixes:
 - "Add more chunks to the context" → if retrieval is wrong, more wrong chunks won't help
 - "Try a bigger model" → bigger model with broken retrieval is still broken
 - "Tune the reranker" before checking that the right chunk is in the candidate pool
+
+Use instead when: `/rag-failure-trace` — you only need the audit trace for one query (to inspect or seed a regression case); `/rag-review` — audit the whole pipeline, not one failure; `/debug` — the failure is not in the retrieval/generation chain (crash, build, test failure).

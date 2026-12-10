@@ -41,9 +41,9 @@ export const QUEUES = {
 // Routing keys for topic exchange
 export const ROUTING_KEYS = {
   EMAIL_SEND: 'email.send',
-  EMAIL_BULK: 'email.bulk',
   NOTIFICATION_PUSH: 'notification.push',
   NOTIFICATION_SMS: 'notification.sms',
+  NOTIFICATION_IN_APP: 'notification.in-app',
   WEBHOOK_OUTGOING: 'webhook.outgoing',
 } as const;
 
@@ -80,6 +80,8 @@ export const ROUTING_KEYS = {
           },
           {
             name: QUEUES.NOTIFICATIONS,
+            exchange: EXCHANGES.TOPIC,
+            routingKey: 'notification.*',
             options: {
               durable: true,
               arguments: {
@@ -100,6 +102,9 @@ export const ROUTING_KEYS = {
           },
           {
             name: QUEUES.DEAD_LETTER,
+            // Without this binding the dead-letter exchange has nowhere to route and drops the message
+            exchange: EXCHANGES.DEAD_LETTER,
+            routingKey: QUEUES.DEAD_LETTER,
             options: { durable: true },
           },
         ],
@@ -133,8 +138,8 @@ export class RabbitMQModule implements OnModuleInit {
 
 import { Injectable, Logger } from '@nestjs/common';
 import { AmqpConnection } from '@golevelup/nestjs-rabbitmq';
-import { EXCHANGES, ROUTING_KEYS } from '../rabbitmq.module';
-import { getCorrelationId } from '../../../../common/context/request-context.service';
+import { EXCHANGES, ROUTING_KEYS } from '../rabbitmq.module.js';
+import { getCorrelationId } from '../../../../common/context/request-context.service.js';
 
 export interface PublishOptions {
   correlationId?: string;
@@ -225,10 +230,13 @@ export class RabbitMQPublisherService {
     body: string;
     data?: Record<string, unknown>;
   }): Promise<void> {
-    const routingKey = payload.type === 'push'
-      ? ROUTING_KEYS.NOTIFICATION_PUSH
-      : ROUTING_KEYS.NOTIFICATION_SMS;
-    await this.publishTopic(routingKey, payload);
+    // Record over the union: adding a type without a routing key is a compile error
+    const routingKeys: Record<typeof payload.type, string> = {
+      push: ROUTING_KEYS.NOTIFICATION_PUSH,
+      sms: ROUTING_KEYS.NOTIFICATION_SMS,
+      'in-app': ROUTING_KEYS.NOTIFICATION_IN_APP,
+    };
+    await this.publishTopic(routingKeys[payload.type], payload);
   }
 
   /**
@@ -293,8 +301,9 @@ export class RabbitMQPublisherService {
 
 import { Injectable, Logger } from '@nestjs/common';
 import { RabbitSubscribe, Nack } from '@golevelup/nestjs-rabbitmq';
-import { EXCHANGES, QUEUES, ROUTING_KEYS } from '../rabbitmq.module';
-import { runWithContext, RequestContext } from '../../../../common/context/request-context.service';
+import { EXCHANGES, QUEUES, ROUTING_KEYS } from '../rabbitmq.module.js';
+import { runWithContext, RequestContext } from '../../../../common/context/request-context.service.js';
+import { EmailService } from '../../../email/email.service.js';
 
 interface EmailMessage {
   to: string | string[];
@@ -311,13 +320,14 @@ interface EmailMessage {
 export class EmailHandler {
   private readonly logger = new Logger(EmailHandler.name);
 
+  constructor(private readonly emailService: EmailService) {}
+
   @RabbitSubscribe({
     exchange: EXCHANGES.TOPIC,
     routingKey: ROUTING_KEYS.EMAIL_SEND,
     queue: QUEUES.EMAIL,
-    queueOptions: {
-      durable: true,
-    },
+    // Declared (with its dead-letter arguments) by RabbitMQModule; redeclaring without them fails with 406
+    createQueueIfNotExists: false,
   })
   async handleEmailSend(message: EmailMessage): Promise<void | Nack> {
     const correlationId = message._meta?.correlationId ?? 'unknown';
@@ -332,11 +342,10 @@ export class EmailHandler {
     };
 
     return runWithContext(context, async () => {
-      this.logger.log(`Processing email: ${message.subject} to ${message.to}`);
+      this.logger.log(`Processing email: correlationId ${correlationId}`); // never recipients (PII)
 
       try {
-        // TODO: Implement actual email sending logic
-        // await this.emailService.send(message);
+        await this.emailService.send(message);
 
         const duration = Date.now() - context.startTime;
         this.logger.log(`Email sent successfully in ${duration}ms`);
@@ -349,21 +358,33 @@ export class EmailHandler {
           error instanceof Error ? error.stack : error
         );
 
-        // NACK and requeue (will go to DLQ after max retries)
-        return new Nack(false); // false = don't requeue, send to DLQ
+        // false = don't requeue: dead-lettered on the first failure (no automatic retry; replay from the DLQ)
+        return new Nack(false);
       }
     });
   }
+}
+```
 
-  @RabbitSubscribe({
-    exchange: EXCHANGES.TOPIC,
-    routingKey: ROUTING_KEYS.EMAIL_BULK,
-    queue: QUEUES.EMAIL,
-  })
-  async handleBulkEmail(message: EmailMessage): Promise<void | Nack> {
-    // Similar pattern for bulk email processing
-    this.logger.log(`Processing bulk email: ${message.subject}`);
-    return;
+One consumer per queue and message kind: two handlers on one queue compete for its messages whatever their routing keys,
+and a handler that returns without doing the work acknowledges (deletes) the message. A bulk-mail path gets its own
+queue and routing key.
+
+`notifications.queue` needs its consumer, which handles every type:
+
+```typescript
+@RabbitSubscribe({ queue: QUEUES.NOTIFICATIONS, createQueueIfNotExists: false }) // bound in RabbitMQModule
+async handleNotification(message: NotificationMessage): Promise<void | Nack> {
+  try {
+    switch (message.type) {
+      case 'push': await this.push.send(message); return;
+      case 'sms': await this.sms.send(message); return;
+      case 'in-app': await this.inApp.save(message); return;
+      default: throw new Error('unknown notification type'); // dead-letter, never ACK unprocessed
+    }
+  } catch (error: unknown) {
+    this.logger.error('notification failed', error instanceof Error ? error.stack : undefined);
+    return new Nack(false);
   }
 }
 ```

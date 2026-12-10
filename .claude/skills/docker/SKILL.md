@@ -1,7 +1,6 @@
 ---
 name: docker
-description: Use when writing or reviewing Dockerfiles, docker-compose files, or .dockerignore for any backend service. Covers multi-stage builds, container security hardening, compose orchestration, advanced build patterns, and a Docker review checklist for all 4 stacks: NestJS/Node 24, Spring Boot WebFlux 3.5.x/Java 21, Python FastAPI 3.14, and TypeScript/Fastify/Node 24.
-allowed-tools: Bash, Read, Write, Edit
+description: "Write or review Dockerfiles, compose files and .dockerignore: multi-stage builds, hardening."
 metadata:
   triggers: Dockerfile, docker-compose, containerize, docker build, multi-stage build, docker image, container, dockerignore, docker run, docker scout
   related-skills: java-spring-api, nestjs-api, python-dev, agentic-ai-dev, architecture-design
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 ## Iron Law
@@ -18,7 +17,7 @@ last-reviewed: "2026-03-14"
 
 # Docker
 
-Production-ready containerization for NestJS/Node 24, Spring Boot WebFlux 3.5.x/Java 21, Python FastAPI 3.14, and TypeScript/Fastify/Node 24. All patterns follow: multi-stage build, non-root user, HEALTHCHECK, .dockerignore.
+Production-ready containerization for NestJS/Node 26, Spring Boot 4.2/Java 25 (MVC default, WebFlux when justified), Python FastAPI 3.14, and TypeScript/Fastify and MCP servers on Node 26. All patterns follow: multi-stage build, non-root user, HEALTHCHECK, .dockerignore.
 
 ## When to Use
 
@@ -48,16 +47,16 @@ Read `reference/dockerfiles.md` for the complete, copy-ready Dockerfile for your
 
 | Stack | Base Image | Build Tool | Port |
 |-------|-----------|-----------|------|
-| NestJS 11.x / Node 24 | node:24-alpine | pnpm | 3000 |
-| Spring Boot WebFlux 3.5.x | maven:3.9-eclipse-temurin-21-alpine → eclipse-temurin:21-jre-alpine | Maven | 8080 |
-| Python FastAPI 3.14 | python:3.14-slim | uv | 8000 |
-| Python Agentic AI | python:3.14-slim | uv + gunicorn | 8000 |
-| TypeScript/Fastify / Node 24 | node:24-alpine | npm | 3000 |
+| NestJS 12.x / Node 26 | node:26.13.1-alpine3.23@sha256 | lockfile decides: npm (default) or pinned pnpm | 3000 |
+| Spring Boot 4.2 / Java 25 | eclipse-temurin:25-jdk → eclipse-temurin:25-jre | Maven wrapper (`./mvnw`, Maven 3.10.2) | 8080 |
+| Python FastAPI 3.14 | python:3.14.10-slim-trixie@sha256 | uv 0.13.9 | 8080 |
+| Python Agentic AI | python:3.14.10-slim-trixie@sha256 | uv 0.13.9 (+ `uvicorn --workers N` off Cloud Run) | 8080 |
+| TypeScript/Fastify, MCP servers / Node 26 | node:26.13.1-trixie-slim@sha256 (distroless `nodejs26-debian13` optional) | npm | 3000 |
 
 ### Step 2: Set Up Docker Compose
 
 Read `reference/compose-patterns.md` for:
-- Development compose (PostgreSQL 17 + Redis 7)
+- Development compose (PostgreSQL 18 + Redis 8; 18+ volumes mount at `/var/lib/postgresql`)
 - Production compose with Docker secrets (`_FILE` env pattern)
 - Health check dependency ordering (`condition: service_healthy`)
 - Network isolation (internal backend network)
@@ -84,6 +83,15 @@ Read `assets/docker-review-checklist.md` before committing any Dockerfile or com
 | `reference/compose-patterns.md` | Dev compose (PostgreSQL+Redis), production compose with Docker secrets, health checks, networks, resource limits | Writing or reviewing docker-compose files |
 | `reference/advanced-patterns.md` | Build cache mounts (all stacks), multi-arch buildx, distroless images, build secrets, diagnostics | Optimizing builds or debugging container issues |
 | `assets/docker-review-checklist.md` | 30-item Docker review checklist (6 categories) with stack-specific items | Before committing Dockerfile or compose changes |
+
+**Env/infra SSOT:** before shipping compose, Terraform or `.env.example` changes, run the aggregate gate (do not inline `check_env_parity.py` in a new Makefile target when this exists):
+
+```bash
+python3 .claude/scripts/check-infra-env-ssot.py --selftest
+python3 .claude/scripts/check-infra-env-ssot.py --root .
+```
+
+It wraps `check_env_parity.py` and FAILs `${VAR:-default}` in compose for keys the code requires, dart-define / Terraform keys missing from `.env.example`, and local/staging/production *example* key-set drift. Never opens a real `.env`. Missing Docker or Terraform is not a FAIL.
 
 ## Error Handling
 

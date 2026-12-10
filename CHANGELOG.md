@@ -1,0 +1,92 @@
+# Changelog
+
+All notable changes to this project are documented here.
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [1.0.0] - 2026-11-27
+
+### Added
+
+**Stacks and scaffolds**
+- Java 25 / Spring Boot 4.2, NestJS 12 and Python FastAPI: skills, scaffolds and reviewers.
+- React 19.3 SPA path (`react-spa`, `/scaffold-react-app`): Vite 8, Tailwind CSS 4.3, shadcn/ui, React Router 8, TanStack Query 5.
+- Angular UI modes: daisyUI 5.8.2 (default), Spartan UI 1.10.1, or hybrid.
+- TypeScript MCP server scaffold (`/scaffold-mcp-server`) for SDK v2 and protocol 2026-07-28.
+- Polyglot monorepo support (native-only, Melos, Nx, or Nx + Melos) with graph audit and fixture checks.
+
+**Flutter and mobile**
+- Flutter engineering pack: path-scoped rules, Maestro-only Android/iOS E2E, offline reliability, localization, mobile security.
+- `flutter-edge-ai` skill: D0–D5 on-device and hybrid placement (LiteRT, MediaPipe, speech-to-text). Candidate packages are documented, not approved for runtime.
+- Dart MCP 1.2.2 closed-loop engineering (DTD-gated reload, diagnosis-only analysis), Widget Previewer, modern Dart patterns, human-gated `package:skills` 1.0.6.
+- Runtime accessibility review (read-only inspector over widget, semantics and native trees).
+- Mobile Next MCP and Mobilewright alongside Maestro, which stays the primary native E2E tool.
+
+**AI engineering**
+- AI lifecycle: playbook, threat-model attack classes, eval validators, RAG response contract, PromptOps and governance records.
+- RAG contract for `framework=auto|google-adk|llamaindex|langchain`, plus a `llamaindex` skill.
+- Deterministic-first solution selection for runtime AI features (`ai-playbook`, `ai-decision-record`, `architect`, `agentic-ai-reviewer`, `/next` planning, AI-DLC compatibility table):
+  - Rules, classical algorithms, specialized ML, OCR and STT come before an LLM; a single call or fixed workflow comes before an agent.
+  - An agent records the simpler alternatives and a baseline comparison, each value marked measured, estimated or planned.
+  - Applies to runtime AI features only and adds no approval prompt.
+  - Guardrail G5 gains a no-progress stop: one bounded automatic recovery, then `HUMAN_REVIEW_REQUIRED`.
+- Enterprise AISEC controls across skills, agents, rules and workflows.
+
+**Workflow and tooling**
+- `/next` engineering loop (optional `--auto` / `--fix-loop`) and `/test-partner`.
+- `/next` lifecycle (`.claude/scripts/lifecycle.py`): trusted-base sync, per-issue claim, plan approval on every interactive run, lessons applied in the same PR, PR creation, SHA-bound approved merge, post-merge finish and bounded `--continue`.
+- `/setup-aidlc` to install official AWS AI-DLC; dual-mode `/startup-design` (standalone, or bound to AI-DLC Ideation/Inception files).
+- Playwright Test Agents as conditional `/next` specialists for Angular/React. `/verify` still runs `playwright test`.
+- Design-system gate (`DESIGN.md`), WCAG 2.2 AA checklist and A2UI 1.0 generative-UI contract.
+- Modern Web Guidance 1.0.3 through a restricted local launcher (no plugin install, no unpinned `@latest`).
+- Skill-routing evals and harness self-checks (`check-skill-spec.py`); description collisions fail `lint-skills`.
+- Path-scoped rules so stack details load only when matching files are in play.
+- More MCP servers: Google Cloud, Firebase, App Store Connect, Google Play, Stitch, Terraform, Spartan UI, mobile-mcp, Weaviate.
+- Toolkit CI: `toolkit-lint`, actionlint, SHA-pinned GitHub Actions, Dependabot, Agent Skills spec checks.
+
+### Changed
+
+- **Versions:** Node.js 26.14.0 LTS, Maestro 2.13.0, MCP Inspector 2.18.0. Stack targets: Java 25, Spring Boot 4.2, NestJS 12.6, TypeScript 6.0, FastAPI 0.165, LangChain 1.5.2, LangGraph 1.2.24, Google ADK 2.15.1, Angular 22.3, Tailwind CSS 4.3.5, Flutter 3.50 / Dart 3.14, PostgreSQL 18 + pgvector 0.8, A2UI 1.0.
+- **Gates:** `/verify` and `/ship-check` run only the stacks the diff can reach, and `/verify` does not authorize a pull request. `/next --auto` needs an independent plan review per story and hands you the pull-request command instead of opening it.
+- **Browser testing:** Playwright CLI for interactive work, `@playwright/test` for regression, Chrome DevTools MCP for performance. Flutter device E2E stays on Maestro.
+- **Reviewers:** stack reviewers are read-only; `spring-boot-reviewer` replaces `spring-reactive-reviewer`. Reviewer reports are recorded as evidence, and a report with no finding lines is sent back once.
+- **Control-plane changes** are approved at a prompt instead of installed as patches: routine files (skills, agents, commands, CI workflows, Makefiles) are edited directly unless a change grants permissions or weakens a check; settings, hooks, scripts, MCP trust, rules, `CLAUDE.md` and gate files ask; approval documents and `.git/config` stay denied. The hook installer applies the same rules to onboarded projects.
+- **RAG commands** route by the selected framework instead of LangChain-or-custom.
+- **Docs:** README is now a landing page. Procedures moved from `docs/workflows/` into matching skills. Always-loaded rules are shorter and stack details load on demand.
+- Publishing wireframes is a command you run yourself; Claude prepares and validates the files.
+
+### Fixed
+
+- `/startup-design` decision tree, evidence recording and AI-DLC bind/handoff gates.
+- Angular CLI-first scaffolding; async errors now surface instead of failing silently.
+- React design-gate sources and a visible error page when a route chunk fails to load.
+- TypeScript skill examples compile on 6.0.3; NestJS config uses a single env schema; Node 26 Docker images are digest-pinned.
+- Java Boot 4.2 MVC and WebFlux references (security, tests, Boot 3 leftovers).
+- Python `/verify`, Alembic parity and hook false positives.
+- pgvector filtered-HNSW traps, Weaviate v4 `vector_config`, RAG citation and tenant isolation.
+- Agentic recursion limits, fail-closed guardrails, ADK session `await`s and eval statistics.
+- Flutter auth boot maps a stream error to `unavailable` (retryable), not `signedOut`.
+- MCP contract-test fixture pins transitive `cross-spawn` 7.1.1.
+- Frozen verification compares against the integration branch instead of selecting nothing on a committed tree.
+- `/next --auto`: no fallback onto another person's issue, interrupted runs resume, a merge is recorded only with proof.
+
+### Security
+
+- **MCP:** packages pinned; tokens come from environment variables, not process arguments; Dart MCP `read_package_uris` accepts `package:` URIs only; OAuth resource-server guidance added.
+- **Permissions:** removed project allow rules that let `git` commands write files; no project allow rules or default permission mode remain. Merge, hard reset, restore-from-ref and Firebase deploy ask first. Shell and protected-file guards hardened.
+- **Secrets and logs:** shared secret-pattern scanners, nested `.env` deny, least-privilege permission examples, PII-in-logs advisories for Python and TypeScript, and Python settings that hide secrets in validation errors.
+- **AI gates fail closed:** skipped or errored checks never count as a pass.
+- **Approvals:** a merge must name the reviewed commit and always asks (`--admin`/`--auto` denied); git commands that bring in approval-tier files ask; nested `claude` runs that override permissions or settings are denied; bypass mode is disabled. Unattended runs can add an OS sandbox (`control_plane_paths.py --headless-settings`).
+- **Samples:** database test samples create and drop only their own database; the agent sample reads its database password from the environment.
+- Web XSS and model-output sanitization advisory. PCI DSS notes are marked non-normative; consult the official standard.
+- `nx init` still requires `CC_NX_INIT=1`; `nx configure-ai-agents` is blocked.
+
+### Removed
+
+- `docs/workflows/` (content moved into skills).
+- `/aidlc` (use `/setup-aidlc` and the official AWS project).
+- The browser-automation MCP server (web automation is Playwright CLI).
+- Overlapping hooks, replaced by parse-based bash guards and targeted advisories.
+- Four commands that duplicated skills: `iterate-pr`, `test-partner`, `fixing-accessibility`, `rag-review`. The skills keep the slash names.
+- Automatic loading of the `three-dart-*` skills (unsupported; manual use only).
+
+[1.0.0]: https://github.com/kumaran-is/claude-code-onboarding/compare/develop...feat/flutter-mobile-engineering-best-practices

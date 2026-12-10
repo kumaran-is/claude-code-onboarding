@@ -1,7 +1,6 @@
 ---
 name: ai-chat
-description: AI chat interface patterns for Angular 21.x and Flutter 3.41.x. Use when building streaming chat UI, conversational AI assistants, copilots, token context indicators, feedback loops, multi-modal inputs, tool visualization, or AI-specific error handling. Covers streaming markdown, auto-scroll heuristics, memoized rendering, token limit UI, regeneration controls, thumbs up/down feedback, and AI error states.
-allowed-tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch, mcp__context7__resolve-library-id, mcp__context7__query-docs
+description: "AI chat UI (Angular, Flutter): streaming markdown, auto-scroll, token limits, feedback, regeneration, AI error states."
 metadata:
   triggers: AI chat, streaming chat, conversational UI, chat interface, streaming response, token limit, AI assistant, copilot, chatbot, LLM UI, streaming markdown
   related-skills: angular-spa, flutter-mobile, agentic-ai-dev
@@ -9,14 +8,18 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-11-22"
 ---
-
-**Iron Law:** Load this skill before building any chat interface; never hardcode streaming or message formats without verifying against the skill's patterns.
 
 # AI Chat Interface Skill
 
-> **Tech Stack**: Angular 21.x (signals, daisyUI, TailwindCSS) | Flutter 3.41.x (Riverpod, Dart 3.10.9)
+## Iron Law
+
+**Load this skill before building any chat interface; never hardcode streaming or message formats without verifying against the skill's patterns.**
+
+> Server side of the stream (disconnect cancels the model call, exactly one terminal `done`/`error` frame, heartbeats, reconnect rules): `streaming-protocols` §6a. Multimodal and voice input are OPTIONAL extensions (`reference/multimodal-input.md`, `voice-ai-development`).
+
+> **Tech Stack**: Angular 22.x (zoneless, OnPush default, signals, daisyUI 5.8.2, Tailwind 4.3.5; snippets below were compiled on 21.2.26 unless marked) | Flutter 3.50.x (Dart 3.14.0, Riverpod 3, `material_ui` 1.11.1; Flutter snippets compiled and widget-tested on 3.50.1)
 
 ## When to Activate
 
@@ -36,7 +39,7 @@ Before writing any component:
 
 1. **Angular**: Read `angular-spa` skill — verify signal/OnPush/daisyUI baseline
 2. **Flutter**: Read `flutter-mobile` skill — verify Riverpod/AppSpacing/colorScheme baseline
-3. **Docs**: Use `Context7` MCP for any library not confirmed in this session (e.g., `marked`, `flutter_markdown`)
+3. **Docs**: Verify any library not confirmed in this session (e.g., `marked`, `dompurify`, `flutter_markdown_plus` — `flutter_markdown` is discontinued) with `npm view <pkg> version` and the package's own README/types, or `Context7` MCP when it has quota
 
 ## Core Component Overview
 
@@ -57,9 +60,10 @@ See `reference/quick-start.md` for entry-point wiring (Angular `ChatComponent` +
 ## Key Patterns (brief — details in reference files)
 
 ### Streaming (Angular)
-- Use `AbortController` to cancel in-flight SSE streams
+- Use `AbortController` to cancel in-flight SSE streams; a stopped or errored answer is shown and stored as `incomplete` — never parse, persist or act on partial structured output
 - Auto-scroll: scroll only when user is within 100px of bottom
 - `computed()` signal to derive rendered markdown — prevents re-parsing on every chunk
+- Model output is untrusted: `marked` → `DOMPurify.sanitize` (strict allowlist, no `img`, `https:`/`mailto:` links only) → bind the **string** to `[innerHTML]`; or render as plain text. Browser-tested pipeline in `reference/streaming-patterns.md` § Rendering model output safely
 - `aria-live="polite"` wraps the message list
 
 ### Streaming (Flutter)
@@ -80,6 +84,12 @@ See `reference/quick-start.md` for entry-point wiring (Angular `ChatComponent` +
 - Angular: `signal<'up'|'down'|null>` tracks selected thumb; regenerate re-emits prompt
 - Flutter: `HapticFeedback.lightImpact()` on thumb press; `colorScheme.primary` for active state
 
+### Disclosure, uncertainty and degraded states (guardrails G17, G21, G22, G6)
+- Mark AI-generated content as AI-generated in the bubble (visible label plus accessible name); keep canonical facts (record values from the API), AI explanations, AI recommendations and human decisions visually and semantically distinct
+- Never show "reviewed" / "approved" unless the API returns a review record; never render certainty the response does not carry
+- `NOT_FOUND`, `CONFLICTED`, `STALE` and `HUMAN_REQUIRED` responses render as their own states with an action (search, ask a person), not as an empty answer or a guess; "no data exists", "data unavailable" and "AI assist unavailable — continue with the standard form" are three different messages
+- Degraded, handoff and error states are announced to screen readers (web `aria-live`; Flutter `Semantics(liveRegion: true)`), keyboard reachable and meet the same WCAG 2.2 AA bar (`accessibility-audit`); the non-AI path stays usable when AI is off
+
 ### Multi-Modal Input
 - Angular: Angular CDK drag-drop for file zone; `Enter` sends, `Shift+Enter` newlines
 - Flutter: `image_picker` for attachments; `maxLines: null` for auto-expanding TextField
@@ -89,7 +99,7 @@ See `reference/quick-start.md` for entry-point wiring (Angular `ChatComponent` +
 | File | Contents |
 |------|----------|
 | `reference/quick-start.md` | Entry-point wiring for Angular ChatComponent and Flutter ChatScreen |
-| `reference/streaming-patterns.md` | Streaming UX, auto-scroll, memoization, stop controls |
+| `reference/streaming-patterns.md` | Safe markdown rendering (marked → DOMPurify, browser-tested), streaming UX, auto-scroll, memoization, stop controls |
 | `reference/context-management.md` | Token indicator, threshold logic, summarization trigger |
 | `reference/ai-error-handling.md` | Refusal, rate limit, context exceeded, timeout, hallucination flag |
 | `reference/feedback-loops.md` | Thumbs up/down, copy, regenerate — Angular & Flutter |
@@ -97,10 +107,12 @@ See `reference/quick-start.md` for entry-point wiring (Angular `ChatComponent` +
 
 ## Anti-Patterns — Hard Prohibitions
 
+- **NEVER** call `bypassSecurityTrustHtml` / any `bypassSecurityTrust*` (or set `innerHTML` directly) on model, tool or user content — `marked` does not sanitize; a prompt-injected answer becomes stored XSS
 - **NEVER** re-parse markdown on every streaming chunk — memoize with `computed()` / derived state
 - **NEVER** auto-scroll unconditionally — it steals user scroll position mid-read
 - **NEVER** display raw token counts to end users — use human-readable approximations
 - **NEVER** silently ignore AI error responses — every error must log + show user feedback
+- **NEVER** present AI output as canonical fact or as human-reviewed when it is not (G21)
 - **NEVER** hardcode colors for error/warning states — use daisyUI tokens or `colorScheme`
 - **NEVER** use constructor DI in Angular — use `inject()`
 - **NEVER** use `@Input()`/`@Output()` decorators — use `input()`, `output()`, `model()` signals

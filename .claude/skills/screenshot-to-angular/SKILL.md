@@ -1,7 +1,6 @@
 ---
 name: screenshot-to-angular
-description: "Pixel-perfect Angular component replication from a screenshot. Use when the user provides a UI screenshot and asks to replicate, clone, implement, or build it in Angular. Enforces Angular standards (daisyUI semantic classes, Tailwind scale, standalone components, signals). Triggers: screenshot to angular, replicate this screen angular, clone this UI angular, build this screen in angular, implement this design angular."
-allowed-tools: Read, Write, Edit, Bash, Glob, Grep
+description: "Replicate a UI screenshot as an Angular component."
 metadata:
   triggers: screenshot to angular, replicate screen angular, clone UI angular, pixel perfect angular, implement design angular, build this screen angular, recreate UI angular
   related-skills: angular-spa, angular-ui-patterns, ui-standards-tokens, tailwind-patterns
@@ -9,22 +8,30 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-04-04"
+  last-reviewed: "2026-04-04"
 ---
 
 ## Iron Law
 
-**NEVER output hardcoded hex colors, raw px spacing, or `NgModule`. ALL colors → daisyUI semantic classes (`bg-primary`, `text-base-content`), ALL spacing → Tailwind scale (`p-4`, `mt-2`), ALL components → standalone with `@if`/`@for` control flow, ALL state → `signal()`.**
+**NEVER output hardcoded hex colors, raw px spacing, or `NgModule`. ALL colors → the workspace UI mode's semantic tokens (daisyUI: `bg-primary`, `text-base-content`; Spartan: `bg-background`, `text-foreground`), ALL spacing → Tailwind scale (`p-4`, `mt-2`), ALL components → standalone with `@if`/`@for` control flow, ALL state → `signal()`.**
 
 # Screenshot-to-Angular Skill
 
 ## Purpose
 
-Replicate a UI screenshot as a production-ready Angular 21.x standalone component with pixel-perfect visual accuracy, compliant with Angular standards (daisyUI + Tailwind 4.x).
+Replicate a UI screenshot as a production-ready Angular 22.x standalone component with pixel-perfect visual accuracy, compliant with Angular standards (Tailwind 4.x + the workspace UI mode).
+
+First run `bash .claude/scripts/angular-ui-mode.sh detect <workspace>` and build with that mode's components (`angular-spa/reference/ui-mode-selection.md` §4): the
+daisyUI mapping below applies to `daisyui` and to the daisyUI-owned parts of `hybrid`; dialogs, menus, selects and
+popovers in `spartan`/`hybrid` use Spartan Helm.
 
 > **Scope reminder:** Confirm whether this screenshot is for a marketing/web app or a mobile app feature. If it shows app-level CRUD features (dashboards, forms, ticket management) intended for mobile, consider implementing in Flutter instead of Angular.
 
 ---
+
+### Step 0 — Project DESIGN.md (before analysing the screenshot)
+
+The screenshot owns WHAT the screen shows; the project's `DESIGN.md` owns HOW. Find it and read only the token, component and state sections this screen needs (`.claude/skills/design-system/reference/design-md-governance.md`). Map every colour, size and spacing to the project's tokens, never to the mock's raw values; reuse its shared components (and their tiers) before creating new ones. No DESIGN.md: say so, use the existing theme, invent no brand values. A value with no matching token is a gap: use the closest token and list it under "Design gaps" in the output for the human. New shared components follow `atomic-decision-tree.md` (line-1 `// Tier:`, presentational). Finish with `python3 .claude/scripts/check-design-system.py --root .`.
 
 ## Phase 1 — Screenshot Analysis (mandatory before writing code)
 
@@ -106,7 +113,7 @@ src/app/
     <reusable-component>/       ← if used 2+ times
 ```
 
-### Angular 21 Standards (zero tolerance)
+### Angular 22 Standards (zero tolerance)
 
 | Pattern | Required Instead |
 |---|---|
@@ -123,12 +130,10 @@ src/app/
 ### Component Template
 ```typescript
 import { Component, signal, input, output } from '@angular/core';
-import { CommonModule } from '@angular/common';
 
 @Component({
   selector: 'app-[name]',
-  standalone: true,
-  imports: [CommonModule],
+  imports: [], // only the directives/pipes the template uses — never CommonModule
   templateUrl: './[name].component.html',
 })
 export class [Name]Component {
@@ -143,7 +148,7 @@ export class [Name]Component {
 }
 ```
 
-### daisyUI Component Mapping
+### daisyUI Component Mapping (`daisyui` mode; `hybrid` for daisyUI-owned components)
 
 | Screenshot Element | daisyUI / Tailwind Implementation |
 |---|---|
@@ -151,7 +156,7 @@ export class [Name]Component {
 | Outlined button | `<button class="btn btn-outline btn-primary">` |
 | Ghost button | `<button class="btn btn-ghost">` |
 | Card | `<div class="card bg-base-100 shadow-md">` + `<div class="card-body">` |
-| Input | `<input class="input input-bordered w-full">` |
+| Input | `<input class="input w-full">` |
 | Navbar | `<div class="navbar bg-base-100">` |
 | Hero | `<div class="hero min-h-screen bg-base-200">` |
 | Badge | `<span class="badge badge-primary">` |
@@ -160,15 +165,16 @@ export class [Name]Component {
 | Dropdown | `<div class="dropdown">` |
 | Avatar | `<div class="avatar"><div class="w-12 rounded-full">` |
 | Divider | `<div class="divider">` OR `divide-y divide-base-300` |
-| Loading | `<span class="loading loading-spinner">` |
+| Loading | known layout: `skeleton` / `hlmSkeleton` in `role="status"`; mutation: `<span class="loading loading-spinner">` |
 
 ### Interaction Rules
 ```html
-<!-- Hover states — use Tailwind hover: prefix -->
-<button class="btn btn-primary hover:btn-primary-focus transition-colors">
+<!-- Hover states — the daisyUI 5 color class styles hover itself; there are no *-focus color classes in v5 -->
+<button class="btn btn-primary">
 
 <!-- Focus states — always include for accessibility -->
-<input class="input input-bordered focus:input-primary focus:outline-none">
+<!-- keep a visible indicator: never focus:outline-none without a replacement (WCAG 2.4.7) -->
+<input class="input focus:input-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
 
 <!-- Active/pressed state -->
 <button class="btn btn-primary active:scale-95 transition-transform">
@@ -204,12 +210,17 @@ export class [Name]Component {
 
 ## Quality Gates (check before reporting done)
 
+- [ ] `mcp__angular-cli__get_best_practices` queried with `workspacePath` (the folder holding `angular.json`) before coding; without it the tool returns generic v22 guidance
 - [ ] Zero raw hex values in template or component
 - [ ] Zero hardcoded `px`/`rem` spacing values — all Tailwind scale
 - [ ] Standalone component — no `NgModule`
 - [ ] `@if`/`@for` used — no `*ngIf`/`*ngFor`
 - [ ] `signal()` for any reactive state — no `BehaviorSubject`
 - [ ] Every interactive element has hover + focus state
+- [ ] Target size ≥ 24×24 CSS px (WCAG 2.2 AA minimum); house standard 44px
+- [ ] No daisyUI 4 classes (`input-bordered`, `*-focus` color variants); see `angular-spa/reference/daisyui-v5-components.md`
+- [ ] `/lint-design-system` run with zero violations
+- [ ] Reviewers dispatched: `ui-standards-expert` (token compliance) and `accessibility-auditor` (WCAG 2.2 AA)
 - [ ] Images use `placeholder` or `aspect-ratio` to prevent layout shift
 - [ ] Component placed in correct directory (`pages/` vs `features/` vs `shared/`)
 - [ ] Scope confirmed: this is marketing-site content, not app functionality
@@ -217,7 +228,7 @@ export class [Name]Component {
 ---
 
 ## Related Skills
-- Load `angular-spa` for full Angular 21 patterns and routing setup
+- Load `angular-spa` for full Angular 22 patterns and routing setup
 - Load `tailwind-patterns` for Tailwind 4.x utility reference
 - Load `ui-standards-tokens` for full daisyUI token reference
 - Load `frontend-design` if creative direction is needed (not pure replication)

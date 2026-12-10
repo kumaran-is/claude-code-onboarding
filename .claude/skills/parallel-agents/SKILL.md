@@ -1,7 +1,6 @@
 ---
 name: parallel-agents
-description: Multi-agent orchestration patterns for Claude Code's native Agent tool. Use when coordinating multiple specialized agents for comprehensive reviews, cross-domain feature implementation, or parallel analysis from multiple perspectives. Adapted to this workspace's 42 actual agents.
-allowed-tools: Read, Glob, Grep
+description: "Patterns for dispatching several Claude Code subagents in parallel (multi-perspective review, cross-domain features, parallel analysis) using only agents that exist in .claude/agents/. Use when coordinating 2+ agents. Plan-driven sequential work → subagent-driven-development."
 metadata:
   triggers: comprehensive review, multi-perspective analysis, parallel agents, orchestrate agents, coordinate agents, run multiple agents, full audit, cross-domain implementation
   related-skills: subagent-driven-development, multi-agent-patterns, multi-agent-brainstorming, architecture-design
@@ -9,12 +8,12 @@ metadata:
   role: architect
   scope: design
   output-format: report
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
 
-**USE THIS WORKSPACE'S ACTUAL AGENTS — never reference placeholder agents (security-auditor, backend-specialist) that don't exist here; always dispatch from the 42 agents in .claude/agents/**
+**USE THIS WORKSPACE'S ACTUAL AGENTS — never reference placeholder agents (security-auditor, backend-specialist) that don't exist here; always dispatch from the agents that exist in .claude/agents/ (check with `ls .claude/agents`)**
 
 **Explanation:** Dispatching a non-existent agent silently fails. Every agent name in this skill maps to a real .md file in .claude/agents/.
 
@@ -51,23 +50,23 @@ Load `references/workspace-agent-catalog.md` for full descriptions. Quick refere
 | `security-reviewer` | Security | OWASP Top 10, input validation, secret scanning |
 | `threat-modeling-expert` | Security | STRIDE analysis, attack trees, security architecture |
 | `silent-failure-hunter` | Error Handling | Swallowed exceptions, missing error states |
-| `spring-reactive-reviewer` | Java/Spring | Reactive correctness, Resilience4j, R2DBC |
+| `spring-boot-reviewer` | Java/Spring | Reactive correctness, Resilience4j, R2DBC |
 | `nestjs-reviewer` | NestJS | Module correctness, JWT, Prisma patterns |
 | `riverpod-reviewer` | Flutter | Provider types, ref usage, AsyncValue handling |
 | `agentic-ai-reviewer` | LangGraph | Graph correctness, guardrails, cost, production readiness |
 | `postgresql-database-reviewer` | PostgreSQL | Query optimization, schema, security, performance |
 | `pgvector-schema-reviewer` | pgvector | Vector schema, index alignment, embedding model |
 | `weaviate-schema-reviewer` | Weaviate | Collection definition, vectorizer, multi-tenancy |
-| `rag-pipeline-reviewer` | RAG | Chunking, model pinning, reranking, error handling |
-| `accessibility-auditor` | Accessibility | WCAG 2.1, Semantics, focus management |
+| `rag-implementation-reviewer` | RAG | Chunking, model pinning, reranking, error handling |
+| `accessibility-auditor` | Accessibility (web + Flutter) | WCAG 2.2 AA, semantics, focus management |
 | `ui-standards-expert` | UI/UX | Design tokens, theming, touch targets |
 | `flutter-security-expert` | Flutter | Secure storage, certificate pinning, GDPR |
 | `dedup-code-agent` | Tech Debt | Duplication, unused code, dependency bloat |
 | `plan-challenger` | Planning | Adversarial plan review (5 attack dimensions) |
-| `output-evaluator` | Quality Gate | LLM-as-Judge: APPROVE / NEEDS_REVIEW / REJECT |
+| `output-evaluator` | Advisory check | LLM-as-Judge pre-commit verdict (advisory, not a merge gate) |
 | `pr-test-analyzer` | Testing | Behavioral coverage gaps, critical paths |
 | `architect` | Architecture | C4 diagrams, API contracts, ADRs |
-| `java-spring-api` | Java | Spring Boot WebFlux implementation |
+| `java-spring-api` | Java | Spring Boot 4.2 implementation (MVC default, WebFlux when justified) |
 | `nestjs-api` | NestJS | NestJS modules, controllers, services |
 | `python-dev` | Python | FastAPI services, async patterns |
 | `flutter-mobile` | Flutter | Cross-platform mobile features |
@@ -80,7 +79,7 @@ Load `references/workspace-agent-catalog.md` for full descriptions. Quick refere
 | `frontend-design` | Design | Landing pages, dashboards, visual identity |
 | `a2ui-angular` | A2UI | Agent-to-User Interface Angular renderers |
 | `mobile-developer` | React Native | React Native, native iOS/Android, Fastlane |
-| `browser-testing` | Testing | Chrome DevTools, E2E flows, performance |
+| `browser-testing` | Testing | Web targets only: Chrome DevTools, E2E flows, performance (Flutter mobile E2E = Maestro via `flutter-mobile`) |
 | `error-detective` | Debugging | Log analysis, stack traces, root cause |
 | `comment-analyzer` | Documentation | Comment accuracy vs implementation |
 | `code-simplifier` | Refactoring | Complexity reduction, over-engineering |
@@ -94,6 +93,8 @@ Load `references/workspace-agent-catalog.md` for full descriptions. Quick refere
 ---
 
 ## Orchestration Patterns
+
+`TeamCreate` is not offered in every session; without it dispatch plain sub-agents in parallel.
 
 Load `references/orchestration-patterns.md` for full pattern details.
 
@@ -119,8 +120,9 @@ Parallel:
   security-reviewer     → security findings
   [stack reviewer]      → framework correctness
   pr-test-analyzer      → test coverage gaps
-Sequential:
-  output-evaluator      → APPROVE / NEEDS_REVIEW / REJECT verdict
+Then:
+  synthesis             → APPROVE / NEEDS_REVIEW / BLOCK per the Review Severity Policy
+  output-evaluator      → optional advisory opinion only (not a merge gate)
 ```
 
 ### Pattern 3: Full Flutter Feature
@@ -128,19 +130,14 @@ Sequential:
 ```
 riverpod-reviewer         → state management
 flutter-security-expert   → secure storage, GDPR
-accessibility-auditor     → WCAG 2.1
+accessibility-auditor     → WCAG 2.2 AA (web + Flutter)
 ui-standards-expert       → design tokens, touch targets
 silent-failure-hunter     → error handling in async code
 ```
 
 ### Pattern 4: Agentic AI System Review
 
-```
-agentic-ai-reviewer       → graph correctness, guardrails
-security-reviewer         → prompt injection, input validation
-rag-pipeline-reviewer     → chunking, model pinning (if RAG used)
-silent-failure-hunter     → tool error handling
-```
+Pick reviewers from `.claude/SKILLS_GUIDE.md` → "Reviewer agents by domain" (it is the only routing table). AI, LLM, RAG and agent code needs `ai-security-reviewer` for prompt injection; ADK code uses `adk-reviewer`; Python uses `python-reviewer`.
 
 ---
 
@@ -176,7 +173,7 @@ After all agents complete:
 ## Constraints
 
 ### MUST DO
-- Only dispatch agents that exist in `.claude/agents/` (42 agents listed in catalog above)
+- Only dispatch agents that exist in `.claude/agents/` (the catalog above is a subset; `ls .claude/agents` is authoritative)
 - Pass explicit context to every agent — agents do NOT inherit CLAUDE.md or conversation history
 - Produce a single synthesized report, not separate outputs per agent
 - Include test coverage review (pr-test-analyzer) for any code-modifying orchestration

@@ -1,6 +1,6 @@
 ---
-name: validate-changes
 description: Evaluate staged git changes with the output-evaluator agent (LLM-as-a-Judge) before committing. Returns APPROVE / NEEDS_REVIEW / REJECT with scores and specific issues.
+argument-hint: "[focus]"
 ---
 
 # Validate Changes Before Commit
@@ -76,6 +76,9 @@ How to proceed?
 ```
 
 ## When to use
+
+Advisory only: `output-evaluator` is an LLM judge (probabilistic). An APPROVE never replaces `/verify` exit codes or reviewer-agent verdicts; use `/review-code` for stack reviewers and `/verify pre-commit` for the deterministic gate.
+
 
 - After significant code changes before committing
 - Changes touching security-sensitive code (auth, tokens, DB)

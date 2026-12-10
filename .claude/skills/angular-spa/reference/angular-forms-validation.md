@@ -1,6 +1,10 @@
 # Angular Forms Validation
 
-Angular 21+ validation patterns, error messages, and accessibility for forms using daisyUI 5.5.5 + TailwindCSS 4.x.
+Angular 22+ validation patterns, error messages, and accessibility for forms using daisyUI 5.8.2 + Tailwind CSS 4.3.5.
+
+> **Scope:** validator examples target typed reactive forms (`FormBuilder`, `Validators`) and are for existing
+> reactive-forms code. New forms use Signal Forms (`@angular/forms/signals`, stable in v22) with `[formField]` and
+> schema validators: `angular/references/signal-forms.md`.
 
 ---
 
@@ -26,18 +30,16 @@ This prevents "angry forms" (errors before user finishes typing) while ensuring 
 | **On Blur** | Standard data-entry forms (recommended default) | `fb.group({...}, { updateOn: 'blur' })` |
 | **On Change** | Real-time constraint enforcement (password strength) | `fb.group({...}, { updateOn: 'change' })` |
 | **Debounced** | Async validation (username availability check) | `updateOn: 'change'` + `debounceTime(300)` on `valueChanges` |
-| **Progressive** | Complex long forms | Start with blur; add `.valueChanges` listener after first error per field |
+| **Progressive** | Complex long forms | Default `updateOn: 'change'`; show a field's error only once it is `touched` |
 
 ### Progressive Enhancement Implementation
 
+No subscription is needed: validators already run on every change, so gate only the *display* on `touched`. Never call `updateValueAndValidity()` inside that control's own `valueChanges`: it emits again and recurses until the stack overflows.
+
 ```typescript
-setupProgressiveValidation(): void {
-  Object.keys(this.form.controls).forEach(key => {
-    const ctrl = this.form.get(key)!;
-    ctrl.valueChanges.subscribe(() => {
-      if (ctrl.touched) ctrl.updateValueAndValidity();
-    });
-  });
+protected hasError(field: string): boolean {
+  const control = this.form.get(field);
+  return !!control && control.invalid && control.touched; // silent until first blur, then live
 }
 ```
 
@@ -89,11 +91,11 @@ Every form element must satisfy all of the following:
   [attr.aria-invalid]="hasError('email')"
   [attr.aria-describedby]="hasError('email') ? 'email-error' : null"
   aria-required="true"
-  class="input input-bordered" />
+  class="input" />
 
 <!-- role="alert" triggers immediate screen reader announcement -->
 @if (hasError('email')) {
-  <span id="email-error" class="label-text-alt text-error" role="alert">
+  <span id="email-error" class="label text-error" role="alert">
     Email must include @ symbol (e.g., name@example.com)
   </span>
 }
@@ -134,14 +136,17 @@ export class MyFormComponent {
 Use for server-side uniqueness checks (username, email).
 
 ```typescript
+// src/app/shared/validators/unique-email.validator.ts
 import { AbstractControl, AsyncValidatorFn, ValidationErrors } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { inject } from '@angular/core';
 import { Observable, of } from 'rxjs';
+import { Logger } from '../../core/logging/logger';
 import { map, catchError, debounceTime, switchMap, first } from 'rxjs/operators';
 
 export function uniqueEmailValidator(): AsyncValidatorFn {
   const http = inject(HttpClient);
+  const logger = inject(Logger);
 
   return (control: AbstractControl): Observable<ValidationErrors | null> => {
     if (!control.value) return of(null);
@@ -151,7 +156,13 @@ export function uniqueEmailValidator(): AsyncValidatorFn {
       switchMap(value =>
         http.get<{ available: boolean }>(`/api/check-email?email=${encodeURIComponent(value)}`).pipe(
           map(res => res.available ? null : { emailTaken: true }),
-          catchError(() => of(null)) // network failure: allow — server validates on submit
+          // The check itself failed: log it and return a distinct error instead of reporting the address as
+          // available. The control stays invalid (submit blocked) until a retry succeeds; the server still
+          // enforces uniqueness on submit.
+          catchError((error: unknown) => {
+            logger.error('uniqueEmailValidator: availability check failed', { error });
+            return of({ emailCheckUnavailable: true });
+          })
         )
       ),
       first()
@@ -166,6 +177,7 @@ export function uniqueEmailValidator(): AsyncValidatorFn {
 **Error message for async validator:**
 ```typescript
 if (c.errors?.['emailTaken']) return 'This email is already registered — try signing in instead';
+if (c.errors?.['emailCheckUnavailable']) return 'We could not check this email right now. Try again in a moment.';
 ```
 
 ---

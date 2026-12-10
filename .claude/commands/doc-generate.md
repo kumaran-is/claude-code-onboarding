@@ -3,7 +3,6 @@ description: Generate comprehensive documentation from existing code — API spe
   architecture diagrams, README, docstrings, and CI/CD doc pipeline. Orchestrates
   existing skills and agents.
 argument-hint: "[path or service name, e.g. 'src/' or 'nestjs-api']"
-allowed-tools: Bash, Read, Glob, Grep, Write, Edit
 disable-model-invocation: true
 ---
 
@@ -16,7 +15,7 @@ Target: `$ARGUMENTS` (default: current directory).
 ## Step 1: Detect project type
 
 ```bash
-TARGET="${ARGUMENTS:-.}"
+TARGET="$ARGUMENTS"; [ -n "$TARGET" ] || TARGET="."   # `${ARGUMENTS:-.}` is never substituted by Claude Code
 HAS_JAVA=false; HAS_NODE=false; HAS_PYTHON=false; HAS_FLUTTER=false
 
 [ -f "$TARGET/pom.xml" ] && HAS_JAVA=true && echo "Java/Spring detected"
@@ -46,6 +45,8 @@ Dispatch `mermaid-expert` agent to create a system diagram from the project stru
 - Produce a `graph TB` diagram showing components and data flows
 
 Output to `docs/diagrams/[detected-service-name]-architecture.md`.
+
+Keep existing diagrams current: a diagram's file name starts with the folder it describes (`src/auth/` → `docs/diagrams/auth-flow.md`). When a change touches files under a folder that already has a diagram, update that diagram in the same change, not in a follow-up. A new service, flow or integration with no diagram gets `docs/diagrams/<feature>-flow.md` (Mermaid).
 
 ## Step 4: README
 

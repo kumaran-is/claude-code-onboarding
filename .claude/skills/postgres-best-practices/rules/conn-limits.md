@@ -44,10 +44,11 @@ select count(*), state from pg_stat_activity group by state;
 ### Full Configuration Template
 
 ```sql
--- PostgreSQL connection and timeout configuration (ALTER SYSTEM = persistent, survives restart)
--- Run as superuser, then reload: SELECT pg_reload_conf();
+-- PostgreSQL connection and timeout configuration (ALTER SYSTEM = persistent, server-wide)
+-- ALTER SYSTEM needs superuser and changes every database on the server: on a shared or production server
+-- get approval first (managed services use their flags / parameter groups instead).
 
--- Connection limits
+-- Connection limits (these two take effect only after a restart)
 ALTER SYSTEM SET max_connections = '100';  -- default 100; use PgBouncer for >100 app connections
 ALTER SYSTEM SET superuser_reserved_connections = '3';  -- reserve for emergency admin access
 
@@ -55,16 +56,16 @@ ALTER SYSTEM SET superuser_reserved_connections = '3';  -- reserve for emergency
 ALTER SYSTEM SET work_mem = '4MB';  -- default 4MB; tune per query, not globally
 ALTER SYSTEM SET maintenance_work_mem = '64MB';  -- for VACUUM, CREATE INDEX
 
--- Timeout settings (prevent runaway queries and idle transactions)
-ALTER SYSTEM SET statement_timeout = '30s';  -- kill queries running longer than 30s
-ALTER SYSTEM SET lock_timeout = '10s';  -- fail fast if waiting for lock > 10s
-ALTER SYSTEM SET idle_in_transaction_session_timeout = '60s';  -- kill idle transactions
+-- Timeouts: set them on the APPLICATION role, never server-wide, where they would also kill
+-- migrations, index builds, backups and maintenance. Apply through a migration.
+ALTER ROLE app_user SET statement_timeout = '30s';  -- kill queries running longer than 30s
+ALTER ROLE app_user SET lock_timeout = '10s';  -- fail fast if waiting for lock > 10s
+ALTER ROLE app_user SET idle_in_transaction_session_timeout = '60s';  -- kill idle transactions
 
--- Apply without restart:
+-- Reload (applies work_mem and maintenance_work_mem; role settings apply to new sessions):
 SELECT pg_reload_conf();
 
--- Verify applied:
-SHOW max_connections;
+-- Verify, connected as app_user:
 SHOW statement_timeout;
 SHOW lock_timeout;
 ```

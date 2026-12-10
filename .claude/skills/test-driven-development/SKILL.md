@@ -1,7 +1,6 @@
 ---
 name: test-driven-development
-description: Use when implementing new features or logic that requires tests — before writing implementation code. Covers Red-Green-Refactor cycle, stack-specific test patterns, test naming conventions, and mocking. Triggers: "write tests first", "TDD", "test-driven", "failing test", "red-green-refactor", "how do I test X".
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash
+description: "TDD: write a failing test first, even for an inline snippet or one-line change. Red-Green-Refactor, naming, mocking."
 metadata:
   triggers: TDD, test-driven, write tests first, failing test, red-green-refactor, test first, unit test, TDD cycle
   related-skills: systematic-debugging, verification-before-completion, code-reviewer
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: testing
   output-format: code
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-11-29"
 ---
 
 # Test-Driven Development
@@ -34,16 +33,23 @@ Write the test. Run it. See it fail (RED). Then implement until it passes (GREEN
 
 ## Red-Green-Refactor Cycle
 
-```
-RED   -> Write a test that FAILS for the right reason
-         Run it. Confirm it fails. If it passes without code -> test is wrong.
+Evidence protocol: [reference/red-green-evidence.md](reference/red-green-evidence.md). Classifier: `python3 .claude/skills/test-driven-development/scripts/check-tdd-evidence.py --classify /tmp/tdd-red.log`.
 
-GREEN -> Write the MINIMUM code to make the test pass
-         No extras. No "while I'm here" additions.
-
-REFACTOR -> Clean up code without changing behavior
-            Run tests again. Must still pass.
 ```
+RED   -> Write a test that FAILS for the expected behavioral reason.
+         Run the stack command. Classify the log (behavioral | compile |
+         configuration | environment). Only behavioral RED counts.
+         Compile/config/environment failures are not a failing test.
+
+GREEN -> Write the MINIMUM code to make that assertion pass.
+         Re-run the same command. Exit 0. Zero executed is not GREEN.
+
+REFACTOR -> Clean up without changing approved behavior.
+            Re-run task tests and the relevant regression set (`/verify`,
+            `/test-partner` when user-visible). Record the command output.
+```
+
+Do not delete a working diff and restart because tests were written after the fact. Do not substitute Playwright for Flutter Android/iOS (Maestro) or a generic `npm test` for the stack command.
 
 > For verifying regression tests are genuine (not vacuous): see `verification-before-completion` Red-Green protocol.
 > For TDD during bug investigation: see `systematic-debugging` Phase 4 — Create Failing Test Case.
@@ -56,7 +62,7 @@ Pattern: `test_<what>_<when>_<expected>` (or `should_<expected>_when_<condition>
 # Java
 @Test void createUser_withDuplicateEmail_throwsConflictException()
 
-# NestJS/Jest
+# NestJS, Angular, React (Vitest)
 it('should throw ConflictException when email already exists', ...)
 
 # Python/pytest
@@ -70,16 +76,41 @@ test('createUser throws ConflictException when email is duplicate', ...)
 
 | Stack | Reference File | Load When |
 |-------|---------------|-----------|
-| Java 21 / Spring Boot WebFlux | `references/tdd-patterns-java.md` | Writing tests for Spring Boot, WebFlux, reactive Java |
-| NestJS 11 / TypeScript | `references/tdd-patterns-nestjs.md` | Writing tests for NestJS, TypeScript, Fastify |
+| Java 25 / Spring Boot 4.2 | `references/tdd-patterns-java.md` | Writing tests for Spring Boot (WebFlux samples; MVC pointer), reactive Java |
+| NestJS 12 / TypeScript | `references/tdd-patterns-nestjs.md` | Writing tests for NestJS, TypeScript, Fastify |
+| MCP server / Node 26 TypeScript | `../mcp-builder/reference/node-mcp-advanced.md` (Testing and conformance), `../mcp-builder/reference/evaluation-criteria.md` (deterministic gate) | Writing vitest tests that call tools through a real SDK `Client` (never a mocked transport), plus a negative per tool |
 | Python 3.14 / FastAPI | `references/tdd-patterns-python.md` | Writing tests for FastAPI, Pydantic, async Python |
 | Flutter / Dart | `references/tdd-patterns-flutter.md` | Writing tests for Flutter widgets, Riverpod providers, Dart |
+| Angular 22 | `../angular-spa/reference/testing-vitest.md` | Writing `ng test` (Vitest) component and service tests |
+| React 19 | `../react-spa/reference/testing.md` | Writing Vitest + React Testing Library tests |
 
 ## Quick Checklist
 
 Before claiming a test is real:
-- [ ] Test FAILED before implementation (you saw the red output)
-- [ ] Test PASSES after implementation (you saw the green output)
+- [ ] Test FAILED before implementation for the expected behavioral reason (classifier: `behavioral`, not compile/configuration/environment)
+- [ ] Test PASSES after implementation (you saw the green output and a non-zero executed count)
 - [ ] Test name describes behavior, not implementation
 - [ ] One assertion per logical outcome (not 10 assertions in one test)
 - [ ] Mocks are used for external dependencies only (not to avoid writing logic)
+- [ ] You did not delete the diff to "start over" — Superpowers-style delete-and-restart is forbidden here
+
+## Common Rationalizations
+
+| Excuse | Reality |
+|--------|---------|
+| "The snippet is pasted inline and the change is a one-liner" | Inline snippets still change behavior. Write the failing test first. |
+| "No time for TDD on an obvious fix" | Obvious fixes still need RED then GREEN. |
+| "I'll add tests after it works" | That is not TDD. Red first. |
+
+## Red Flags
+
+- Editing production code with no new failing test
+- Skipping TDD because the snippet was pasted or the change looked small
+- Deleting a test because it failed
+
+## Verify
+
+Evidence, not intent:
+- [ ] RED: the new test failed for the named behavior before the change
+- [ ] GREEN: the same test passed after the change (non-zero executed count)
+- [ ] Did not skip TDD because the snippet was inline or the fix looked obvious

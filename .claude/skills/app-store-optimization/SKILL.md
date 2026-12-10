@@ -1,7 +1,6 @@
 ---
 name: app-store-optimization
-description: Complete App Store Optimization (ASO) toolkit for keyword research, metadata optimization, competitor analysis, A/B test planning, review sentiment analysis, ASO health scoring, and launch readiness for Apple App Store and Google Play Store. Load BEFORE the iOS or Android release workflow to optimize the store listing. Triggers: "ASO", "app store optimization", "keyword research", "app store listing", "metadata optimize", "competitor analysis", "app store keywords", "ASO score", "review sentiment", "localization strategy", "store listing", "A/B test icon", "launch checklist ASO".
-allowed-tools: Bash, Read, Write
+description: "App Store / Google Play listing optimisation (ASO): keyword research, metadata, competitor and review analysis, A/B test planning, ASO score, launch checklist. Use before a store release or when the user says ASO, store listing or app keywords. Not for uploading builds (asc-release-flow, gpd-release-flow)."
 metadata:
   triggers: ASO, app store optimization, keyword research, app store listing, metadata optimize, competitor analysis, app store keywords, ASO score, review sentiment, localization strategy, store listing, A/B test icon, launch checklist ASO, app description, app title optimize
   related-skills: asc-submission-health, asc-release-flow, gpd-submission-health, gpd-release-flow, changelog-generator, mobile-design
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: optimization
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # App Store Optimization (ASO)
@@ -18,7 +17,11 @@ last-reviewed: "2026-03-15"
 
 **NO STORE SUBMISSION WITHOUT COMPLETING ASO HEALTH CHECK FIRST — TARGET SCORE ≥ 70/100**
 
-Run `aso_scorer.py` before any first App Store or Play Store submission. A low score wastes review queue time and launch momentum.
+Which score the 70 applies to depends on the app's state:
+- **First submission (not yet live):** `ASOScorer().score_metadata_quality(metadata)` only. There are no ratings, rankings or conversion data yet; never invent them.
+- **Live app:** `ASOScorer().calculate_overall_score(...)` with real store data.
+
+The scripts are Python modules: import and call them (`aso_scorer.py` has no command line).
 
 ## When to Use
 
@@ -32,7 +35,7 @@ Run `aso_scorer.py` before any first App Store or Play Store submission. A low s
 
 | Field | Apple App Store | Google Play |
 |-------|----------------|-------------|
-| Title | 30 chars | 50 chars |
+| Title | 30 chars | 30 chars |
 | Subtitle / Short description | 30 chars (subtitle) | 80 chars |
 | Promotional text | 170 chars (editable without update) | — |
 | Full description | 4,000 chars | 4,000 chars |
@@ -80,7 +83,7 @@ Use aso_scorer.py to:
     Conversion Metrics     (0–25): impression-to-install rate
 - Generate prioritized action list
 ```
-**Gate**: Score ≥ 70 before proceeding to submission.
+**Gate**: ≥ 70 before submission (metadata score for a first launch, overall score for a live app; see Iron Law).
 
 ### Step 5 — A/B Test Plan (icon + screenshots)
 ```
@@ -127,9 +130,9 @@ Use launch_checklist.py to:
 
 | Script | Purpose | Key function |
 |--------|---------|-------------|
-| `keyword_analyzer.py` | Keyword scoring and research | `analyze_keyword()`, `find_long_tail()` |
+| `keyword_analyzer.py` | Keyword scoring and research | `analyze_keyword()`, `find_long_tail_opportunities()` |
 | `metadata_optimizer.py` | Title/description/keyword field | `optimize_title()`, `optimize_keyword_field()` |
-| `competitor_analyzer.py` | Competitor keyword + asset analysis | `get_top_competitors()`, `identify_gaps()` |
+| `competitor_analyzer.py` | Competitor keyword + asset analysis | `compare_competitors()`, `identify_gaps()` |
 | `aso_scorer.py` | 0–100 ASO health score | `calculate_overall_score()`, `generate_recommendations()` |
 | `ab_test_planner.py` | A/B test design + significance | `design_test()`, `calculate_sample_size()` |
 | `localization_helper.py` | Multi-market localization | `identify_target_markets()`, `calculate_localization_roi()` |
@@ -153,17 +156,25 @@ They are different layers — both are required before a production submission.
 
 ## Anti-Patterns
 
-- **Don't skip the ASO health check before submission.** Running `aso_scorer.py` after submission wastes review queue time — the gate is pre-submission.
+- **Don't skip the ASO health check before submission.** Scoring after submission wastes review queue time — the gate is pre-submission.
 - **Don't use the same keywords in both the title and the Apple keyword field.** Duplicate keywords waste the 100-character limit; keywords in the title already get indexed.
 - **Don't directly translate metadata between locales.** Keyword intent differs by market — use `localization_helper.py` for locale-specific keyword research, not machine translation.
 - **Don't run A/B tests without confirming statistical significance first.** Use `ab_test_planner.py` to calculate required impressions before declaring a winner.
 
 ## Verify
 
-After running `aso_scorer.py`, confirm:
-- Score output shows ≥ 70/100 before proceeding to submission.
-- All character limits validated: `metadata_optimizer.py` must exit without limit warnings.
-- Apple keyword field: run `grep "," <keyword_field>` to confirm no spaces after commas and no duplicates with the title.
+From the repository root:
+
+```bash
+# Gate score. First launch: metadata only (exit 1 below 70)
+PYTHONPATH=.claude/skills/app-store-optimization python3 -B -c 'import json,sys; from aso_scorer import ASOScorer; s=ASOScorer().score_metadata_quality(json.load(open(sys.argv[1]))); print(s); sys.exit(s < 70)' metadata-metrics.json
+
+# Character limits and Apple keyword-field rules (exit 1 on any violation)
+python3 -B .claude/skills/app-store-optimization/metadata_optimizer.py apple listing.json
+```
+
+- `metadata-metrics.json`: `title_keyword_count`, `title_length`, `description_length`, `description_quality` (0–1), `keyword_density` (percent), measured from the actual listing.
+- `listing.json`: the real field values (`title`, `subtitle`, `keywords`, ...; Google: `title`, `short_description`, `full_description`).
 
 ## Limitations
 
@@ -178,4 +189,4 @@ After running `aso_scorer.py`, confirm:
 |--------|--------------|---------|
 | Apple App Store guidelines | `WebFetch` apple.com/app-store/review/guidelines | Current metadata requirements |
 | Google Play policy | `WebFetch` play.google.com/console/about/guides | Current Play Store requirements |
-| ASO scripts | Read scripts in this skill directory | Run analysis functions |
+| ASO scripts | Read scripts in this skill directory | Import and call analysis functions |

@@ -2,6 +2,8 @@
 
 Visual polish patterns for modern Flutter (2025/2026) — glassmorphism, premium cards, theming, and gradient accents.
 
+> Radii, alphas and sizes below are literal for readability. In a project with design tokens, replace them with token constants (see [ui-design-tokens.md](../../ui-standards-tokens/reference/ui-design-tokens.md)). `Color.withOpacity` is deprecated (precision loss); use `withValues(alpha: ...)`. Restraint beats effects: use glass/gradients sparingly (at most one gradient surface per screen) and never as the only carrier of information.
+
 ## Glassmorphism with BackdropFilter
 
 ```dart
@@ -26,10 +28,10 @@ class GlassCard extends StatelessWidget {
         filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
         child: Container(
           decoration: BoxDecoration(
-            color: colorScheme.surface.withOpacity(opacity),
+            color: colorScheme.surface.withValues(alpha: opacity),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: colorScheme.outline.withOpacity(0.2),
+              color: colorScheme.outline.withValues(alpha: 0.2),
             ),
           ),
           child: child,
@@ -62,14 +64,14 @@ class PremiumCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: colorScheme.shadow.withOpacity(0.08),
+            color: colorScheme.shadow.withValues(alpha: 0.08),
             blurRadius: 24,
             offset: const Offset(0, 8),
           ),
         ],
         border: isPremium
             ? Border.all(
-                color: colorScheme.primary.withOpacity(0.3),
+                color: colorScheme.primary.withValues(alpha: 0.3),
                 width: 1.5,
               )
             : null,
@@ -191,6 +193,17 @@ ThemeData darkTheme() => ThemeData(
 final appColors = Theme.of(context).extension<AppColors>()!;
 Container(color: appColors.success)
 ```
+
+## Mobile platform UX (UIUX-31–36; evidence is Maestro on a device or simulator, never a browser)
+
+APIs verified against api.flutter.dev this session; principles: `design-system/reference/ux-principles-core.md` §Platform.
+
+- **Reach (31).** Put the primary continue/confirm action in a bottom-anchored region inside `SafeArea`; with large text it must stay reachable (scroll the content, not the action) and keep a ≥ 48 dp target. Verify one-handed on a device in each supported orientation; offer an equivalent control higher up when needed.
+- **Platform adaptivity (32).** Share tokens; let the platform own back, sheet dismissal, scroll physics and system dialogs (`PopScope` for back handling, adaptive widgets where the control differs). Do not hand-build a back gesture. Test Android back and the iOS edge-swipe on key flows.
+- **Gestures (33).** A swipe/drag/long-press action always has a visible control or an accessibility action: `Semantics(customSemanticsActions: {CustomSemanticsAction(label: ...): onAction})`. Never claim the system edge-back region or conflict with scrolling.
+- **Haptics (34).** One small vocabulary wrapped in a single service: `HapticFeedback.selectionClick()` for selection, `lightImpact()` for confirmation. Called only after a confirmed result, gated by the user's setting, never the sole feedback.
+- **Edge-to-edge (35).** Enable once at the shell (`SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge)`; confirm the Android target-SDK behaviour for your build before relying on it) and set bar icon contrast per theme. Insets have ONE owner: the shell/`Scaffold` consumes `MediaQuery.viewPaddingOf` for bars and `MediaQuery.viewInsetsOf(context)` (rebuilds only when the keyboard changes) for the keyboard; feature widgets do not re-apply them. Decorative media may extend behind bars; controls do not. Test with the keyboard open on the smallest supported device.
+- **Offline (36).** `flutter-offline-*.md` and `interaction-contracts.md` §6d own behaviour; the UI shows only states that exist (offline, pending sync, saved on this device) and never "offline" for a domain error.
 
 ## Gradient Accent Decorations
 

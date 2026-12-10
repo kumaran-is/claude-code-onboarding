@@ -4,6 +4,8 @@
 
 This document provides guidance on creating comprehensive evaluations for MCP servers. Evaluations test whether LLMs can effectively use your MCP server to answer realistic, complex questions using only the tools provided.
 
+These question sets are the **trajectory layer** (L5) of the five-layer tool eval. They never replace the deterministic layers: protocol contract, schema validity, authorization + isolation and security run first, per tool, and an LLM judge never decides an authorization or isolation result (`eval-guide/reference/mcp-eval-patterns.md`).
+
 ### Evaluation Requirements
 - Create 10 human-readable questions
 - Questions must be READ-ONLY, INDEPENDENT, NON-DESTRUCTIVE
@@ -180,13 +182,13 @@ from deepeval.test_case import LLMTestCase, ConversationalTestCase, Turn
 from deepeval.metrics import MCPUseMetric, MCPTaskCompletionMetric
 
 # Single-turn evaluation
-def test_vendor_search_tool_use():
+def test_product_search_tool_use():
     test_case = LLMTestCase(
-        input="Find plumbers within 10 miles of property 42",
+        input="Find waterproof boots under $150 for customer 42",
         actual_output=agent_response,
         tools_called=agent_tool_calls,          # list of {name, args} dicts
         expected_tools=[
-            {"name": "search_vendors", "args": {"trade": "plumber", "property_id": "42", "radius_miles": 10}}
+            {"name": "search_products", "args": {"query": "waterproof boots", "max_price": 150, "customer_id": "42"}}
         ]
     )
     metric = MCPUseMetric(threshold=0.7)
@@ -198,17 +200,17 @@ def test_checkout_workflow():
     test_case = ConversationalTestCase(
         turns=[
             Turn(
-                input="I need to book a plumber for property 42",
+                input="I want to order the waterproof boots for customer 42",
                 actual_output=agent_turn_1_response,
                 tools_called=turn_1_tool_calls
             ),
             Turn(
-                input="Schedule for next Tuesday at 2pm",
+                input="Deliver them next Tuesday",
                 actual_output=agent_turn_2_response,
                 tools_called=turn_2_tool_calls
             ),
             Turn(
-                input="Confirm the booking",
+                input="Confirm the order",
                 actual_output=agent_turn_3_response,
                 tools_called=turn_3_tool_calls
             )
@@ -225,9 +227,9 @@ Every MCP server eval suite must include these four edge case categories:
 
 | Category | Example | Why It Matters |
 |----------|---------|----------------|
-| **Abbreviations** | "AC unit" instead of "air conditioning unit" | Agent must map informal language to correct tool params |
-| **Disambiguation** | "Fix the leak" — roof or plumbing? | Agent must ask or infer from context rather than guessing |
-| **Implicit context** | "Same property as last time" in multi-turn | Agent must carry forward session context correctly |
+| **Abbreviations** | "PO" instead of "purchase order" | Agent must map informal language to correct tool params |
+| **Disambiguation** | "Cancel it" — the order or the subscription? | Agent must ask or infer from context rather than guessing |
+| **Implicit context** | "Same address as last time" in multi-turn | Agent must carry forward session context correctly |
 | **Format preferences** | "Next Friday" instead of ISO date | Agent must normalize before passing to tools |
 
 ### Eval Suite Structure
@@ -255,3 +257,58 @@ results = evaluate(eval_cases, metrics=[
 ```
 
 **Minimum bar:** 7 test cases (3 happy path + 4 edge case categories). Add workflow tests when your server supports multi-step operations.
+
+## Deterministic Gate Before LLM Evals (TypeScript servers)
+
+LLM evals are slow and probabilistic; run them only after the deterministic layer is green. Verified 2026-11-23 against Node 26.13.1, TypeScript 6.0.3, vitest 5.1.1, @vitest/coverage-v8 5.1.1, eslint 10.15.0, typescript-eslint 8.74.0 and prettier 3.10.1 (every row also failed on a planted violation: see [production-deployment-docker.md](production-deployment-docker.md) §0).
+
+```typescript
+// vitest.config.ts: tests call the server through a real @modelcontextprotocol/client Client (no mocked transport)
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    include: ['test/**/*.test.ts'],
+    environment: 'node',
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.ts'],
+      exclude: ['src/stdio.ts', 'src/http.ts'], // process entry points: covered by the /verify MCP block and the image smoke test
+      reporter: ['text', 'json-summary'],
+      thresholds: { lines: 80, functions: 80, branches: 70, statements: 80 },
+    },
+  },
+});
+```
+
+```javascript
+// eslint.config.js (flat config)
+// @ts-check
+import js from '@eslint/js';
+import prettier from 'eslint-config-prettier';
+import { defineConfig } from 'eslint/config';
+import globals from 'globals';
+import tseslint from 'typescript-eslint';
+
+export default defineConfig(
+  { ignores: ['dist/', 'coverage/'] },
+  js.configs.recommended,
+  tseslint.configs.strictTypeChecked,
+  {
+    languageOptions: {
+      globals: globals.node,
+      parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      'no-console': 'error', // stdout belongs to the stdio transport; log with pino to stderr
+      '@typescript-eslint/no-floating-promises': 'error',
+    },
+  },
+  { files: ['**/*.js'], extends: [tseslint.configs.disableTypeChecked] },
+  prettier,
+);
+```
+
+- `vitest run` exits 0 when every test is skipped: gate on the executed count (`--reporter=json` + the count check in `node-ci-and-observability.md` §4, or `/verify full`, which fails "executed 0").
+- Under `exactOptionalPropertyTypes: true`, passing Fastify's `req.raw` to `toNodeHandler` (`@modelcontextprotocol/node` 2.1.2) fails with TS2379 (`method?: string` vs `string | undefined`); leave the flag off or cast at that one call.
+- Inspector CLI as a scripted check (no browser). Current pin: `npx -y @modelcontextprotocol/inspector@2.18.0 --cli node dist/stdio.js --method tools/call --tool-name <tool> --tool-arg key=value` (GHSA-2mr9-588x-f57x). Verified 2026-11-23 on **2.16.0**: exits 0 on success and 5 when the result has `isError: true` (`--method tools/list` lists tools). An ad-hoc command writes no catalog file; `--catalog` is rejected in that mode (it is for named `--server` entries). The CLI is the CI gate; the web UI is interactive and is not a gate. Inspector TUI issue #3135 remains open in 2.18.0 (unrelated to the CLI C0/C1 escape fix).

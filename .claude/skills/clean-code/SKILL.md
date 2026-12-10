@@ -1,25 +1,22 @@
 ---
 name: clean-code
-description: "Applies principles from Robert C. Martin's 'Clean Code'. Use when writing, reviewing, or refactoring code to ensure high quality, readability, and maintainability. Covers naming, functions, comments, formatting, error handling, unit tests, classes, and code smells. Language-agnostic — applies to Java, TypeScript, Python, Dart, and all workspace stacks."
-allowed-tools:
-  - Read
-  - Grep
-  - Glob
-  - Edit
-  - Write
+description: "Clean Code principles (naming, small functions, comments, formatting, error handling, tests, classes, smells) for any stack. Use when writing or refactoring for readability. For a review of a diff use code-reviewer or code-simplifier."
 metadata:
+  triggers: clean code, readability, naming, refactor for readability, code smells, function size, comments, maintainability review
   risk: safe
   source: "ClawForge (https://github.com/jackjin1997/ClawForge)"
   date_added: "2026-02-27"
   domain: quality
   role: reference
   scope: cross-stack
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 # Clean Code Skill
 
-> **Iron Law:** Before applying any principle, READ the relevant source file first.
+## Iron Law
+
+Before applying any principle, READ the relevant source file first.
 > Do not refactor or flag issues based on memory — verify the actual code (file:line) before making any claim.
 
 This skill embodies the principles of "Clean Code" by Robert C. Martin (Uncle Bob). Use it to transform "code that works" into "code that is clean."

@@ -22,15 +22,19 @@ Never add a NOT NULL column without a default in a single step. Use a multi-step
 
 ```sql
 -- Step 1: Add nullable column
-ALTER TABLE users ADD COLUMN phone VARCHAR(20);
+ALTER TABLE users ADD COLUMN phone text;
 
 -- Step 2: Deploy code that writes to new column
 
--- Step 3: Backfill existing rows
+-- Step 3: Backfill existing rows, in batches on a large table (see Large Table Migrations)
 UPDATE users SET phone = '' WHERE phone IS NULL;
 
--- Step 4: Make required (if needed)
-ALTER TABLE users MODIFY phone VARCHAR(20) NOT NULL;
+-- Step 4: Make required (if needed). Each statement in its own transaction: VALIDATE scans without
+-- blocking writes, and SET NOT NULL then reuses the validated constraint instead of scanning under lock
+ALTER TABLE users ADD CONSTRAINT users_phone_present CHECK (phone IS NOT NULL) NOT VALID;
+ALTER TABLE users VALIDATE CONSTRAINT users_phone_present;
+ALTER TABLE users ALTER COLUMN phone SET NOT NULL;
+ALTER TABLE users DROP CONSTRAINT users_phone_present;
 ```
 
 ### Why Multi-Step?
@@ -44,24 +48,9 @@ ALTER TABLE users MODIFY phone VARCHAR(20) NOT NULL;
 
 ## Renaming a Column (Zero-Downtime)
 
-Never use `ALTER TABLE RENAME COLUMN` in a single step with live traffic. Use expand-contract pattern:
-
-```sql
--- Step 1: Add new column
-ALTER TABLE users ADD COLUMN email_address VARCHAR(255);
-
--- Step 2: Copy data
-UPDATE users SET email_address = email;
-
--- Step 3: Deploy code reading from BOTH columns (dual-read)
-
--- Step 4: Deploy code writing to BOTH columns (dual-write)
-
--- Step 5: Deploy code reading/writing only new column
-
--- Step 6: Drop old column (after confirming no code references it)
-ALTER TABLE users DROP COLUMN email;
-```
+Never use `ALTER TABLE RENAME COLUMN` in a single step with live traffic. Follow the expand-contract phases in
+[expand-contract-migrations.md](expand-contract-migrations.md): add the column, deploy dual-write, only then backfill
+in batches, switch reads, and drop the old column in a later release.
 
 ---
 
@@ -88,7 +77,7 @@ CREATE INDEX CONCURRENTLY idx_orders_status ON orders(status);
 ALTER TABLE orders ADD INDEX idx_orders_status (status), ALGORITHM=INPLACE;
 ```
 
-**Warning:** Standard CREATE INDEX locks the table. Always use CONCURRENTLY (PostgreSQL) or ALGORITHM=INPLACE (MySQL) in production.
+**Warning:** Standard CREATE INDEX blocks writes for the whole build. On a populated table use CONCURRENTLY (PostgreSQL) or ALGORITHM=INPLACE (MySQL); a plain build is acceptable on a new or tiny table (say why in the migration). CONCURRENTLY cannot run in a transaction: Flyway `executeInTransaction=false`, Alembic `autocommit_block()` (`python-dev/reference/alembic-migration-safety.md`).
 
 ---
 
@@ -98,10 +87,11 @@ ALTER TABLE orders ADD INDEX idx_orders_status (status), ALGORITHM=INPLACE;
 -- Step 1: Add new column with new type
 ALTER TABLE products ADD COLUMN price_decimal DECIMAL(10,2);
 
--- Step 2: Backfill
-UPDATE products SET price_decimal = CAST(price_float AS DECIMAL(10,2));
+-- Step 2: Deploy dual-write code (before the backfill, or writes made in between are lost)
 
--- Step 3: Deploy dual-write code
+-- Step 3: Backfill, in batches on a large table
+UPDATE products SET price_decimal = CAST(price_float AS DECIMAL(10,2)) WHERE price_decimal IS NULL;
+
 -- Step 4: Switch reads to new column
 -- Step 5: Drop old column
 ALTER TABLE products DROP COLUMN price_float;
@@ -111,18 +101,24 @@ ALTER TABLE products DROP COLUMN price_float;
 
 ## Migration Template
 
+New table: [../assets/templates/migration-template.sql](../assets/templates/migration-template.sql). Change to a live
+table (PostgreSQL):
+
 ```sql
 -- Migration: YYYYMMDDHHMMSS_description.sql
 
 -- UP
 BEGIN;
-ALTER TABLE users ADD COLUMN phone VARCHAR(20);
-CREATE INDEX idx_users_phone ON users(phone);
+SET LOCAL lock_timeout = '3s';
+ALTER TABLE users ADD COLUMN phone text;
 COMMIT;
+-- Outside any transaction (Flyway: executeInTransaction=false, usually as its own file)
+CREATE INDEX CONCURRENTLY idx_users_phone ON users (phone);
 
 -- DOWN
+DROP INDEX CONCURRENTLY IF EXISTS idx_users_phone;
 BEGIN;
-DROP INDEX idx_users_phone ON users;
+SET LOCAL lock_timeout = '3s';
 ALTER TABLE users DROP COLUMN phone;
 COMMIT;
 ```
@@ -130,7 +126,7 @@ COMMIT;
 ### Template Rules
 
 1. **Always include UP and DOWN** -- every migration must be reversible
-2. **Wrap in transaction** -- atomic success or failure
+2. **Wrap in transaction** -- atomic success or failure (except `CONCURRENTLY`, which cannot run in one)
 3. **Descriptive filename** -- `20250115120000_add_phone_to_users.sql`
 4. **Comment the purpose** -- what and why
 5. **Estimate impact** -- time, rows affected, downtime requirement
@@ -167,6 +163,9 @@ COMMIT;
 | Python | Alembic | SQLAlchemy integration |
 | Django | Django Migrations | Built-in, auto-generated |
 | Rails | ActiveRecord Migrations | Built-in, Ruby DSL |
+
+Run migrations once, as a gated one-shot job before rollout (fail-fast, no retries, a task timeout, same image as local) rather than from every service entrypoint, where N instances race for the same lock.
+Set a `lock_timeout` in the runner so a blocked DDL fails the deploy instead of queueing every other query behind it.
 
 ---
 

@@ -14,7 +14,7 @@ Generate a pull request with embedded risk assessment.
 git rev-parse --abbrev-ref HEAD
 
 # Target branch: $ARGUMENTS is substituted by Claude Code (`${ARGUMENTS:-develop}` is NOT, so it always gave develop)
-TARGET="$ARGUMENTS"; [ -n "$TARGET" ] || TARGET=develop
+TARGET="$ARGUMENTS"; [ -n "$TARGET" ] || TARGET=$(python3 .claude/scripts/lifecycle.py preflight | jq -r .integration_branch)
 
 # Verify the target exists locally or on origin; fall back to main only when develop is absent
 git rev-parse --verify --quiet "$TARGET" >/dev/null || git rev-parse --verify --quiet "origin/$TARGET" >/dev/null || TARGET=main
@@ -27,7 +27,7 @@ git log --oneline $TARGET..HEAD
 
 1. **Gate evidence (mandatory, not replaceable by this command):** `/verify pre-pr` must have run on this branch in this session with its own exit codes. If it has not run, or any stack is FAIL/BLOCKED, say so in the output and mark the PR body `Gate: NOT RUN` or `Gate: FAIL` — never write "CI is green" or tick a checklist item from reading the diff.
 2. **Fresh evidence:** `python3 .claude/scripts/review_state.py stamp check verify --mode pre-pr` must print VALID (the stamp `/verify pre-pr` writes on PASS; `full` and quick runs print INSUFFICIENT). CHANGED, EXPIRED or MISSING means the gate result no longer describes this tree: re-run `/verify pre-pr` or write `Gate: NOT RUN (stale)`. `review_state.py stamp check review` must be VALID too (every reviewer re-reported on the current tree with no blocking findings; this evidence comes only from reviewer reports, never from a hand-written stamp), otherwise write `Review: NOT CURRENT` with the reason. With the enforcement kit on, or in a `/next --auto` session, `gh pr create` is denied until both are VALID.
-3. **Lessons review (every PR; "no new lesson" is a valid outcome):** look back over this branch: user corrections, reviewer findings closed or dismissed (`review_state.py findings list` when the kit is on), fixes that took more than one attempt, and anything that worked unusually well. Write nothing into the work tree here (it would stale the evidence): implementation notes and changelog are finished before the frozen run, and a rule or skill change is a patch file outside the repo. Route each through `/promote-lessons` Step 1 (avoid X, do Y, because Z → lesson, rule, deterministic control, skill reference or implementation note) and list the outcome in the PR body's Lessons section. Then record that the review ran: `python3 .claude/scripts/review_state.py stamp write lessons --note "<N routed | no new lesson>"`. `gh pr merge` checks it (advisory with the kit off, denied with it on); an edit after the review makes it stale, so review again before merging. Paste every `Needs human review: yes` line from `docs/plans/*-implementation-notes.md` into the PR concerns section.
+3. **Lessons review (every PR; "no new lesson" is a valid outcome):** look back over this branch: user corrections, reviewer findings closed or dismissed (`review_state.py findings list` when the kit is on), fixes that took more than one attempt, and anything that worked unusually well. Write nothing into the work tree here (it would stale the evidence): implementation notes and changelog are finished before the frozen run, and improvements to skills, agents, commands or rules were applied before the last review (`next-issue/references/plan-and-handoff.md`). Route each through `/promote-lessons` Step 1 (avoid X, do Y, because Z → lesson, rule, deterministic control, skill reference or implementation note) and list the outcome in the PR body's Lessons section. Then record that the review ran: `python3 .claude/scripts/review_state.py stamp write lessons --note "<N routed | no new lesson>"`. `gh pr merge` checks it (advisory with the kit off, denied with it on); an edit after the review makes it stale, so review again before merging. Paste every `Needs human review: yes` line from `docs/plans/*-implementation-notes.md` into the PR concerns section.
 4. **Risk score:** read `.claude/commands/pr-risk.md` and apply its Steps 2–6 (raw data, the five 0–10 factors, overall score, large-PR detection, context-aware checklist) to the range `$TARGET..HEAD`. That file is the single source of the rubric; do not restate or alter it here.
 
 5. **Phased work under one issue:** only the final PR may close the parent issue. GitHub closes it when a closing keyword (`close`, `fix` or `resolve` and their `-s`/`-d` forms) is followed by `#N` anywhere in a commit message or PR body, even mid-sentence, and when the PR's branch was created with `gh issue develop N` (a linked branch), whatever the body says. Intermediate phases: write `Refs #N`, never a closing keyword next to the number, and create the branch with plain `git checkout -b`. Final phase: `Closes #N`. If a phase closed it early, `gh issue reopen N`.
@@ -106,7 +106,7 @@ Reviewer agents dispatched: [agent → verdict, open MEDIUM/LOW advisories] or "
 
 ## Step 5 — Output gh command
 
-Write the body from Step 4 to a file with the Write tool (for example `$TMPDIR/pr-body.md`), then print the complete command. This command does not run `gh pr create`. Do NOT run it — let the user run it after review. Never inline the body in double quotes: the shell runs `` `code` `` spans as commands and deletes them (`core-behaviors.md` §5). `/verify quick` is never a substitute for the `/verify pre-pr` stamp in Step 2.
+Write the body from Step 4 to a file with the Write tool (for example `$TMPDIR/pr-body.md`), then print the complete command. This command does not run `gh pr create`. Do NOT run it when the user called `/create-pr` directly: they run it after review. The one exception is a `/next` run whose plan the user approved (`next-issue/references/plan-and-handoff.md`), never `--auto`. Never inline the body in double quotes: the shell runs `` `code` `` spans as commands and deletes them (`core-behaviors.md` §5). `/verify quick` is never a substitute for the `/verify pre-pr` stamp in Step 2.
 
 ```bash
 gh pr create \
@@ -117,7 +117,7 @@ gh pr create \
 
 The title is single-quoted so backticks and `$` stay literal; an apostrophe inside it is written `'\''` (close the quote, an escaped quote, reopen).
 
-After the user has run it, watch CI on the new PR: `gh pr checks <PR> --watch --fail-fast --interval 30; echo "CHECKS EXIT:$?"` (gh 2.87: 0 = every check passed, 1 = a check failed or none were reported (read the message), 8 = still pending because the watch was interrupted). Report that exit code; a failure goes to the `iterate-pr` skill. CI that was not watched is reported as NOT RUN, never as green. No hook polls CI for you.
+Once the PR exists, watch CI on the new PR: `gh pr checks <PR> --watch --fail-fast --interval 30; echo "CHECKS EXIT:$?"` (gh 2.87: 0 = every check passed, 1 = a check failed or none were reported (read the message), 8 = still pending because the watch was interrupted). Report that exit code; a failure goes to the `iterate-pr` skill. CI that was not watched is reported as NOT RUN, never as green. No hook polls CI for you.
 
 ## Step 6 — Output
 

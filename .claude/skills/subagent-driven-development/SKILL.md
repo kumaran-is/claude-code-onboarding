@@ -192,7 +192,7 @@ Quality reviewer flow:
 
 After all tasks complete:
 1. Dispatch `code-reviewer` agent on all changed files for a final cross-task consistency check
-2. Finish with the "Frozen order" in `next-issue/references/plan-and-handoff.md`: commit, `/verify pre-pr`, `/ship-check`, `/create-pr` (prints `gh pr create`; the human runs it and merges)
+2. Finish with the "Frozen order" in `next-issue/references/plan-and-handoff.md`: commit, `/verify pre-pr`, `/ship-check`, `/create-pr` (prints `gh pr create`; an approved `/next` run executes it, otherwise the human runs it and merges)
 
 ---
 

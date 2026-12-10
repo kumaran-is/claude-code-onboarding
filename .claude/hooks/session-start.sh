@@ -8,7 +8,7 @@
 # Test: bash .claude/hooks/session-start.sh --selftest
 set -uo pipefail
 
-CONTENT='SESSION RESUME (injected by hook): context may have been reset. Before any other action, run TaskList; if tasks exist, present the "Session Resumed" summary from CLAUDE.md → Resuming Tasks and ask where to continue. Load the matching skill (CLAUDE.md → Skills, Agents and Commands) before writing code.'
+CONTENT='SESSION RESUME (injected by hook): context may have been reset. Before any other action, run TaskList and, in a git repository, `python3 .claude/scripts/lifecycle.py preflight` (a saved `run` is resumed before new work); if tasks exist, present the "Session Resumed" summary from CLAUDE.md → Resuming Tasks and ask where to continue. Load the matching skill (CLAUDE.md → Skills, Agents and Commands) before writing code.'
 
 if [ "${1:-}" = "--selftest" ]; then
   self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"

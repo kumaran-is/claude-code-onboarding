@@ -12,10 +12,11 @@ Review the specified code for quality, security, and maintainability using **par
 **Re-review rounds:** a follow-up after fixes is **scoped**. Dispatch (1) owners of open or newly closed findings, (2) a reviewer for a stack or concern that newly appearing stacks introduce in the current diff, (3) `security-reviewer` when the current diff still includes auth/crypto/input/uploads **or** that reviewer reported findings last round. Do not repeat unchanged reviews. `python3 .claude/scripts/review_state.py findings rereview` names (1); still add (2) and (3). Reviewer reports are recorded on every branch: after fixing a finding, close it with evidence (`review_state.py findings close ID --class … --evidence …`) or the `review` evidence stays BLOCKED. The first review of the branch uses the full Step 2 table. Independent approval still requires a reviewer that did not implement the change. Every reviewer report counts as a round (from round 3, MEDIUM/LOW findings stop blocking), and `/review-code` and `/review-pr` both dispatch `code-reviewer`: run one of them per round, never both, or the round count doubles.
 
 ### Step 1 — Detect scope
-Determine which files/directories to review from `$ARGUMENTS`. Default: the whole branch plus the working tree (use the PR's base branch if it is not `develop`):
+Determine which files/directories to review from `$ARGUMENTS`. Default: the whole branch plus the working tree (`BASE` is the integration branch; use the PR's base branch if it differs):
 
 ```bash
-MERGE_BASE=$(git merge-base HEAD origin/develop || git merge-base HEAD develop) || echo "REVIEW: NOT RUN (no merge-base)"
+BASE=$(python3 .claude/scripts/lifecycle.py preflight | jq -r .integration_branch)
+MERGE_BASE=$(git merge-base HEAD "origin/$BASE" || git merge-base HEAD "$BASE") || echo "REVIEW: NOT RUN (no merge-base)"
 git diff --name-only "$MERGE_BASE"          # committed on the branch, staged and unstaged
 git ls-files --others --exclude-standard    # untracked
 ```

@@ -276,11 +276,7 @@ def pick_ready(ready: list[dict[str, Any]], invoker: str) -> dict[str, Any] | No
         item.setdefault("status", "todo" if node["status"] not in {"in_progress"} else node["status"])
         items.append(item)
     pick = next_issue.pick_next(items, invoker or "auto")
-    if pick is None:
-        ready_sorted = sorted(ready, key=lambda n: (n["number"], n["id"]))
-        winner = ready_sorted[0]
-        return {**winner, "pick_reason": "todo-lowest-number"}
-    return pick
+    return pick  # None: every ready story belongs to someone else, which is never ours to take
 
 
 def topo_order(items: list[dict[str, Any]], invoker: str = "auto") -> dict[str, Any]:
@@ -603,8 +599,46 @@ def final_report(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def start(state_dir: Path, session: str, scope: dict[str, Any], items: list[dict[str, Any]], budget: dict[str, Any] | None = None) -> dict[str, Any]:
+CAP_REASON = "Stop-hook platform cap"
+
+
+def observed_merge(root: Path, event: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """Replace the caller's merge claims with what GitHub and git report; unreadable means unproven."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+    import lifecycle
+
+    proof: dict[str, Any] = dict.fromkeys(
+        ("merge_sha", "expected_sha", "target_branch", "merged_into", "pr_state", "target_contains_sha"))
+    try:
+        issue = int(current.get("issue"))
+        pr = lifecycle.pr_view(root, int(current.get("pr_number")))
+        lifecycle.need(any(r.get("number") == issue for r in pr.get("closingIssuesReferences") or []),
+                       f"PR #{pr.get('number')} does not close #{issue}")
+        lifecycle.need(not current.get("head_branch") or current["head_branch"] == pr.get("headRefName"),
+                       f"PR #{pr.get('number')} is from {pr.get('headRefName')}, not {current.get('head_branch')}")
+        base = lifecycle.integration_branch(root)
+        sha = (pr.get("mergeCommit") or {}).get("oid")
+        lifecycle.run(root, "git", "fetch", "--quiet", "origin", base)
+        lifecycle.run(root, "git", "merge-base", "--is-ancestor", str(sha), f"origin/{base}")
+        proof.update(merge_sha=sha, expected_sha=sha, target_branch=base, merged_into=pr.get("baseRefName"),
+                     pr_state=pr.get("state"), target_contains_sha=True)
+    except (lifecycle.Refused, TypeError, ValueError) as exc:
+        print(f"merge not proven: {exc}", file=sys.stderr)
+    return {**event, **proof}
+
+
+def start(state_dir: Path, session: str, scope: dict[str, Any], items: list[dict[str, Any]], budget: dict[str, Any] | None = None,
+          recover: bool = False, invoker: str = "") -> dict[str, Any]:
     existing = load_state(state_dir)
+    if existing and (existing.get("scope") or {}).get("fingerprint") == scope.get("fingerprint"):
+        capped = existing.get("status") == "blocked" and (existing.get("blocked") or [{}])[-1].get("reason") == CAP_REASON
+        adopt = recover and existing.get("status") == "running"
+        if capped or adopt:  # an interrupted run continues where it stopped instead of starting over
+            if capped:
+                existing["blocked"].pop()
+            existing.update(status="running", session_id=session, hook_iteration=0)
+            save_state(state_dir, existing)
+            return {"verdict": "RESUME", "state": existing, "action": resume_action(existing, items)}
     if existing and existing.get("status") == "running" and existing.get("session_id") not in {None, session}:
         return {"verdict": "CONCURRENT", "state": existing, "reason": "running coordinator for another session"}
     if existing and existing.get("status") == "running" and existing.get("session_id") == session:
@@ -618,6 +652,7 @@ def start(state_dir: Path, session: str, scope: dict[str, Any], items: list[dict
         # Still start: process whatever is independently ready; record graph error for the rest.
         pass
     state = empty_state(session, scope, budget)
+    state["invoker"] = invoker  # the GitHub login: assignments are matched against it, not the session
     if existing and (existing.get("scope") or {}).get("fingerprint") == scope.get("fingerprint"):
         state["awaiting_merge"] = list(existing.get("awaiting_merge") or [])  # open PRs are not redone
     save_state(state_dir, state)
@@ -627,6 +662,7 @@ def start(state_dir: Path, session: str, scope: dict[str, Any], items: list[dict
 
 
 def choose_next_story(state: dict[str, Any], items: list[dict[str, Any]], invoker: str) -> dict[str, Any]:
+    invoker = state.get("invoker") or invoker
     drift = check_scope(state["scope"], items)
     if drift["verdict"] == "EXPANDED":
         state["status"] = "blocked"
@@ -664,6 +700,11 @@ def choose_next_story(state: dict[str, Any], items: list[dict[str, Any]], invoke
     if state.get("status") == "awaiting_merge":
         state["status"] = "running"
     pick = pick_ready(ready, invoker)
+    if pick is None:
+        state["status"] = "blocked"
+        state["blocked"].append({"issue": None, "reason": "ready stories are assigned to other people"})
+        state["report"] = final_report(state)
+        return {"status": "blocked", "action": "stop", "reason": "no unassigned dependency-ready story"}
     number = int(pick["number"])
     state["current"] = {
         "issue": number,
@@ -803,6 +844,9 @@ def advance(state: dict[str, Any], event: dict[str, Any], items: list[dict[str, 
             current["phase"] = "ci"
         return {"verdict": "OK", "state": state, "action": resume_action(state)}
     if name in {"confirmed"}:
+        proof = confirm_merge({**event, "merge_sha": event.get("merge_sha") or current.get("merge_sha")})
+        if proof["verdict"] != "CONFIRMED":
+            return {"verdict": "BLOCKED", "reasons": proof["reasons"], "state": state}
         state["completed"].append(
             {
                 "issue": current["issue"],
@@ -882,7 +926,7 @@ def _hook_stop_locked(payload: dict[str, Any], state_dir: Path) -> dict[str, Any
         bound = max(1, int(cap) - 1)
         if int(state.get("hook_iteration") or 0) >= bound:
             state["status"] = "blocked"
-            state["blocked"].append({"issue": (state.get("current") or {}).get("issue"), "reason": "Stop-hook platform cap"})
+            state["blocked"].append({"issue": (state.get("current") or {}).get("issue"), "reason": CAP_REASON})
             state["report"] = final_report(state)
             save_state(state_dir, state)
             return {
@@ -1242,6 +1286,46 @@ def selftest() -> int:
         issue_scope = freeze_scope("issues", [10, 11], wave_items)
         check("positive-explicit-issue-scope", issue_scope["issue_numbers"], [10, 11])
 
+        # Interrupted runs resume; other people's stories are never picked; a merge needs proof
+        d = tdir / "interrupted"
+        st = start(d, session, scope, wave_items)["state"]
+        st["status"] = "blocked"
+        st["blocked"].append({"issue": 10, "reason": CAP_REASON})
+        save_state(d, st)
+        r = start(d, "next-session", scope, wave_items)
+        check("positive-capped-run-resumes", (r["verdict"], r["state"]["current"]["issue"], r["state"]["session_id"]),
+              ("RESUME", 10, "next-session"))
+        check("negative-live-run-not-adopted", start(d, "third", scope, wave_items)["verdict"], "CONCURRENT")
+        check("positive-recover-adopts", start(d, "third", scope, wave_items, recover=True)["verdict"], "RESUME")
+        theirs = [dict(i, assignees=["someone-else"]) for i in wave_items]
+        r = start(tdir / "theirs", session, scope, theirs, invoker="me")
+        check("negative-other-assignee-never-picked", (r["state"]["current"], r["state"]["status"]), (None, "blocked"))
+        mine = [dict(i, assignees=["me"]) for i in wave_items]
+        r = start(tdir / "mine", session, scope, mine, invoker="me")
+        check("positive-own-assignment-picked", (r["state"]["current"] or {}).get("issue"), 10)
+        unproven = advance(r["state"], {"event": "confirmed", "merge_sha": "abc"}, mine)
+        check("negative-confirmed-without-proof-blocks", (unproven["verdict"], unproven["state"]["completed"]), ("BLOCKED", []))
+        forged = {"event": "confirmed", "merge_sha": "abc", "expected_sha": "abc", "target_branch": "develop",
+                  "merged_into": "develop", "target_contains_sha": True, "pr_state": "MERGED"}
+        seen = observed_merge(tdir, forged, {})
+        check("negative-forged-merge-claims-are-discarded", (seen["pr_state"], seen["merge_sha"]), (None, None))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+        import lifecycle
+
+        real = (lifecycle.pr_view, lifecycle.run, lifecycle.integration_branch)
+        merged_pr = {"number": 99, "state": "MERGED", "baseRefName": "develop", "headRefName": "feature/10-x",
+                     "mergeCommit": {"oid": "abc"}, "closingIssuesReferences": [{"number": 10}]}
+        lifecycle.pr_view, lifecycle.run = lambda *_a: merged_pr, lambda *_a, **_k: ""
+        lifecycle.integration_branch = lambda *_a: "develop"
+        try:
+            now = {"issue": 10, "pr_number": 99, "head_branch": "feature/10-x"}
+            check("positive-merge-of-this-story-is-proven", observed_merge(tdir, forged, now)["pr_state"], "MERGED")
+            check("negative-another-issues-pr-proves-nothing", observed_merge(tdir, forged, dict(now, issue=11))["pr_state"], None)
+            check("negative-another-branch-proves-nothing",
+                  observed_merge(tdir, forged, dict(now, head_branch="feature/2-old"))["pr_state"], None)
+        finally:
+            lifecycle.pr_view, lifecycle.run, lifecycle.integration_branch = real
+
     print("selftest PASS" if fail == 0 else "selftest FAIL")
     return 0 if fail == 0 else 2
 
@@ -1366,7 +1450,8 @@ def main(argv: list[str]) -> int:
             print(json.dumps(locked, indent=2, sort_keys=True, default=str))
             return 1
         try:
-            result = start(state_dir, session, scope, items, scope_spec.get("budget"))
+            result = start(state_dir, session, scope, items, scope_spec.get("budget"), recover=args.recover,
+                           invoker="" if args.invoker == "auto" else args.invoker)
             print(json.dumps(result, indent=2, sort_keys=True, default=str))
             return 0 if result.get("verdict") in {"STARTED", "RESUME"} else 1
         finally:
@@ -1400,7 +1485,13 @@ def main(argv: list[str]) -> int:
             if not session:
                 session = str(state.get("session_id") or "auto")
             story = (state.get("current") or {}).get("issue")
-            result = advance(state, _read_json(args.event), items)
+            event = _read_json(args.event)
+            if event.get("event") == "confirmed":
+                project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
+                event = observed_merge(project, event, state.get("current") or {})
+                if not event["merge_sha"]:
+                    (state.get("current") or {}).pop("merge_sha", None)
+            result = advance(state, event, items)
             save_state(state_dir, result["state"])
             expire_plan_review(state_dir, session, story, result["state"])
             print(json.dumps(result, indent=2, sort_keys=True, default=str))

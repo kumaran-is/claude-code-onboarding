@@ -19,9 +19,8 @@ approval covers discovery, implementation, tests, reviews, remediation, local an
 feature-branch commits and pushing the feature branch for every story in the frozen
 scope. Do not ask again between phases or stories.
 
-A protected enforcement file (`.claude/**`, `CLAUDE.md`, `.mcp.json`,
-`.github/workflows/**`) does not stop the loop: write a patch for the human and carry
-on with the rest.
+A control-plane change that needs native approval (`core-behaviors.md` §5) does not stop the
+loop: when nobody can answer the prompt it is refused, so report it and carry on with the rest.
 
 Stop and ask only for: a scope change (including an issue body that changed after
 approval), a permission or credential change, a destructive or irreversible action, production,
@@ -70,9 +69,10 @@ python3 .claude/skills/next-issue/scripts/check-next-auto.py --has-auto-flag -- 
 
 python3 .claude/skills/next-issue/scripts/check-next-auto.py \
   --start --session "$CLAUDE_CODE_SESSION_ID" --scope-file /tmp/next-auto-scope.json \
-  --items /tmp/next-auto-items.json
+  --items /tmp/next-auto-items.json --invoker "$(gh api user --jq .login)"
 ```
 
+After an interrupted session, add `--recover` only when the user confirms that session is gone.
 `--start` / `--advance` take a flock lock. A second coordinator for the same
 scope is `CONCURRENT` → stop.
 
@@ -93,7 +93,9 @@ used in this mode.
 3. **Qualify** `--qualify-auto` (reuses GO/NO-GO). High-risk, auth/payments,
    ambiguous AC, untrusted author, or `needs human review` → `BLOCKED` (do not
    downgrade).
-4. **Plan** per the approved plan, saved under `docs/plans/`. Scan with
+4. **Branch and plan.** Every story starts from the integration branch, never from the
+   previous story's branch: `python3 .claude/scripts/lifecycle.py sync`, then create its branch.
+   Plan per the approved plan, saved under `docs/plans/`. Scan with
    `check-sdd-ledger.py --scan-plan`, then dispatch `plan-challenger` on it. Resolve
    every blocker inside the approved scope; one that needs a scope or architecture
    decision → `BLOCKED`. A hook denies Write/Edit of source and ordinary git history
@@ -130,11 +132,12 @@ used in this mode.
     story as awaiting review and merge and picks the next independent story. Run
     `/next --auto` again after opening or merging PRs to continue.
 14. **Report**: PR commands to run and PRs awaiting merge (with open advisories, pending Lock Documents
-    and patches for protected files), blocked stories, remaining stories.
+    and control-plane changes still awaiting approval), blocked stories, remaining stories.
 
 `--advance --event EVENT.json` after every phase. Events: `phase_ok`,
 `nogo`, `verify_fail`, `escalated`, `review_fail`, `pr_created`, `pr_reused`, `pr_manual`,
-`ci_pending`, `ci_fail`, `confirmed`, `approval_missing`, `stale_verify`,
+`ci_pending`, `ci_fail`, `confirmed` (the script reads the PR and the merge commit from GitHub and git itself;
+anything unproven blocks), `approval_missing`, `stale_verify`,
 `cancel`, `refresh_issues`.
 
 ## Stop conditions

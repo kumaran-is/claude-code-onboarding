@@ -32,6 +32,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from typing import Any
 
 KIT = Path(__file__).resolve().parent.parent
@@ -144,6 +146,27 @@ def changed_files(root: Path, base: str | None) -> list[str]:
     if extra.returncode == 0:
         names.update(n.strip() for n in extra.stdout.splitlines() if n.strip())
     return sorted(names)
+
+
+def frozen_base(root: Path, stage: str) -> str | None:
+    """A frozen tree is committed: without a base the diff is empty and nothing would be selected."""
+    if stage != "frozen":
+        return None
+    import lifecycle  # noqa: PLC0415 - sibling script
+
+    try:
+        ref = f"origin/{lifecycle.integration_branch(root)}"
+    except lifecycle.Refused:
+        return None
+    return ref if git(["rev-parse", "--verify", "--quiet", ref], root).returncode == 0 else None
+
+
+def stage_files(root: Path, base: str | None, stage: str) -> list[str]:
+    base = base or frozen_base(root, stage)
+    if stage == "frozen" and (not base or git(["merge-base", base, "HEAD"], root).returncode != 0):
+        # No baseline to compare with: every tracked file counts as changed, never none.
+        return sorted({*git(["ls-files"], root).stdout.splitlines(), *changed_files(root, None)})
+    return changed_files(root, base)
 
 
 def nearest_pubspec(root: Path, rel: str) -> Path | None:
@@ -595,6 +618,27 @@ def selftest() -> int:
         def run(files: list[str], stage: str) -> dict[str, Any]:
             return select(tmp, files, stage)
 
+        git(["init"], tmp / "docs")  # nested repo: a committed frozen tree must still be compared with its base
+        nested = tmp / "docs"
+        for args in (["config", "user.email", "t@t"], ["config", "user.name", "t"]):
+            git(args, nested)
+        (nested / "a.txt").write_text("a", encoding="utf-8")
+        git(["add", "-A"], nested)
+        git(["commit", "-qm", "base"], nested)
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD"], nested)
+        (nested / "b.py").write_text("b = 1\n", encoding="utf-8")
+        git(["add", "-A"], nested)
+        git(["commit", "-qm", "work"], nested)
+        check("positive-frozen-committed-tree-is-not-empty",
+              changed_files(nested, frozen_base(nested, "frozen")) == ["b.py"], str(frozen_base(nested, "frozen")))
+        check("negative-iteration-has-no-implicit-base", frozen_base(nested, "iteration") is None)
+        git(["update-ref", "-d", "refs/remotes/origin/develop"], nested)
+        check("negative-frozen-without-base-is-not-empty", {"a.txt", "b.py"} <= set(stage_files(nested, None, "frozen")))
+        check("negative-frozen-with-bad-base-is-not-empty", {"a.txt", "b.py"} <= set(stage_files(nested, "origin/nope", "frozen")))
+        shutil.rmtree(nested / ".git")
+        (nested / "a.txt").unlink()
+        (nested / "b.py").unlink()
+
         r = run(["docs/guide.md"], "iteration")
         check("positive-docs-only skips app suites", r["selection"] == "DOCS" and "flutter" not in r["stacks"], str(r["stacks"]))
         check("negative-docs-only has no flutter test gate", not any("flutter test" == g for g in r["gates"]), str(r["gates"]))
@@ -770,7 +814,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.files:
         files = [x.strip() for x in args.files.split(",") if x.strip()]
     else:
-        files = changed_files(root, args.base)
+        files = stage_files(root, args.base, args.stage)
     result = select(root, files, args.stage)
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0

@@ -42,7 +42,54 @@
 
 **Get a team from zero to productive with Claude Code in under 30 minutes.**
 
-![Claude Code Master](./img/mastering-claudecode.png)
+## Why this toolkit
+
+**Skip the setup. Start shipping reviewed code.**
+
+- **One command ships work:** `/next` picks a task, builds, tests and reviews it, then waits for your merge approval.
+- **Experts for your stack:** Java, NestJS, Python, Angular, React and Flutter ([skills guide](.claude/SKILLS_GUIDE.md)).
+- **Proof, not promises:** `/verify` and `/ship-check` pass or fail, and reviewers never review their own work.
+- **Safety nets:** hooks and git catch destructive commands and secrets. They are not a security boundary.
+
+[**Get started →**](#getting-started)
+
+## Engineering workflow
+
+The `/next` command drives a continuous, human-governed engineering loop — from requirements to verified, reviewed, and merge-ready code.
+
+![Claude Code Engineering Workflow](./img/engineering-workflow.png)
+
+<details>
+<summary><b>What happens at each step</b></summary>
+
+| Step | What happens |
+|---|---|
+| **Pick & Plan** | Discover actionable work from GitHub issues, local plans, or in-flight branches. Review scope, acceptance criteria, and obtain plan approval. |
+| **Build** | Implement using stack-specific skills and specialist agents. |
+| **Verify** | Run impact-aware builds, linting, unit, integration, and E2E tests using `/verify`. Use `/verify pre-pr` on a frozen tree for PR evidence. |
+| **Review** | Run independent code reviews and security audits. Resolve findings and re-verify. |
+| **Ship** | Run `/ship-check` to confirm readiness. Use `/create-pr`, retain the Security Lock, and obtain human merge approval. |
+
+</details>
+
+### Continuous feedback loop
+
+- **Fix and retry:** `/next --fix-loop` enables up to five retries after failed verification, without advancing to the next issue.
+- **Quality gates:** Never weaken tests, assertions, security controls, or approval requirements.
+- **Continuous learning:** Capture lessons to improve future engineering execution.
+
+### Execution modes
+
+| Mode | Behavior |
+|---|---|
+| `/next` | Default human-in-the-loop workflow with plan and merge approval. |
+| `/next --auto` | Experimental, explicit opt-in automation with approved scope, verification, independent review, and lessons evidence. |
+
+Automatic merging is disabled by default and requires explicit opt-in through `.claude/lifecycle.json`. Live GitHub PR/CI enforcement is not yet validated; keep branch protection enabled.
+
+AWS AI-DLC (`/aidlc`) remains optional and operates independently of `/next`.
+
+## Tech stack
 
 This is a pre-configured Claude Code toolkit: skills, agents, slash commands, hooks, and MCP integrations for the stacks we actually ship. Versions match `CLAUDE.md` and the skill pins.
 
@@ -59,9 +106,17 @@ This is a pre-configured Claude Code toolkit: skills, agents, slash commands, ho
 
 Clone it, install Claude Code, run `/next`.
 
+![Claude Code Master](./img/mastering-claudecode.png)
+
+[Changelog](CHANGELOG.md) · [Notes](docs/articles.md) · [Full docs](docs/README.md) · [Official Claude Code](https://code.claude.com/docs/en/overview)
+
 ## Contents
 
 - [Why this toolkit](#why-this-toolkit)
+- [Engineering workflow](#engineering-workflow)
+  - [Continuous feedback loop](#continuous-feedback-loop)
+  - [Execution modes](#execution-modes)
+- [Tech stack](#tech-stack)
 - [Getting started](#getting-started)
   - [Prerequisites](#prerequisites)
   - [Clone this repo](#clone-this-repo)
@@ -70,9 +125,6 @@ Clone it, install Claude Code, run `/next`.
   - [First run](#first-run)
   - [Optional: memory and voice](#optional-memory-and-voice)
   - [First five minutes](#first-five-minutes)
-- [Engineering workflow](#engineering-workflow)
-  - [Continuous feedback loop](#continuous-feedback-loop)
-  - [Execution modes](#execution-modes)
 - [Key commands](#key-commands)
 - [Startup design](#startup-design)
 - [Polyglot monorepo (native-only, Melos-only, Nx-only, Nx + Melos)](#polyglot-monorepo-native-only-melos-only-nx-only-nx--melos)
@@ -83,15 +135,6 @@ Clone it, install Claude Code, run `/next`.
 - [Customize, docs, and contributing](#customize-docs-and-contributing)
 - [Troubleshooting](#troubleshooting)
 - [Resources](#resources)
-
-## Why this toolkit
-
-- **One command ships work:** `/next` picks a task, builds, tests and reviews it, then waits for your merge approval.
-- **Experts for your stack:** Java, NestJS, Python, Angular, React and Flutter ([skills guide](.claude/SKILLS_GUIDE.md)).
-- **Proof, not promises:** `/verify` and `/ship-check` pass or fail, and reviewers never review their own work.
-- **Safety nets:** hooks and git catch destructive commands and secrets. They are not a security boundary.
-
-[Changelog](CHANGELOG.md) · [Notes](docs/articles.md) · [Full docs](docs/README.md) · [Official Claude Code](https://code.claude.com/docs/en/overview)
 
 ## Getting started
 
@@ -258,37 +301,6 @@ Sign in when asked. The kit loads automatically. Then try:
 - `/new-project` picks the right scaffold from your description.
 - Add `use context7` for up-to-date library docs.
 - **Too many permission prompts?** Allow frequent low-risk tools in `.claude/settings.local.json`. Never use `--dangerously-skip-permissions` or `bypassPermissions`.
-
-## Engineering workflow
-
-The `/next` command drives a continuous, human-governed engineering loop — from requirements to verified, reviewed, and merge-ready code.
-
-![Claude Code Engineering Workflow](./img/engineering-workflow.png)
-
-| Step | What happens |
-|---|---|
-| **Pick & Plan** | Discover actionable work from GitHub issues, local plans, or in-flight branches. Review scope, acceptance criteria, and obtain plan approval. |
-| **Build** | Implement using stack-specific skills and specialist agents. |
-| **Verify** | Run impact-aware builds, linting, unit, integration, and E2E tests using `/verify`. Use `/verify pre-pr` on a frozen tree for PR evidence. |
-| **Review** | Run independent code reviews and security audits. Resolve findings and re-verify. |
-| **Ship** | Run `/ship-check` to confirm readiness. Use `/create-pr`, retain the Security Lock, and obtain human merge approval. |
-
-### Continuous feedback loop
-
-- **Fix and retry:** `/next --fix-loop` enables up to five retries after failed verification, without advancing to the next issue.
-- **Quality gates:** Never weaken tests, assertions, security controls, or approval requirements.
-- **Continuous learning:** Capture lessons to improve future engineering execution.
-
-### Execution modes
-
-| Mode | Behavior |
-|---|---|
-| `/next` | Default human-in-the-loop workflow with plan and merge approval. |
-| `/next --auto` | Experimental, explicit opt-in automation with approved scope, verification, independent review, and lessons evidence. |
-
-Automatic merging is disabled by default and requires explicit opt-in through `.claude/lifecycle.json`. Live GitHub PR/CI enforcement is not yet validated; keep branch protection enabled.
-
-AWS AI-DLC (`/aidlc`) remains optional and operates independently of `/next`.
 
 ## Key commands
 

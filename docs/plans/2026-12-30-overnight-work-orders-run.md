@@ -60,6 +60,7 @@ Started 2026-12-30 on `feature/wo02-19-consolidated` from `f1f93dc`, on the owne
 - WO16: **owner decision.** `mvp-shortlist` and `idea-to-backlog` require a revenue feature, which conflicts with business-model neutrality. Proposed: apply only when the approved business model charges users.
 - WO09: fixed: a parked story unblocks its dependents only with an observed merge; `--auto` checks existing issue claims and records the start SHA in the story plan; the SDD ledger sets its base when a task starts; the implementer tag carries SHAs and the verify exit code. The start SHA and claim check are written instructions, not enforced by the coordinator. **Owner decision:** parallel lanes (large port).
 - WO10: fixed: review findings follow a renamed branch; a `lessons` stamp must state its outcome; `--auto` runs the lessons step before the last review; a refused lesson change is flagged for human review. **Not changed:** requiring the lessons stamp to create a PR, because the kit states on purpose that only merge needs it. **Owner decision:** `AUTO_MERGE` mode. Under `--auto` a person still opens the PR.
+- Final review of the branch: code and security reviews, then two fix rounds. **Known and not fixed:** `check-verify-impact.py` still takes the integration branch from the working tree (as before this branch); the security-review requirement can miss committed hook edits in a repository with no `origin` remote; a `develop` branch pushed to a repository whose default is `main` becomes the review base.
 
 ## Carried from PR #6 (merged as `f1f93dc`)
 

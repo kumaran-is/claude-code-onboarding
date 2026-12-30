@@ -640,9 +640,10 @@ def prove_parked(root: Path, state_dir: Path) -> None:
         numbers = [entry.get("pr")]
         if entry.get("head_branch"):  # also covers a recorded PR that was closed and replaced by another
             try:
-                if not entry.get("head_sha"):  # kept so the proof survives the local branch being deleted
-                    entry["head_sha"] = lifecycle.run(root, "git", "rev-parse", "--verify", "--quiet",
-                                                      f"refs/heads/{entry['head_branch']}", ok=(0, 1))
+                # follow the live tip (amend, rebase); the saved one only stands in once the branch is deleted
+                entry["head_sha"] = lifecycle.run(root, "git", "rev-parse", "--verify", "--quiet",
+                                                  f"refs/heads/{entry['head_branch']}",
+                                                  ok=(0, 1)) or entry.get("head_sha", "")
                 numbers.append(lifecycle.merged_pr_for(root, str(entry["head_branch"]),
                                                        lifecycle.integration_branch(root), entry["head_sha"]))
             except (lifecycle.Refused, ValueError, KeyError, TypeError) as exc:

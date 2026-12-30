@@ -16,7 +16,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Mosquitto 2.1.4, pinned by digest, loopback only, with per-device topic rules and client ids bound to user names.
 - Registry of the 25 embedded capability ids with a validator (`check-iot-traceability.py`) and a generated [matrix](docs/plans/2026-12-29-iot-traceability.md).
 
-**Not yet included:** ESP32 firmware, emulation, hardware-in-the-loop workflows, IoT agents, path rules, a physical-operation guard hook, TLS and provisioning. Nothing here has run on physical hardware.
+**Embedded and IoT (second part: firmware guidance and hardware safety)**
+- Skills `iot-firmware`, `iot-hardware-sensors` and `iot-security` (guidance; no firmware was built or run).
+- Agents `firmware-engineer` and `firmware-reviewer`, and a path-scoped firmware rule.
+- `pre-bash-hardware-guard.py`: denies common flash, erase, eFuse, provisioning and OTA commands and asks before ambiguous ones such as `make flash`. Existing projects add its `PreToolUse` entry to `.claude/settings.json`; `/iot-doctor` reports when it is missing. It reads command text only and is not a sandbox.
+- `/verify` covers the IoT make targets and reports hardware as NOT RUN.
+
+**Not yet included:** ESP32 firmware templates, emulation, hardware-in-the-loop records, TLS, and provisioning or OTA fixtures. Nothing here has run on physical hardware.
 
 ## [1.0.0] - 2026-11-27
 

@@ -148,6 +148,14 @@ SPEC_REVIEWER_ISSUES_RESOLVED: YES
 
 ---
 
+## Lane handoff (concurrent writers only)
+
+A worker in its own worktree also returns `{"head", "commits", "files"}` as JSON. The orchestrator checks it with
+`next-issue/scripts/lanes.py check <lane> <file>` and does not integrate a rejected lane: the tag is the worker's
+claim, Git is the evidence.
+
+---
+
 ## How the Orchestrator Uses Tags
 
 ### Passing implementer tag to spec reviewer

@@ -81,15 +81,15 @@ GOVERNED = (
 
 # Path-scoped stack guidance is routine. Every other rule, and any new rule file, needs approval:
 # the selftest fails until each file in .claude/rules/ is in exactly one of these two lists.
-ROUTINE_RULES = ("ai-engineering", "flutter-engineering", "genui-a2ui", "polyglot-monorepo", "python-backend",
+ROUTINE_RULES = ("flutter-engineering", "genui-a2ui", "polyglot-monorepo", "python-backend",
                  "typescript-node-backend", "web-frontend")
-GOVERNED_RULES = ("ai-security", "code-standards", "core-behaviors", "first-principles", "flutter-verification",
+GOVERNED_RULES = ("ai-engineering", "ai-security","code-standards", "core-behaviors", "first-principles", "flutter-verification",
                   "hook-and-gate-authoring", "iot-firmware", "lessons", "leverage-patterns", "skill-triggers",
                   "testing-tool-selection", "verification-and-reporting")
 # Skills whose scripts a hook, gate or workflow runs, that produce evidence, or that handle credentials
 # or MCP config. Scripts of any other skill are ordinary tooling.
 GATED_SCRIPT_SKILLS = ("agentic-ai-dev", "ai-governance", "aws-aidlc-integration", "browser-testing", "eval-guide",
-                       "genui-contract", "iot-connectivity", "iot-edge", "mcp-builder", "mcp-tool-validator",
+                       "genui-contract", "iot-connectivity", "iterate-pr","iot-edge", "mcp-builder", "mcp-tool-validator",
                        "next-issue", "prompt-engineering-patterns", "rag-architect", "security-reviewer",
                        "startup-design-to-code", "subagent-driven-development", "test-driven-development",
                        "test-partner", "ui-ux-pro-max", "weaviate", "writing-skills")
@@ -473,7 +473,9 @@ def is_routine(path: str, root: str | None = None) -> bool:
     if parts[:2] == [".claude", "skills"] and "scripts" in parts[3:]:  # code that gates may execute
         return parts[2] not in GATED_SCRIPT_SKILLS
     if parts[:2] == [".claude", "rules"]:
-        return len(parts) == 3 and parts[2] in {f"{name}.md" for name in ROUTINE_RULES}
+        # a package-level rule that borrows a routine name is new text, not the reviewed stack rule
+        root_file = posix == _fold(rel_posix(path, root))
+        return root_file and len(parts) == 3 and parts[2] in {f"{name}.md" for name in ROUTINE_RULES}
     return posix in {_fold(p) for p in ROUTINE_EXACT} or any(posix.startswith(p) for p in ROUTINE_PREFIXES)
 
 
@@ -765,7 +767,9 @@ def selftest() -> int:
         (".claude/rules/lessons.md", False),
         (".claude/rules/web-frontend.md", True),
         (".claude/rules/python-backend.md", True),
-        ("apps/api/.claude/rules/web-frontend.md", True),
+        ("apps/api/.claude/rules/web-frontend.md", False),
+        (".claude/rules/ai-engineering.md", False),
+        (".claude/skills/iterate-pr/scripts/fetch_pr_checks.py", False),
         (".claude/rules/ai-security.md", False),
         (".claude/rules/core-behaviors.md", False),
         (".claude/rules/verification-and-reporting.md", False),

@@ -137,6 +137,17 @@ def detect(root: Path) -> dict[str, Any]:
     }
 
 
+def integration_floor(root: Path) -> str:
+    """origin/<integration branch> when it exists, else this checkout's HEAD."""
+    import lifecycle  # sibling script, imported only when file overlap is checked
+
+    try:
+        ref = f"origin/{lifecycle.integration_branch(root)}"
+    except lifecycle.Refused:
+        return "HEAD"
+    return ref if git(["rev-parse", "--verify", "--quiet", ref], root, check=False).returncode == 0 else "HEAD"
+
+
 def propose(
     root: Path,
     branch: str,
@@ -154,15 +165,20 @@ def propose(
             collisions.append(f"worktree path already in use: {path}")
     if path and Path(path).exists() and not (Path(path) / ".git").exists():
         collisions.append(f"propose path exists and is not a worktree: {path}")
-    # Overlap: another worktree has dirty files that intersect the proposed set.
+    # Overlap: another worktree has dirty or committed, unintegrated files that intersect the proposed set.
     overlaps: list[str] = []
     if files:
         here = Path(info["root"]).resolve()
+        floor = integration_floor(root)
         for wt in info["worktrees"]:
             other = Path(wt.get("path", "")).resolve()
             if other == here:
                 continue
             other_dirty = porcelain_files(other) if other.is_dir() else set()
+            committed = git(["diff", "--name-only", "--no-renames", f"{floor}...{wt.get('head') or 'HEAD'}"], root, check=False)
+            if committed.returncode != 0:
+                overlaps.append(f"{other}: committed work could not be compared with {floor}")
+            other_dirty |= set(committed.stdout.splitlines())
             hit = sorted(set(files) & other_dirty)
             if hit:
                 overlaps.append(f"{other}: {', '.join(hit)}")
@@ -280,6 +296,11 @@ def selftest() -> int:
             code == 1 and info["overlapping_files"],
             str(info["overlapping_files"]),
         )
+        (wt_path / "lane.txt").write_text("committed in the lane\n", encoding="utf-8")
+        git(["add", "lane.txt"], wt_path)
+        git(["commit", "-m", "lane work"], wt_path)
+        info, code = propose(tmp, "feature/overlap2", None, ["lane.txt"])
+        check("overlapping committed lane work flagged", code == 1 and bool(info["overlapping_files"]), str(info))
         check(
             "unrelated dirty file on primary still present",
             (tmp / "keep.txt").read_text(encoding="utf-8") == before,

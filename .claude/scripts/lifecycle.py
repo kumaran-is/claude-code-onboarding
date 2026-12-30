@@ -172,7 +172,11 @@ def sync(root: Path) -> str:
     if not run(root, "git", "branch", "--show-current"):
         need(run(root, "git", "for-each-ref", "--contains", "HEAD", "--count=1"),
              "the detached HEAD has commits that are on no branch; give them a branch first")
-    local = run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/heads/{base}", ok=(0, 1))
+    git_dir, common = run(root, "git", "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").split("\n")
+    if git_dir != common:  # a linked worktree cannot switch to a base another checkout holds: detach at the trusted tip
+        run(root, "git", "switch", "--quiet", "--detach", remote)
+        return run(root, "git", "rev-parse", "HEAD")
+    local =run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/heads/{base}", ok=(0, 1))
     if local:
         ahead = run(root, "git", "rev-list", "--count", f"{remote}..refs/heads/{base}")
         need(ahead == "0", f"local {base} has {ahead} commit(s) that are not on origin/{base}; nothing was checked out")
@@ -472,6 +476,11 @@ def selftest() -> int:
              and git(one, "rev-parse", "HEAD") == upstream)
         check("another clone cannot claim the same issue", call(two, "start", "7", "add-thing"), 3, "could not be claimed")
         true("the refused clone stays on the base", git(two, "branch", "--show-current") == "develop")
+        lane = box / "lane"  # the main checkout holds develop, so a linked worktree cannot switch to it
+        git(two, "worktree", "add", "-q", "--detach", str(lane), "origin/develop")
+        check("a linked worktree starts its own issue", call(lane, "start", "9", "lane-work"), 0, "STARTED #9")
+        check("and releases it", call(lane, "release", "9"), 0)
+        true("the main checkout stayed on the base", git(two, "branch", "--show-current") == "develop")
         os.environ["CLAUDE_CODE_SESSION_ID"] = "two"
         check("another session cannot take the checkout", call(one, "start", "8", "other"), 3, "another session")
         check("another session cannot record phases", call(one, "phase", "implementing"), 3, "no run")

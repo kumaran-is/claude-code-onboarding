@@ -47,6 +47,9 @@ Started 2026-12-30 on `feature/wo02-19-consolidated` from `f1f93dc`, on the owne
 - Owner set `.claude/settings.json` to `disableAllHooks` with an empty `ask` list for the night, in bypass mode. That file is never committed; restore from `~/claude-settings.backup.json`.
 - WO02: seven proven routing gaps fixed in `check-verify-impact.py` (build `.txt` files, renames, review base, SQL owner stack, TS workspace consumers, CI/container gates, kit gates); selftest passes, ruff unchanged at 5. `code-reviewer`: 1 HIGH (SQL under a root `package.json` lost Python gates) and 4 MEDIUM, all fixed with regression cases; the fixes were not re-reviewed (final-head review covers them). One edit was made by a shell script instead of Edit/Write.
   - Parity: `toolkit-lint.yml` jobs `lint` and `ai-asset-gates` map to the `/verify` recipe "CI workflows, container files and kit changes"; those workflow steps stay canonical. Hosted run: NOT RUN (billing lock). NOT RUN: clean install/update of the changed runner, hosted required checks, timing measurements. `actionlint` is not installed locally, so that gate reports BLOCKED.
+- WO04: fixed: lane overlap now counts committed work; `/next` sync works in a linked worktree (detaches at `origin/<base>`); `/worktree-sync` uses sibling directories. Selftests pass. `finish` in a lane was not tested on its own.
+  - **Owner decision:** no lane manager (registration, verified cleanup, cap, status). It means porting about 1,500 lines from `dharma-scroll` (`lanes.py` and tests). Not built.
+  - **Owner decision:** `lifecycle.py finish` deletes a merged local branch; WO04 says not to delete branches automatically. Left as is.
 
 ## Carried from PR #6 (merged as `f1f93dc`)
 

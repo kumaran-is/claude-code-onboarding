@@ -1,0 +1,11 @@
+# Local test broker. Bound to loopback; plaintext is acceptable only there.
+services:
+  mqtt:
+    image: eclipse-mosquitto:2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
+    ports:
+      - "127.0.0.1:${IOT_MQTT_PORT:-18883}:1883"
+    volumes:
+      - ./config:/mosquitto/config:ro
+      # Only what the broker needs: the plaintext test passwords stay on the host.
+      - ./secrets/passwd:/mosquitto/secrets/passwd:ro
+      - ./secrets/acl:/mosquitto/secrets/acl:ro

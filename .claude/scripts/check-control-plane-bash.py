@@ -429,7 +429,7 @@ def check(cmd: str, cwd: str, root: str, asks: list[str] | None = None) -> str |
         )
     try:
         is_control_plane = _policy()
-        from control_plane_paths import is_user_git_config  # noqa: PLC0415
+        from control_plane_paths import is_enforcement_state, is_lane_marker, is_user_git_config, linked_worktree  # noqa: PLC0415
     except Exception:
         return "BLOCKED: control-plane bash hook error (fail-closed)."
 
@@ -445,7 +445,15 @@ def check(cmd: str, cwd: str, root: str, asks: list[str] | None = None) -> str |
 
     # The command as written, plus the same command with its own literal assignments filled in.
     for dest in (d for text in dict.fromkeys((cmd, expand_assignments(cmd))) for d in found(text)):
-        if is_control_plane(dest, root) or is_user_git_config(dest):
+        tree = linked_worktree(dest, root)
+        marker = is_lane_marker(dest, root)
+        lane = tree or (os.path.dirname(dest) if marker else "")
+        if marker or is_control_plane(dest, tree or root) or is_user_git_config(dest):
+            # Edit cannot delete, rename or chmod: in a lane outside the project a person may approve those.
+            separate = lane and os.path.isfile(os.path.join(lane, ".git"))  # never the main checkout
+            if asks is not None and separate and not lane.startswith(root + os.sep) and not is_enforcement_state(dest, lane):
+                asks.append(f"shell change of guard file {dest} in a separate worktree. Confirm.")
+                continue
             return (
                 f"BLOCKED: shell mutation of control-plane path {dest}. "
                 "Use Edit/Write, which applies the approval tiers (git config keys: use `git config`). "
@@ -676,6 +684,20 @@ def selftest_fixture() -> int:
         git("commit", "-qam", "three")
         expect([("git checkout HEAD~1 -- .", "deny"), ("git checkout HEAD~1 .", "deny"),
                 ("git restore --source=HEAD~1 .", "deny"), ("git checkout .", "allow"), ("git checkout HEAD~1 -- src", "allow")])
+        # linked worktrees carry the same tiers for shell writes as for Edit
+        lane = root + "-lane"
+        git("worktree", "add", "-q", "-b", "lane-out", lane)
+        git("worktree", "add", "-q", "-b", "lane-in", ".claude/worktrees/in")
+        expect([  # outside the project the delete/rename/chmod procedure in ai-security.md stays possible: ask
+            (f"echo x > {lane}/.claude/hooks/x.sh", "ask"), (f"echo x > {lane}/CLAUDE.md", "ask"),
+            (f"chmod +x {lane}/.claude/hooks/x.sh", "ask"), (f"rm {lane}/.claude/hooks/x.sh", "ask"),
+            (f"echo x > {lane}/docs/approvals/a.md", "deny"), (f"echo junk > {lane}/.git", "ask"),
+            ("echo junk > .claude/worktrees/in/.git", "deny"),
+            (f"echo x > {lane}/src/app.ts", "allow"), ("echo x > .claude/worktrees/in/src/app.ts", "allow"),
+            ("echo x > .claude/worktrees/in/.claude/settings.json", "deny"), ("rm -rf .claude/worktrees/in", "deny"),
+            (f"rm -rf {lane}/.claude", "ask"),
+        ])
+        shutil.rmtree(lane, ignore_errors=True)
     finally:
         shutil.rmtree(root, ignore_errors=True)
     script = os.path.realpath(__file__)

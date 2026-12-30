@@ -797,7 +797,8 @@ def tracks_origin(cwd, branch):
 
 def incoming_checks(sub, rest, cwd, heads, overridden=False):
     """merge, pull, rebase and friends install another commit's hooks and rules just as a switch does."""
-    if {"--abort", "--quit", "--skip", "--continue", "--check", "--stat", "--numstat", "--summary"} & set(rest):
+    report_only = {"--check", "--stat", "--numstat", "--summary"} if sub == "apply" else set()  # elsewhere git still acts
+    if ({"--abort", "--quit", "--skip", "--continue"} | report_only) & set(rest):
         return
     refs = [a.split("=", 1)[1] if a.startswith("--onto=") else a for a in rest if a.startswith("--onto=") or not a.startswith("-")]
     # main/develop from origin hold only merged PRs (agent pushes are blocked, guard-file merges ask), so syncing them is free
@@ -828,6 +829,111 @@ def incoming_checks(sub, rest, cwd, heads, overridden=False):
         ASKS.append(f"git {sub} brings in guard or governing files ({', '.join(found[:4])}). Review that diff first. Confirm.")
 
 
+def long_option(x, full, shortest):
+    """git accepts any unambiguous prefix of a long option; `shortest` is where `full` stops being ambiguous."""
+    return len(x) >= shortest and full.startswith(x)
+
+
+def short_flag(x, letter):
+    """`letter` inside a bundle such as -vf; -o takes the rest of the word as its value."""
+    return bool(re.fullmatch(r"-[A-Za-z0-9]+", x)) and letter in x.split("o")[0]
+
+
+def check_forced_add(rest, cwd):
+    """`git add -f` stages ignored files, which is where secrets live."""
+    if not any(short_flag(x, "f") or long_option(x, "--force", 3) for x in rest):
+        return
+    paths = [x for x in rest if not x.startswith("-")]
+    broad = not paths or any(p == "." or p.startswith(":") or any(c in p for c in "*?[{$`") or "SUBST" in p or
+                             os.path.isdir(resolve_target(p, cwd)[0] or "") for p in paths)
+    secret = [p for p in paths if SECRET_NAME.search(p) and not SECRET_OK.search(p)]
+    if broad or secret:
+        ASKS.append(f"git add --force can stage ignored secrets ({', '.join(secret) or 'broad pathspec'}). Confirm.")
+
+
+HOOK_KEYS = re.compile(r"(core\.hookspath$|include\.path$|includeif\..*\.path$)")  # an included file can set hooksPath
+GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source", "--super-prefix")
+
+
+def drop_redirects(words):
+    """`2>&1`, `> log` and friends are the shell's, not git's."""
+    out, skip = [], False
+    for word in words:
+        match = re.match(r"^(\d*|&)(>>?\|?|<)(&?)(.*)$", word)
+        if skip:
+            skip = False
+        elif match:
+            skip = not match.group(4)  # the target is the next word
+        else:
+            out.append(word)
+    return out
+
+
+def switch_checks(sub, rest, cwd, switches):
+    """`git switch` and `git checkout` install the target commit's hooks and settings, as a merge does."""
+    rest = drop_redirects(rest)
+    if "--" in rest:
+        if rest.index("--") < len(rest) - 1:
+            return  # a file restore: the discard guard and the control-plane check own it
+        rest = rest[:-1]
+    letters = "bB" if sub == "checkout" else "cC"
+    long_forms = ("--orphan",) if sub == "checkout" else ("--create", "--force-create", "--orphan")
+    flags = [a for a in rest if a.startswith("-") and (any(short_flag(a, c) for c in letters) or
+                                                      any(long_option(a.partition("=")[0], f, 4) for f in long_forms))]
+    words, skip = [], False
+    for a in rest:
+        if skip:
+            skip = False
+        elif a == "-" or not a.startswith("-"):
+            words.append(a)
+        else:
+            skip = long_option(a, "--conflict", 5)  # takes the next word as its value
+    if not words:
+        return
+    if cwd is None or not os.path.isdir(cwd) or any(VAR_RE.search(w) for w in words):
+        ASKS.append(f"git {sub}: the target's hooks, settings and rules cannot be compared. Confirm.")
+        return
+
+    def git_out(*cmd):
+        return subprocess.run(["git", "-C", project_root(cwd), *cmd], capture_output=True, text=True, timeout=5,
+                              check=False)
+
+    def commit(ref):
+        return git_out("rev-parse", "--verify", "--quiet", ref + "^{commit}").stdout.strip()
+
+    if switches.get("moved") or (switches.get("fetched") and "FETCH_HEAD" in words):
+        ASKS.append(f"git {sub}: this command changes refs before the switch, so the target cannot be compared. Confirm.")
+        return
+
+    def is_path(word):
+        return os.path.exists(os.path.join(cwd, word)) or bool(git_out("ls-files", "--", word).stdout.strip())
+
+    targets = {w: commit("@{-1}" if w == "-" else w) or commit("origin/" + w) for w in words}
+    targets = {w: sha for w, sha in targets.items() if sha}
+    if not targets:  # a path restore, or a ref this command has yet to create
+        # `-c y` starts at HEAD; with the name attached (`-cy x`, `--create=y x`) the lone word is the start point
+        only_new_name = flags and len(words) == 1 and all(
+            "=" not in f and (f.startswith("--") or f[-1] in letters) for f in flags)
+        if not only_new_name and (flags or not all(is_path(w) for w in words)):
+            ASKS.append(f"git {sub}: '{words[-1]}' does not resolve yet, so its hooks and settings cannot be compared. Confirm.")
+        return
+    if not flags and len(words) > 1 and all(is_path(w) for w in words[1:]):
+        return  # restores named files from a commit: the control-plane check owns it
+    reviewed = {commit("refs/remotes/origin/" + b) for b in PROTECTED}
+    found = []
+    for word, sha in targets.items():
+        if sha in reviewed:
+            continue  # the reviewed tip
+        if word in PROTECTED and git_out("merge-base", "--is-ancestor", sha, "refs/remotes/origin/" + word).returncode == 0:
+            continue  # a protected branch that holds only merged commits: the usual switch before a pull
+        part = sensitive_incoming(cwd, "HEAD", sha)
+        found = None if part is None or found is None else found + part
+    if found is None:
+        ASKS.append(f"git {sub}: the target's hooks, settings and rules cannot be compared. Confirm.")
+    elif found:
+        ASKS.append(f"git {sub} brings in guard or governing files ({', '.join(found[:4])}). Review that diff first. Confirm.")
+
+
 def check_git(args, cwd, shell_vars=None, switches=None, op=";", depth=0):
     shell_vars = shell_vars or {}
     switches = {} if switches is None else switches
@@ -838,13 +944,21 @@ def check_git(args, cwd, shell_vars=None, switches=None, op=";", depth=0):
             cfg.append((key.lower(), value))
         if args[i] == "-c" and i + 1 < len(args) and args[i + 1].lower().startswith("core.hookspath"):
             raise Block("git -c core.hooksPath=... skips the repo's git hooks (secret scan). Commit without it and fix what the hook reports.")
+        if args[i] == "-c" and i + 1 < len(args) and HOOK_KEYS.match(args[i + 1].partition("=")[0].lower()):
+            raise Block("git -c include.path can set core.hooksPath and skip the repo's git hooks (secret scan). Run it without.")
         if args[i] == "-C" and i + 1 < len(args):
-            cwd = None if VAR_RE.search(args[i + 1]) else resolve_target(args[i + 1], cwd)[0]
-        i += 2 if args[i] in ("-C", "-c", "--git-dir", "--work-tree") else 1
+            cwd =None if VAR_RE.search(args[i + 1]) else resolve_target(args[i + 1], cwd)[0]
+        if args[i].startswith("--config-env"):
+            spec = args[i].partition("=")[2] if "=" in args[i] else (args[i + 1] if i + 1 < len(args) else "")
+            key = spec.partition("=")[0].lower()
+            if HOOK_KEYS.match(key):
+                raise Block(f"git --config-env {key} can skip the repo's git hooks (secret scan). Run it without.")
+            cfg.append((key, ""))
+        i += 2 if args[i] in GIT_VALUE_OPTS else 1
     a = list(args[i:])
     if not a:
         return
-    sub, rest = a[0], a[1:]
+    sub, rest = a[0], a[1:]  # never drop words here: a quoted '>' looks like a redirect once unquoted
     if sub not in GIT_COMMANDS and depth < 3:  # an alias, from `-c` or from configuration
         alias = (git_config_values(cwd, cfg, "alias." + sub.lower())[0] or [""])[-1]
         if alias.startswith("!"):
@@ -857,7 +971,8 @@ def check_git(args, cwd, shell_vars=None, switches=None, op=";", depth=0):
             x.startswith(("--receive-pack", "--upload-pack", "--exec=")) for x in rest):
         ASKS.append(f"git {sub} is told which program to run on the other end. Confirm.")
     # --no-verify (and `git commit -n`) skips pre-commit/pre-push hooks, including the secret scan.
-    if sub in ("commit", "push", "merge", "am", "cherry-pick", "revert", "rebase") and "--no-verify" in rest:
+    if sub in ("commit", "push", "merge", "am", "cherry-pick", "revert", "rebase") and any(
+            long_option(x, "--no-verify", 6) for x in rest):
         raise Block(f"git {sub} --no-verify skips the repo's git hooks (secret scan). Run it without --no-verify and fix what the hook reports.")
     if sub == "commit":
         for x in rest:
@@ -869,8 +984,31 @@ def check_git(args, cwd, shell_vars=None, switches=None, op=";", depth=0):
         ASKS.append(f"git stash {rest[0]} permanently discards stashed work. Confirm.")
     if sub == "config":
         check_git_config(rest, cwd)
+    positional = [x for x in rest if not x.startswith("-")]
+    if sub == "update-ref":
+        switches["moved"] = True
+    if sub == "branch" and positional and not any(
+            short_flag(x, "d") or short_flag(x, "D") or long_option(x, "--delete", 4) for x in rest):
+        if len(positional) > 1 or "-f" in rest or "--force" in rest:
+            switches["moved"] = True
+    if sub == "update-ref" and any(x.startswith("refs/remotes/") for x in rest):
+        ASKS.append("git update-ref rewrites a remote-tracking ref, which the switch and pull checks trust. Confirm.")
+    if sub == "fetch":
+        switches["fetched"] = True
+        own = {f"{b}:{b}" for b in PROTECTED} if positional[:1] == ["origin"] else set()  # the reviewed branch itself
+        if any(":" in x and "://" not in x and x not in own for x in positional[1:]):
+            switches["moved"] = True
+            if any(":refs/remotes/" in x for x in positional):
+                ASKS.append("this fetch writes a remote-tracking ref from a refspec; the switch and pull checks trust it. Confirm.")
+    if sub == "send-pack":
+        ASKS.append("git send-pack pushes without the branch checks. Use git push, or confirm.")
+    if sub == "update-index" and "--add" in rest and any(SECRET_NAME.search(x) and not SECRET_OK.search(x) for x in positional):
+        ASKS.append("git update-index --add can stage an ignored secret. Confirm.")
     if sub in ("checkout", "switch"):
+        switch_checks(sub, rest, cwd, switches)
         track_switch(sub, rest, cwd, shell_vars, switches, op)
+    if sub in ("add", "stage"):
+        check_forced_add(rest, cwd)
     if sub in ("merge", "pull", "rebase", "cherry-pick", "revert", "reset", "stash", "apply", "am"):
         incoming_checks(sub, rest, cwd, branches_at_push(cwd, switches), overridden=bool(cfg))
     if sub == "checkout-index" or (sub == "read-tree" and "-u" in rest):
@@ -880,10 +1018,17 @@ def check_git(args, cwd, shell_vars=None, switches=None, op=";", depth=0):
     if sub == "push":
         pos = [x for x in rest if not x.startswith("-")]
         flags = [x for x in rest if x.startswith("-")]
-        if "--all" in flags or "--mirror" in flags:
+        if any(long_option(x, full, size) for x in flags for full, size in (("--all", 4), ("--mirror", 3), ("--branches", 3))):
             raise Block("git push --all/--mirror would update protected branches. Push a named feature branch.")
         refspecs = pos[1:] if len(pos) > 1 else []
         heads = branches_at_push(cwd, switches)
+        if any(short_flag(x, "f") or long_option(x, "--force", 5) for x in flags) or any(s.startswith("+") for s in refspecs):
+            ASKS.append("git push --force can drop commits on the remote. Confirm, or use --force-with-lease.")
+        if any(short_flag(x, "d") or long_option(x, "--delete", 4) for x in flags) or any(s.startswith(":") for s in refspecs):
+            ASKS.append("this push deletes a branch or ref on the remote. Confirm.")
+        # `git push origin 2>&1` names no branch either. This only adds a denial: the refspec checks below still run.
+        if len(drop_redirects(pos)) <= 1 and any(h in PROTECTED for h in heads):
+            raise Block("git push from a protected branch (main/master/develop). Use a feature branch and a PR.")
         if not refspecs:
             if any(h in PROTECTED for h in heads):
                 raise Block("git push from a protected branch (main/master/develop). Use a feature branch and a PR.")
@@ -898,6 +1043,8 @@ def check_git(args, cwd, shell_vars=None, switches=None, op=";", depth=0):
                 dst, protected, undecidable = push_destination(spec, cwd, shell_vars, head)
                 if protected:
                     raise Block(f"git push to protected branch '{protected}' is not allowed. Use a feature branch and a PR.")
+                if "*" in dst and any(fnmatch.fnmatchcase(p + b, dst) for b in PROTECTED for p in ("", "refs/heads/")):
+                    raise Block(f"git push to wildcard '{dst}' reaches protected branches. Push a named feature branch.")
                 if undecidable:
                     ASKS.append(f"git push destination '{dst}' comes from a variable or substitution and could be main, master or develop. "
                                 "Confirm, or spell the branch name out.")
@@ -1231,11 +1378,15 @@ def check_command(cmd, cwd, depth=0, shell_vars=None):
             raise Block("piping a download into a shell is blocked. Download, review, then execute.")
         if word in SHELLS and "SUBST" in " ".join(toks) and any(True for n in nested if re.search(r"\b(curl|wget)\b", n)):
             raise Block("running a shell on downloaded content is blocked. Download, review, then execute.")
+        if any(re.match(r"^GIT_CONFIG_(KEY_\d+|PARAMETERS)=", t)
+               and re.search(r"core\.hookspath|include\.path|includeif\.", t.lower()) for t in toks):
+            raise Block("GIT_CONFIG_* variables that set core.hooksPath skip the repo's git hooks (secret scan). Remove them.")
         track_assignments(toks, op, ctx["vars"])
         ctx["op"] = op
         if op != "&&":
             for switch in ctx["switches"].values():
-                switch["certain"] = False
+                if isinstance(switch, dict):  # the map also holds this command's ref-change flags
+                    switch["certain"] = False
         ctx["piped"], previous = previous if op == "|" else [], toks
         for target in truncating_redirects(text):
             if existing_secret(target, cwd):
@@ -1680,7 +1831,80 @@ def selftest_fixture():
             ("git merge product", "allow"), ("git cherry-pick product", "allow"), ("git reset incoming", "allow"),
             ("git apply --check x.patch", "allow"), ("git merge --abort", "allow"), ("git rebase --continue", "allow"),
         ])
+        # switching or branching to another commit installs its hooks and settings too
+        run([
+            ("git switch incoming", "ask"), ("git checkout incoming", "ask"), ("git switch -c y incoming", "ask"),
+            ("git checkout -b y incoming", "ask"), ("git switch --detach incoming", "ask"),
+            ("git switch -C y incoming", "ask"), ("git switch product", "allow"), ("git switch develop", "allow"),
+            ("git switch -c y", "allow"), ("git checkout -b y product", "allow"), ("git checkout .claude", "allow"),
+        ])
+        run([
+            # redirects, a trailing --, a repeated name and earlier ref changes do not skip the switch check
+            ("git switch incoming 2>&1", "ask"), ("git switch incoming 2>/dev/null", "ask"),
+            ("git checkout incoming > /dev/null 2>&1", "ask"), ("git checkout incoming 2>&1 | tail -3", "ask"),
+            ("git switch incoming --", "ask"), ("git checkout -B incoming incoming", "ask"),
+            ("git branch y incoming && git switch y", "ask"), ("git branch -f product incoming && git switch product", "ask"),
+            ("git update-ref refs/remotes/origin/develop incoming", "ask"),
+            ("git fetch . incoming:refs/remotes/origin/main", "ask"),
+            ("git fetch origin incoming && git switch --detach FETCH_HEAD", "ask"),
+            ("git switch -c feature/z 2>&1", "allow"), ("git checkout -- app.txt", "allow"),
+            ("git fetch origin && git switch -c feature/z", "allow"),
+            # --stat and --summary do not make a merge or rebase harmless
+            ("git merge --stat incoming", "ask"), ("git rebase --summary incoming", "ask"),
+            ("git apply --stat x.patch", "allow"),
+            # global options and other spellings of hook skipping and protected pushes
+            ("git --namespace x push origin main", "deny"), ("git --namespace x commit --no-verify -m x", "deny"),
+            ("git --namespace x switch incoming", "ask"),
+            ("git --config-env=core.hooksPath=X commit -m x", "deny"), ("git --config-env core.hooksPath=X commit -m x", "deny"),
+            ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x", "deny"),
+            ("export GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/dev/null'\"", "deny"),
+            ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=t git log", "allow"),
+            ("git push --mirr origin", "deny"), ("git push --al origin", "deny"), ("git push --branches origin", "deny"),
+            ("git push origin 'refs/heads/*:refs/heads/*'", "deny"), ("git send-pack origin main", "ask"),
+            ("git push --atomic origin feat/x", "allow"),
+            # other spellings of a forced add
+            ("git stage -f .env", "ask"), ("F=.env; git add -f $F", "ask"), ("git add -f :/cfg", "ask"),
+            ("git add -f {.env,x}", "ask"), ("git update-index --add .env", "ask"), ("git stage app.txt", "allow"),
+            ("git add --f .env", "ask"),
+            # second review round
+            ("git switch -qc y incoming", "ask"), ("git checkout -qb y incoming", "ask"),
+            ("git switch --crea y incoming", "ask"), ("git switch --create=y incoming", "ask"),
+            ("git switch --conflict merge incoming", "ask"), ("git checkout --conflict merge incoming", "ask"),
+            ("git switch incoming # go", "ask"),
+            ("git push --m origin", "deny"), ("git push --b origin", "deny"),
+            ("git -c include.path=/tmp/h.cfg commit -m x", "deny"), ("git -c includeIf.onbranch:x.path=/tmp/h commit -m x", "deny"),
+            ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=include.path GIT_CONFIG_VALUE_0=/tmp/h git commit -m x", "deny"),
+            # third review round: attached names, a failed branch, a quoted redirect character
+            ("git switch -cy incoming", "ask"), ("git switch -Cy incoming", "ask"), ("git checkout -by incoming", "ask"),
+            ("git fetch -q origin; git switch -cy origin/side", "ask"), ("git tag v incoming; git switch -cy v", "ask"),
+            ("git switch --create=y nosuch", "ask"), ("git switch -qc y", "allow"),
+            ("git branch incoming; git switch incoming", "ask"), ("git branch incoming || true; git checkout incoming", "ask"),
+            ("git commit -m '>' --no-verify", "deny"), ("git commit -m '<' -n", "deny"), ("git push -o '>' origin main", "deny"),
+            ("git branch -d a b && git switch develop", "allow"),
+            ("git fetch origin develop:develop && git switch develop", "allow"),
+            ("git checkout product app.txt .claude", "allow"),
+            ("git fetch origin; git status", "allow"), ("git branch n2 || git status; git log", "allow"),
+        ])
+        git("checkout", "-q", "incoming")
+        run([("git switch develop", "ask"), ("git switch -c y develop", "ask"), ("git switch -c y", "allow")])
+        git("update-ref", "refs/remotes/origin/develop", "develop")
+        run([("git switch develop", "allow"), ("git switch -c feature/y origin/develop", "allow")])
+        git("update-ref", "-d", "refs/remotes/origin/develop")
         git("checkout", "-q", "develop")
+        run([
+            # abbreviated long options and bundled short ones
+            ("git push origin 2>&1", "deny"),
+            ("git commit --no-verif -m x", "deny"), ("git push --no-veri origin feat/x", "deny"),
+            ("git commit --no-verbose -m x", "allow"), ("git merge --no-verify-signatures product", "allow"),
+            ("git push --force origin feat/x", "ask"), ("git push --forc origin feat/x", "ask"),
+            ("git push -vf origin feat/x", "ask"), ("git push origin +feat/x", "ask"),
+            ("git push --force-with-lease origin feat/x", "allow"), ("git push --follow-tags origin feat/x", "allow"),
+            ("git push -d origin feat/y", "ask"), ("git push origin --delet feat/y", "ask"),
+            ("git push origin :feat/y", "ask"), ("git push -u origin feat/x", "allow"),
+            ("git add -f .env", "ask"), ("git add -vf .env", "ask"), ("git add --forc .env", "ask"),
+            ("git add -f .", "ask"), ("git add -f 'cfg/*'", "ask"), ("git add -f build/fixture.json", "allow"),
+            ("git add -f .env.example", "allow"), ("git add .", "allow"), ("git add -p app.txt", "allow"),
+        ])
         run([("git pull", "allow"), ("git pull --ff-only origin develop", "allow"), ("git pull origin incoming", "ask"),
              ("git pull upstream develop", "ask"), ("git -c url./tmp/evil.insteadOf=x pull", "ask"),
              ("git read-tree -u -m incoming", "ask"), ("git checkout-index -f -a", "ask"),

@@ -459,6 +459,81 @@ def _nested(posix: str, path: str, root: str | None) -> str | None:
     return ".claude/" + tail if real.casefold().startswith(base.casefold() + os.sep) else None
 
 
+def _pointer(path: str, prefix: str = "") -> str | None:
+    """The path a one-line git pointer file names, resolved against its own folder."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            line = handle.readline().strip()
+    except (OSError, UnicodeError):
+        return None
+    if not line.startswith(prefix):
+        return None
+    return os.path.realpath(os.path.join(os.path.dirname(path), line[len(prefix):]))
+
+
+def _same(a: str, b: str) -> bool:
+    """The same file on disk, whatever letter case spells it."""
+    try:
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):
+        return False
+
+
+def is_lane_marker(path: str, root: str) -> bool:
+    """A linked worktree's own `.git` file: rewriting it takes that worktree out of its tiers."""
+    full = os.path.join(os.path.realpath(root), os.path.expanduser(path or ""))
+    return (os.path.basename(full).casefold() == ".git"
+            and linked_worktree(os.path.join(os.path.dirname(full), "_"), root) is not None)
+
+
+def _lane_counts(folder: str, main: str) -> bool:
+    """A worktree inside the project counts only at .claude/worktrees/<name>; none counts inside a guard folder."""
+    parts = os.path.relpath(folder, main).casefold().split(os.sep)
+    if parts[:2] == [".claude", "worktrees"]:
+        return len(parts) == 3
+    if parts[0] != "..":
+        return False
+    outer = os.path.dirname(folder)  # outside the project: never inside a guard folder of another checkout
+    while outer != os.path.dirname(outer):
+        if os.path.exists(os.path.join(outer, ".git")):
+            inner = os.path.relpath(folder, outer).casefold().split(os.sep)
+            if {".claude", ".git", "git-hooks"} & set(inner):
+                return False
+        outer = os.path.dirname(outer)
+    return True
+
+
+def linked_worktree(path: str, root: str) -> str | None:
+    """Top folder of the linked worktree of `root`'s repository that holds `path`, else None.
+
+    The same tiers apply there as in the main checkout: its guards and rules reach the live session
+    through a switch or merge, and its ordinary files are ordinary source. git's admin folder has to
+    point back at the worktree, so a `.git` file planted elsewhere re-roots nothing."""
+    base = os.path.realpath(root)
+    common = os.path.join(base, ".git")
+    if os.path.isfile(common):  # `root` is itself a linked worktree
+        admin = _pointer(common, "gitdir: ")
+        common = os.path.dirname(os.path.dirname(admin)) if admin else common
+    common = os.path.realpath(common)
+    main = os.path.dirname(common)
+    target = os.path.realpath(os.path.join(base, os.path.expanduser(path or "")))
+    if os.path.basename(target).casefold() == ".git":
+        return None  # a worktree's own marker decides its tiers: judge it from the project
+    folder = os.path.dirname(target)
+    # A marker that does not qualify never ends the search: a junk `.git` must not unguard what is below it.
+    while folder != os.path.dirname(folder) and not _same(folder, base):
+        marker = os.path.join(folder, ".git")
+        if os.path.isdir(marker) and _same(marker, common):
+            return folder  # the main checkout, seen from a session rooted in a linked worktree
+        if os.path.isfile(marker):
+            admin = _pointer(marker, "gitdir: ")
+            if (admin and _same(os.path.dirname(admin), os.path.join(common, "worktrees"))
+                    and _same(_pointer(os.path.join(admin, "gitdir")) or "", marker) and _lane_counts(folder, main)):
+                return folder
+        folder = os.path.dirname(folder)
+    return None
+
+
 def is_routine(path: str, root: str | None = None) -> bool:
     """Control-plane files the agent maintains without a kit prompt (still subject to `escalation`)."""
     if is_enforcement_state(path, root):

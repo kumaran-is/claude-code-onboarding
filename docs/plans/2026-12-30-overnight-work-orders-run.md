@@ -55,6 +55,7 @@ Started 2026-12-30 on `feature/wo02-19-consolidated` from `f1f93dc`, on the owne
   - **Owner decision:** not built: AI-DLC story traceability and deterministic board reconciliation (large ports from the reference projects), and a configured release-hold concept (`on-hold` items are still picked). Rest of the WO05 fixture list: unverified.
 - WO06: fixed: `DESIGN.md` now wins over the frontend-design variety rules; Flutter animation defaults to native; chart truthfulness wording; UI row in the plan template. Skill and agent lints and UX traceability pass. NOT RUN: the upstream reference review of about 14 external repositories.
 - WO07: **not built, owner decision.** The toolkit has no brand-asset owner. Porting `VoleryApp/.claude/skills/volery-logo-design` (about 1,500 lines, standard library only, its NOTICE cites an MIT source) into a generic `brand-assets` skill needs your approval to reuse that code.
+- WO08: fixed: connection, pooling, timeout, prepared-statement and monitoring guidance (adapted from `VoleryApp`, project details removed), native `uuidv7()`, partitioned-table foreign keys, `EXPLAIN ANALYZE` on writes. Skill lint and doc references pass. NOT RUN: the SQL against a live server; the optional RLS bypass note was not added.
 
 ## Carried from PR #6 (merged as `f1f93dc`)
 

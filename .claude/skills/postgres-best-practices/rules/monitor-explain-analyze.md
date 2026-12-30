@@ -19,6 +19,9 @@ select * from orders where customer_id = 123 and status = 'pending';
 
 **Correct (use EXPLAIN ANALYZE):**
 
+`ANALYZE` really runs the statement. For `INSERT`, `UPDATE`, `DELETE` or `MERGE`, wrap it in
+`BEGIN; ... ROLLBACK;` and use it only on data you are allowed to touch (triggers and sequences still fire).
+
 ```sql
 explain (analyze, buffers, format text)
 select * from orders where customer_id = 123 and status = 'pending';

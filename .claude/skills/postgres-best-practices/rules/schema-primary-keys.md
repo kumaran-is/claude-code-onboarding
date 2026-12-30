@@ -33,9 +33,9 @@ create table users (
 );
 
 -- For distributed systems needing UUIDs, use UUIDv7 (time-ordered)
--- Requires pg_uuidv7 extension: create extension pg_uuidv7;
+-- uuidv7() is built in from PostgreSQL 18 (older versions need an extension)
 create table orders (
-  id uuid default uuid_generate_v7() primary key  -- Time-ordered, no fragmentation
+  id uuid default uuidv7() primary key  -- Time-ordered, no fragmentation
 );
 
 -- Alternative: time-prefixed IDs for sortable, distributed IDs (no extension needed)
@@ -50,8 +50,8 @@ create table events (
 Guidelines:
 
 - Single database: `bigint identity` (sequential, 8 bytes, SQL-standard)
-- Distributed/exposed IDs: UUIDv7 (requires pg_uuidv7) or ULID (time-ordered, no
-  fragmentation)
+- Distributed/exposed IDs: UUIDv7 (built in as `uuidv7()` from PostgreSQL 18) or ULID
+  (time-ordered, no fragmentation)
 - `serial` works but `identity` is SQL-standard and preferred for new
   applications
 - Avoid random UUIDs (v4) as primary keys on large tables (causes index

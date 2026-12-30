@@ -164,22 +164,42 @@ python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root you
 python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root your-project --apply
 ```
 
-That one-time install is the only manual step. Afterwards agents maintain the kit themselves: skills, agents, commands, CI workflows and Makefiles are edited directly (unless a change grants permissions or weakens a check), while settings, hooks, scripts, MCP trust, rules, `CLAUDE.md` and gate files raise a Claude Code approval prompt and the agent makes the approved change. Headless runs cannot answer the prompt. Tiers and limits: `.claude/rules/ai-security.md`.
+**Finish the setup**
 
-`/next` runs one issue end to end and asks you twice: approve the plan, then approve the merge. `/next --continue --wave N` repeats that per issue. If your integration branch is not `develop` or your default branch, set it in `.claude/lifecycle.json`: `{"integration_branch": "trunk"}` (also `merge_method`, `require_security_signoff`).
+1. Add the secrets scan. If `.git/hooks/pre-commit` already exists, chain the scan into it instead of copying over it.
 
-The installer is idempotent, adds the approval-tier `ask`/`deny` rules, disables bypass mode, preserves existing deny/allow rules and a `default` mode (it removes a project-level `auto`, which has no effect there), reports `bypassPermissions` and `enableAllProjectMcpServers: true` as conflicts without overwriting them, and never writes `~/.claude` or `settings.local.json`. `--check` does not claim a secure install while those keys remain. Keep only the MCP servers you need (`${ENV_VAR}` tokens). If `.git/hooks/pre-commit` already exists, chain the secrets scan; otherwise:
+   ```bash
+   cp claude-code-onboarding/git-hooks/pre-commit-secrets.sh your-project/.git/hooks/pre-commit
+   chmod +x your-project/.git/hooks/pre-commit
+   ```
 
-```bash
-cp claude-code-onboarding/git-hooks/pre-commit-secrets.sh your-project/.git/hooks/pre-commit
-chmod +x your-project/.git/hooks/pre-commit
-```
+2. Keep only the MCP servers you need, with tokens as `${ENV_VAR}`.
+3. Delete the skills, agents and commands you will not use.
+4. If your integration branch is neither `develop` nor your default branch, set it in `.claude/lifecycle.json`: `{"integration_branch": "trunk"}` (also `merge_method`, `require_security_signoff`).
 
-Then trim unused skills/agents/commands. Preview security hook and permission merges with `python3 .claude/scripts/apply-aisec-hook-registration.py --dry-run`; a human applies them (`--apply`). This kit's committed `.claude/settings.json` does not set `permissions.defaultMode` (your own mode, for example `auto`, applies), ships secret `Read` denies, and has an empty `allow` list. Project-level `auto` and `bypassPermissions` do not take effect on Claude Code ≥ 2.1.257. Do not set `bypassPermissions` or `enableAllProjectMcpServers: true`. Put extra personal allow rules in `.claude/settings.local.json` (gitignored); the installer never writes that file or `~/.claude`.
+**That install is your only manual step.** After it, agents maintain the kit:
+
+| What changes | What happens |
+|---|---|
+| Skills, agents, commands, CI workflows, Makefiles | Edited directly, unless the change grants permissions or weakens a check |
+| Settings, hooks, scripts, MCP trust, rules, `CLAUDE.md`, gate files | You approve a prompt, then the agent makes the change (headless runs cannot answer it) |
+
+**Then ship work with `/next`.** It takes one issue end to end and asks you twice: approve the plan, then approve the merge. `/next --continue --wave N` repeats that for each issue.
+
+<details>
+<summary><b>Permissions and installer details</b></summary>
+
+- **Installer** (`apply-aisec-hook-registration.py`): safe to re-run. It adds the `ask`/`deny` rules, disables bypass mode and keeps your existing deny/allow rules and `default` mode (it removes a project-level `auto`, which has no effect there).
+- **Conflicts:** it reports `bypassPermissions` and `enableAllProjectMcpServers: true` without overwriting them, and `--check` does not claim a secure install while they remain. Do not set either one.
+- **Kit defaults:** `.claude/settings.json` sets no `defaultMode` (your own, such as `auto`, applies), denies reading secrets and has an empty `allow` list. Project-level `auto` and `bypassPermissions` do not take effect on Claude Code ≥ 2.1.257.
+- **Personal rules:** put them in `.claude/settings.local.json` (gitignored). The installer never writes that file or `~/.claude`.
+- **Approval tiers and limits:** `.claude/rules/ai-security.md`.
+
+</details>
 
 #### Upgrade, roll back, uninstall
 
-The copy above never overwrites a file, so running it again only adds new ones. To upgrade: back up as above, commit your project, then list what differs and take each change you want, keeping your own edits:
+**Upgrade:** re-running the copy only adds new files, never overwrites. Back up and commit first, then compare and take the changes you want:
 
 ```bash
 diff -rq claude-code-onboarding/.claude your-project/.claude | grep -v '^Only in your-project'
@@ -187,7 +207,9 @@ git diff --no-index your-project/.claude/<file> claude-code-onboarding/.claude/<
 python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root your-project --dry-run   # new hook registrations
 ```
 
-Roll back with `git revert` of the upgrade commit (or restore the backup folder). Uninstall by restoring the backed-up `.claude/`, `CLAUDE.md`, `.mcp.json` and `pre-commit`, or deleting the ones the kit added. Release notes: `CHANGELOG.md`.
+- **Roll back:** `git revert` the upgrade commit, or restore the backup folder.
+- **Uninstall:** restore the backed-up `.claude/`, `CLAUDE.md`, `.mcp.json` and `pre-commit`, or delete the ones the kit added.
+- **Release notes:** `CHANGELOG.md`.
 
 ### Set up your editor
 

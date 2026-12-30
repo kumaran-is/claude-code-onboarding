@@ -5,6 +5,7 @@
 `python3 .claude/scripts/lifecycle.py preflight` and act on the report, in this order:
 
 - `operation_in_progress` not empty, or a detached branch → stop and report.
+- `merged_pr` is a number → it was merged outside this session: `lifecycle.py finish <merged_pr>` first (after `recover <N>` when another session owns the run). `"unknown"` → say the merge state could not be read; do not assume it is open.
 - `run` present → resume that issue at its `phase`; never pick another. `owned_by_another_session` → stop; `lifecycle.py recover <N>` only when the user says that session is gone (it prompts). `plan_approval_current: false` → show the plan and get approval again.
 - `uncommitted` unrelated to a run → leave it; tell the user `start` will refuse until it is committed or moved. Never stash, reset or commit it yourself.
 - `base_ahead_of_origin` > 0 → report those commits; they were never reviewed.
@@ -47,7 +48,7 @@ Save to `docs/plans/YYYY-MM-DD-issue-<N>-<short-title>.md` (or `docs/plans/YYYY-
 
 ## Reuse-first (3a-0)
 
-For every capability the story needs, grep the live tree. Verdict per capability: **REUSE** (`file:line`) / **ENHANCE** (`file:line` + what to add) / **BUILD-NEW** (grep proof of absence). "File X doesn't exist" ≠ "capability X doesn't exist". No new service/package/agent while an existing owner can take the endpoint.
+For every capability the story needs, grep the live tree. Verdict per capability: **REUSE** (`file:line`) / **ENHANCE** (`file:line` + what to add) / **BUILD-NEW** (grep proof of absence). "File X doesn't exist" ≠ "capability X doesn't exist". Also check shared packages and any reference source the project authorizes; for those record **ADAPT** / **PATTERN** / **REFERENCE** / **EXCLUDE** (with why) / **N/A**, plus the source revision and license. No new service/package/agent while an existing owner can take the endpoint.
 
 **AI stories (runtime AI feature only):** retrieve the approved requirements, architecture and Decision Record (`ai-decision-record`) and plan the pattern they chose. If the story builds an agent where the record shows a single call or fixed workflow suffices, or no record exists, run the `ai-playbook` fast triage and challenge it in the plan. Escalate only a material conflict with an approved decision; this adds no approval prompt. Not for harness autonomy (Claude Code's own agents).
 
@@ -62,6 +63,7 @@ Load the skill from `.claude/SKILLS_GUIDE.md` from the item's labels and the fil
 | Signal | Skill |
 |---|---|
 | Java / Spring | `java-spring-api` |
+| Payments, paywall, entitlement | `revenuecat` (in-app) or `stripe` (web/backend) |
 | NestJS | `nestjs-api` |
 | Python / FastAPI | `python-dev` |
 | LangChain / LangGraph | `agentic-ai-dev` |
@@ -120,7 +122,7 @@ See `references/implementation-notes.md`. Seed `docs/plans/<N>-implementation-no
 1. Plan → diff checklist (`file:line` or NOT IMPLEMENTED). Reverse: every changed file must be in the plan's file list or be surfaced as scope creep.
 2. `python3 .claude/scripts/check-verify-impact.py --stage iteration`, then `/verify` for the reached stacks (quick or full as the issue requires). Unknown impact → all present stacks. On FAIL, **stop** unless `--fix-loop` was requested. `--fix-loop` follows `references/loop-and-qualify.md`: GO/NO-GO, `--snapshot-contract`, then at most 5 fix/retest iterations with the **same shell command** you ran (never `/verify`). After 5 iterations or 3 identical failures report **ESCALATED**. `WEAKENED` contracts (skipped tests, dropped coverage, swapped verifier) do not complete. Do not push, merge, or start the next issue.
 3. Reviewers from SKILLS_GUIDE (code-reviewer plus the domain reviewer). Prefer the `/review-code` steps, which build a BASE/HEAD or uncommitted package. Independent review is required before `/ship-check`. Fix every in-scope finding of any severity (round cap 3, then CRITICAL/HIGH stop the story and MEDIUM/LOW go into the PR body). Re-review is scoped (open/closed finding owners + newly appearing stacks + security when still applicable).
-4. **Lessons, applied before the last review.** Look back over implementation, tests, reviews and fixes (`/promote-lessons` Step 1). For each real lesson: search for it first; if an existing skill, agent, command or rule should change, make that change now, in this PR (approval-tier files prompt: a refusal stays a listed follow-up). "No new lesson" is a valid outcome. No speculative documentation, and never weaken a check to make a finding go away.
+4. **Lessons, applied before the last review.** Look back over implementation, tests, reviews and fixes (`/promote-lessons` Step 1). For each real lesson: search for it first; if an existing skill, agent, command or rule should change, make that change now, in this PR (approval-tier files prompt: a refusal stays a listed follow-up, also recorded in the implementation notes with `Needs human review: yes`). "No new lesson" is a valid outcome. No speculative documentation, and never weaken a check to make a finding go away.
 5. **Frozen order** (each step leaves the earlier evidence valid, so nothing is run twice):
    1. finish every file write: code, tests, lesson improvements, implementation notes, changelog, version;
    2. last review round on that tree;

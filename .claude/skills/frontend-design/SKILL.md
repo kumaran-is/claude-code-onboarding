@@ -124,6 +124,8 @@ If you cannot complete this sentence, the design is not distinctive enough.
 
 Interpret requirements creatively. Make unexpected choices that feel genuinely designed for the context. No two designs should share the same aesthetic DNA.
 
+**The project's design authority wins.** When `DESIGN.md` or existing design tokens exist, use their colours, type, spacing and motion. The variety and font rules here apply only to greenfield work or a redesign the owner approved.
+
 **NEVER converge on common choices across generations.** The fact that Space Grotesk, purple gradients, or symmetrical hero layouts "worked before" is the exact reason not to use them again. Variety is mandatory, not optional.
 
 ---

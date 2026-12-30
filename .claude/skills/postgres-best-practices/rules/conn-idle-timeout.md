@@ -1,13 +1,13 @@
 ---
 title: Configure Idle Connection Timeouts
 impact: HIGH
-impactDescription: Reclaim 30-50% of connection slots from idle clients
+impactDescription: Release locks and slots held by abandoned transactions
 tags: connections, timeout, idle, resource-management
 ---
 
 ## Configure Idle Connection Timeouts
 
-Idle connections waste resources. Configure timeouts to automatically reclaim them.
+A session idle inside a transaction holds locks and stops vacuum from cleaning up. Time it out.
 
 **Incorrect (connections held indefinitely):**
 
@@ -15,32 +15,24 @@ Idle connections waste resources. Configure timeouts to automatically reclaim th
 -- No timeout configured
 show idle_in_transaction_session_timeout;  -- 0 (disabled)
 
--- Connections stay open forever, even when idle
+-- Shows transactions idle for hours, holding locks
 select pid, state, state_change, query
 from pg_stat_activity
 where state = 'idle in transaction';
--- Shows transactions idle for hours, holding locks
 ```
 
-**Correct (automatic cleanup of idle connections):**
+**Correct (bounded, on the application role):**
 
 ```sql
--- Terminate connections idle in transaction after 30 seconds
-alter system set idle_in_transaction_session_timeout = '30s';
-
--- Terminate completely idle connections after 10 minutes
-alter system set idle_session_timeout = '10min';
-
--- Reload configuration
-select pg_reload_conf();
+ALTER ROLE app_user SET idle_in_transaction_session_timeout = '60s';
 ```
 
-For pooled connections, configure at the pooler level:
-
-```ini
-# pgbouncer.ini
-server_idle_timeout = 60
-client_idle_timeout = 300
-```
+Set it on the application role, never server-wide, where it would also hit migrations and maintenance.
+This protects migrations only if they use another role; with a shared role, the migration engine must
+override `statement_timeout` and this timeout itself (a cancelled `CREATE INDEX CONCURRENTLY` leaves an
+invalid index).
+Leave `idle_session_timeout` off for pooled applications: an idle pooled connection is expected, and a
+server-side kill only forces reconnects. Behind PgBouncer the pooler's own settings are
+`idle_transaction_timeout`, `server_idle_timeout` and `server_lifetime`.
 
 Reference: [Connection Timeouts](https://www.postgresql.org/docs/current/runtime-config-client.html#GUC-IDLE-IN-TRANSACTION-SESSION-TIMEOUT)

@@ -139,7 +139,7 @@ def changed_files(root: Path, base: str | None) -> list[str]:
     if base:
         ranges.insert(0, f"{base}...HEAD")
     for spec in ranges:
-        r = git(["diff", "--name-only", spec], root)
+        r = git(["diff", "--name-only", "--no-renames", spec], root)  # a rename must keep the source path
         if r.returncode == 0:
             names.update(n.strip() for n in r.stdout.splitlines() if n.strip())
     extra = git(["ls-files", "--others", "--exclude-standard"], root)
@@ -257,6 +257,12 @@ def classify_file(rel: str) -> str:
         return "openapi"
     if any(h in name or h in low for h in (".g.dart", ".freezed.dart", ".mocks.dart", "schema.d.ts")):
         return "generated"
+    if {"prompts", "golden"} & set(low.split("/")[:-1]):
+        return "unknown"  # runtime-consumed text: eval and prompt changes are not documentation
+    if BUILD_TXT_RE.search(name) or (suf == ".txt" and "/requirements/" in f"/{low}"):
+        return "python"
+    if name == "cmakelists.txt":
+        return "unknown"  # a build file, not prose: unknown broadens to FULL
     if suf in DOC_SUFFIX or "/docs/" in f"/{low}" or low.startswith("docs/"):
         if suf in {".md", ".txt", ".rst"}:
             return "docs"
@@ -323,6 +329,91 @@ def fan_out_openapi(root: Path, files: list[str]) -> list[str]:
     return extra
 
 
+BACKENDS = {"pom.xml": "java", "pyproject.toml": "python", "requirements.txt": "python", "package.json": "node"}
+SKIP_WALK = {".git", "node_modules", ".dart_tool", "build", ".venv", "target", "dist"}
+BUILD_TXT_RE = re.compile(r"(^|[-_.])(requirements|constraints)([-_.].*)?\.txt$")
+KIT_LINTS = ".claude/scripts/lint-skills.sh"
+
+
+def sql_backends(root: Path, rel: str) -> set[str]:
+    """The backend that owns a SQL file: nearest manifest above it, else every backend present, else Python."""
+    for parent in (root / rel).parents:
+        if parent == root:
+            break  # a root manifest is often only a workspace file: it never narrows the answer
+        owned = {stack for name, stack in BACKENDS.items() if (parent / name).is_file()}
+        if owned:
+            return owned
+    return (set(detect_present_stacks(root)) & set(BACKENDS.values())) or {"python"}
+
+
+def ts_consumers(root: Path, files: list[str]) -> tuple[set[str], list[str]]:
+    """Stacks of every package.json package that depends, directly or not, on a package with a changed file."""
+    packages: dict[Path, tuple[str, set[str]]] = {}
+    unreadable: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in SKIP_WALK]
+        if "package.json" not in filenames:
+            continue
+        here = Path(dirpath)
+        try:
+            data = json.loads((here / "package.json").read_text(encoding="utf-8"))
+            deps = {d for key in ("dependencies", "devDependencies", "peerDependencies") for d in data.get(key, {})}
+            packages[here] = (str(data.get("name", "")), deps)
+        except (OSError, ValueError, AttributeError, TypeError) as exc:
+            unreadable.append(f"unreadable package.json: {here.relative_to(root)} ({type(exc).__name__})")
+            packages[here] = ("", set())
+    changed: set[str] = set()
+    for rel in files:
+        if Path(rel).suffix.lower() in {".ts", ".tsx", ".js", ".json"}:
+            owner = next((p for p in (root / rel).parents if p in packages), None)
+            if owner and owner != root:
+                # an unreadable manifest has no name: keep a marker so its unknown consumers still broaden
+                changed.add(packages[owner][0] or str(owner))
+    changed.discard("")
+    # a removed package.json takes the package's name with it: its consumers are as unknown as with an unreadable one
+    gone = [f for f in files if Path(f).name == "package.json" and not (root / f).exists()]
+    unreadable += [f"removed package.json: {f}" for f in gone]
+    changed.update(gone)
+    stacks: set[str] = set()
+    notes: list[str] = []
+    seen: set[Path] = set()
+    grew = True
+    while grew:
+        grew = False
+        for pkg, (name, deps) in packages.items():
+            if pkg in seen or not deps & changed:
+                continue
+            seen.add(pkg)
+            grew = True
+            changed.add(name)
+            if (pkg / "angular.json").is_file():
+                stacks.add("angular")
+            elif any(pkg.glob("vite.config*")):
+                stacks.add("react")
+            else:
+                stacks.add("node")
+            notes.append(f"{name or pkg.name} depends on a changed package")
+    if unreadable and changed:  # who depends on the change is unknown: every present web stack
+        stacks |= set(detect_present_stacks(root)) & {"angular", "react", "node"}
+    return stacks, notes + (unreadable if changed else [])
+
+
+INSTRUCTION_NAMES = {"claude.md", "agents.md", "gemini.md", "copilot-instructions.md"}
+KIT_DIRS = {"agents", "skills", "commands", "hooks", "rules"}
+
+
+def is_instruction_file(rel: str) -> bool:
+    """A file an agent obeys, at any depth and in any letter case: never plain prose."""
+    parts = rel.replace("\\", "/").casefold().split("/")
+    return parts[-1] in INSTRUCTION_NAMES or (bool({".claude", "plugins"} & set(parts)) and bool(KIT_DIRS & set(parts)))
+
+
+def needs_security_audit(root: Path, rel: str) -> bool:
+    from control_plane_paths import is_control_plane, is_routine
+
+    return is_control_plane(rel, str(root)) and not is_routine(rel, str(root))
+
+
 def is_flutter_ui(rel: str) -> bool:
     low = rel.replace("\\", "/")
     return low.endswith(".dart") and "/lib/" in f"/{low}" and not low.endswith("_test.dart")
@@ -330,23 +421,27 @@ def is_flutter_ui(rel: str) -> bool:
 
 def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
     root = root.resolve()
-    kinds = {f: classify_file(f) for f in files}
+    # a symlink is whatever it points at, not what its name says
+    kinds = {f: "unknown" if (root / f).is_symlink() else classify_file(f) for f in files}
+    instructions = [f for f in files if is_instruction_file(f)]
     unknown = sorted(f for f, k in kinds.items() if k == "unknown")
     docs_only = bool(files) and all(k == "docs" for k in kinds.values())
     empty = not files
     design_files = sorted(f for f in files if DESIGN_SURFACE_RE.search(f.replace("\\", "/").lower()))
-    docs_only = docs_only and not design_files
+    docs_only = docs_only and not design_files and not instructions
 
     stacks: set[str] = set()
-    for k in kinds.values():
+    for f, k in kinds.items():
         if k in {"docs", "unknown", "generated", "security", "ci", "infra"}:
             continue
         stacks.add("flutter" if k == "flutter" else k)
         if k == "openapi":
             stacks.add("openapi")
         if k == "sql":
-            stacks.add("python")  # alembic often lives with python
+            stacks.update(sql_backends(root, f))
             stacks.add("sql")
+    consumer_stacks, consumer_notes = ts_consumers(root, files)
+    stacks.update(consumer_stacks)
 
     flutter_touched: set[Path] = set()
     for f, k in kinds.items():
@@ -473,8 +568,18 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
     if "nestjs" in stacks or "node" in stacks:
         cheap_gates.extend(["tsc", "lint"])
         test_gates.append("node unit tests")
-    if "sql" in stacks and stage == "frozen":
+    if "sql" in stacks and "python" in stacks and stage == "frozen":
         test_gates.append("alembic check")
+    if "ci" in kinds.values():
+        cheap_gates.extend(["actionlint", "action pin check (check-pins.sh)"])
+    if "infra" in kinds.values():
+        cheap_gates.append("docker config check")
+    if (root / KIT_LINTS).is_file() and any(f == "CLAUDE.md" or f.startswith(".claude/") for f in files):
+        cheap_gates.append("kit lints and selftests (toolkit-lint.yml)")
+    elif instructions:
+        cheap_gates.append("instruction review (code-reviewer and security-reviewer)")
+    if instructions and "kit lints and selftests (toolkit-lint.yml)" not in cheap_gates and (root / KIT_LINTS).is_file():
+        cheap_gates.append("kit lints and selftests (toolkit-lint.yml)")
     if "openapi" in stacks:
         cheap_gates.append("openapi consumer check")
     if "terraform" in stacks:
@@ -484,7 +589,8 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
     ):
         cheap_gates.append("AISEC hook registration (apply-aisec-hook-registration.py --check)")
         cheap_gates.append("AISEC traceability (check-aisec-traceability.py --check)")
-    if (any(kinds.get(f) == "security" or AUTH_RE.search(f) for f in files) or selection == "FULL") and stage == "frozen":
+    if (any(kinds.get(f) == "security" or AUTH_RE.search(f) or needs_security_audit(root, f) for f in files)
+            or selection == "FULL") and stage == "frozen":
         test_gates.append("security audit (pre-pr)")
 
     def _uniq(items: list[str]) -> list[str]:
@@ -509,7 +615,7 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
         "stacks": sorted(stacks),
         "present_stacks": present,
         "flutter_packages": sorted(str(p.relative_to(root)) for p in (flutter_all or flutter_touched)),
-        "fan_out": fan_notes,
+        "fan_out": fan_notes + consumer_notes,
         "design_fan_out": design_notes,
         "openapi_consumers": openapi_extra,
         "cheap_gates": cheap_gates,
@@ -779,6 +885,71 @@ def selftest() -> int:
         check("positive-aisec-script adds aisec gates", any("AISEC hook registration" in g for g in r["gates"]), str(r["gates"]))
         check("aisec-script does not select flutter", "flutter" not in r["stacks"], str(r["stacks"]))
 
+    with tempfile.TemporaryDirectory() as td:  # WO02 gaps: each case was a proven wrong route
+        tmp = Path(td)
+        files = {
+            "api/pom.xml": "<project/>\n",
+            "api/src/main/resources/db/migration/V1__init.sql": "select 1;\n",
+            "packages/contracts/package.json": '{"name":"@x/contracts"}\n',
+            "packages/contracts/src/dto.ts": "export type D = string;\n",
+            "web/angular.json": "{}\n",
+            "web/package.json": '{"name":"web","dependencies":{"@x/contracts":"workspace:*"}}\n',
+            ".claude/scripts/lint-skills.sh": "#!/bin/bash\n",
+            "svc/a.py": "A = 1\n",
+        }
+        for rel, body in files.items():
+            (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / rel).write_text(body, encoding="utf-8")
+        for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"],
+                     ["add", "-A"], ["commit", "-qm", "base"]):
+            git(args, tmp)
+        for rel in ("svc/requirements.txt", "svc/requirements-dev.txt", "svc/constraints.txt", "fw/CMakeLists.txt"):
+            check(f"negative-build-file-is-not-docs {rel}", classify_file(rel) != "docs", classify_file(rel))
+        r = select(tmp, ["api/src/main/resources/db/migration/V1__init.sql"], "frozen")
+        check("positive-sql-routes-to-owning-java", "java" in r["stacks"] and "python" not in r["stacks"]
+              and "mvnw test" in r["gates"] and "alembic check" not in r["gates"], str(r["gates"]))
+        r = select(tmp, ["packages/contracts/src/dto.ts"], "frozen")
+        check("positive-ts-contract-reaches-angular-consumer", "angular" in r["stacks"], str(r["stacks"]))
+        r = select(tmp, [".github/workflows/x.yml"], "frozen")
+        check("positive-workflow-change-has-gates", any("actionlint" in g for g in r["gates"]), str(r["gates"]))
+        r = select(tmp, ["svc/Dockerfile"], "frozen")
+        check("positive-docker-change-has-gates", any("docker" in g for g in r["gates"]), str(r["gates"]))
+        for rel in (".claude/commands/verify.md", "CLAUDE.md"):
+            r = select(tmp, [rel], "frozen")
+            check(f"positive-kit-change-has-kit-gates {rel}", any("kit lints" in g for g in r["gates"]), str(r["gates"]))
+        for rel in ("svc/dev-requirements.txt", "svc/requirements/base.txt"):
+            check(f"negative-build-file-is-not-docs {rel}", classify_file(rel) == "python", classify_file(rel))
+        (tmp / "package.json").write_text('{"name":"root"}\n', encoding="utf-8")
+        (tmp / "svc" / "pyproject.toml").write_text("[project]\nname='s'\n", encoding="utf-8")
+        r = select(tmp, ["db/1.sql"], "frozen")
+        check("positive-sql-under-root-manifest-keeps-python", "alembic check" in r["gates"], str(r["gates"]))
+        (tmp / "web" / "package.json").write_text('{"name":"web",}\n', encoding="utf-8")
+        r = select(tmp, ["packages/contracts/src/dto.ts"], "frozen")
+        check("mutation-unreadable-package-json-broadens", "angular" in r["stacks"], str(r["stacks"]))
+        for bad in ("", "nope"):
+            check(f"negative-unresolvable-base-is-refused {bad!r}",
+                  main(["--root", str(tmp), "--base", bad]) == 2)
+        for rel in ("svc/CLAUDE.md", "claude.md", ".Claude/rules/a.md", "svc/.claude/skills/x/SKILL.md", "AGENTS.md",
+                    "GEMINI.md", ".github/copilot-instructions.md", "plugins/p/agents/a.md"):
+            r = select(tmp, [rel], "frozen")
+            check(f"positive-instruction-file-has-gates {rel}", bool(r["gates"]) and r["selection"] != "DOCS", str(r))
+        r = select(tmp, ["docs/guide.md"], "frozen")
+        check("negative-plain-docs-has-no-gates", r["selection"] == "DOCS" and not r["gates"], str(r["gates"]))
+        for rel in (".claude/scripts/review_state.py", "CLAUDE.md"):
+            r = select(tmp, [rel], "frozen")
+            check(f"positive-enforcement-change-is-audited {rel}", "security audit (pre-pr)" in r["gates"], str(r["gates"]))
+        for rel in ("svc/prompts/system.md", "prompts/agent.txt", "svc/evals/golden/a.md"):
+            check(f"negative-prompt-or-golden-is-not-docs {rel}", select(tmp, [rel], "frozen")["selection"] == "FULL", rel)
+        (tmp / "notes.md").symlink_to("svc/a.py")
+        check("negative-symlinked-md-is-not-docs", select(tmp, ["notes.md"], "frozen")["selection"] == "FULL")
+        r = select(tmp, ["packages/gone/package.json", "packages/gone/src/d.ts"], "frozen")
+        check("mutation-deleted-package-json-broadens", "angular" in r["stacks"], str(r["stacks"]))
+        (tmp / "docs").mkdir()
+        git(["mv", "svc/a.py", "docs/a.md"], tmp)
+        git(["commit", "-qm", "rename"], tmp)
+        check("positive-rename-keeps-the-source", "svc/a.py" in changed_files(tmp, "HEAD~1"),
+              str(changed_files(tmp, "HEAD~1")))
+
     docs = scan_docs()
     check("scan-docs clean", docs == [], str(docs))
     print("selftest PASS" if fail == 0 else f"selftest FAIL {fail}")
@@ -811,6 +982,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if not findings else 1
 
     root = (args.root or Path.cwd()).resolve()
+    if args.base is not None and not args.files and (
+            not args.base or git(["rev-parse", "--verify", "--quiet", f"{args.base}^{{commit}}"], root).returncode != 0):
+        print(f"check-verify-impact: --base {args.base!r} is not a commit; an empty diff would select nothing", file=sys.stderr)
+        return 2
     if args.files:
         files = [x.strip() for x in args.files.split(",") if x.strip()]
     else:

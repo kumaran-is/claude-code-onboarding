@@ -85,6 +85,23 @@ def integration_branch(root: Path, settings: dict | None = None) -> str:
     return head.removeprefix("origin/") or "main"
 
 
+def merged_pr_for(root: Path, branch: str, base: str, tip: str = "") -> int | None:
+    """The merged PR that contains this branch's commits; a reused branch name must not match an older PR.
+    None: no merged PR under that name. Refused: there is one, but it cannot be tied to these commits."""
+    tip = tip or run(root, "git", "rev-parse", "--verify", f"refs/heads/{branch}")
+    found = json.loads(run(root, "gh", "pr", "list", "--head", branch, "--base", base,
+                           "--state", "merged", "--json", "number,headRefOid", timeout=20))
+    for pr in found:
+        head = str(pr["headRefOid"])
+        if head == tip:
+            return pr["number"]
+        run(root, "git", "fetch", "--quiet", "origin", head, ok=(0, 1, 128))  # "Update branch" moves the head
+        if run(root, "git", "rev-list", "--count", f"{head}..{tip}", ok=(0, 128)) == "0":
+            return pr["number"]
+    need(not found, f"a merged PR exists for {branch} but not for its current commits")
+    return None
+
+
 def trusted_config(root: Path, base: str) -> dict:
     """The gate settings committed on the merge target: a PR cannot relax the gates that judge it."""
     run(root, "git", "fetch", "--quiet", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
@@ -156,6 +173,11 @@ def preflight(root: Path) -> dict:
               "uncommitted": uncommitted(root)[:20], "operation_in_progress": busy,
               "base_ahead_of_origin": int(ahead), "base_behind_origin": int(behind), "run": state or None,
               "owned_by_another_session": owned_by_other(state)}
+    if state.get("phase") == "pr-open":  # someone else may have merged it since this run last looked
+        try:
+            report["merged_pr"] = merged_pr_for(root, state["branch"], base)
+        except (Refused, ValueError, KeyError, TypeError, IndexError):
+            report["merged_pr"] = "unknown"
     if state.get("plan_digest"):
         report["plan_approval_current"] = plan_digest(root, state.get("plan", "")) == state["plan_digest"]
     return report
@@ -172,7 +194,11 @@ def sync(root: Path) -> str:
     if not run(root, "git", "branch", "--show-current"):
         need(run(root, "git", "for-each-ref", "--contains", "HEAD", "--count=1"),
              "the detached HEAD has commits that are on no branch; give them a branch first")
-    local = run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/heads/{base}", ok=(0, 1))
+    git_dir, common = run(root, "git", "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").split("\n")
+    if git_dir != common:  # a linked worktree cannot switch to a base another checkout holds: detach at the trusted tip
+        run(root, "git", "switch", "--quiet", "--detach", remote)
+        return run(root, "git", "rev-parse", "HEAD")
+    local =run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/heads/{base}", ok=(0, 1))
     if local:
         ahead = run(root, "git", "rev-list", "--count", f"{remote}..refs/heads/{base}")
         need(ahead == "0", f"local {base} has {ahead} commit(s) that are not on origin/{base}; nothing was checked out")
@@ -408,6 +434,10 @@ from pathlib import Path
 box = Path(__file__).resolve().parent.parent
 if sys.argv[1:3] == ["pr", "view"]:
     print((box / "pr.json").read_text())
+elif sys.argv[1:3] == ["pr", "list"]:  # read-only; missing file = GitHub unreachable
+    if not (box / "merged.json").exists():
+        sys.exit(1)
+    print((box / "merged.json").read_text())
 else:
     with (box / "other-gh-calls.log").open("a") as log:
         log.write(" ".join(sys.argv[1:]) + "\\n")
@@ -472,6 +502,11 @@ def selftest() -> int:
              and git(one, "rev-parse", "HEAD") == upstream)
         check("another clone cannot claim the same issue", call(two, "start", "7", "add-thing"), 3, "could not be claimed")
         true("the refused clone stays on the base", git(two, "branch", "--show-current") == "develop")
+        lane = box / "lane"  # the main checkout holds develop, so a linked worktree cannot switch to it
+        git(two, "worktree", "add", "-q", "--detach", str(lane), "origin/develop")
+        check("a linked worktree starts its own issue", call(lane, "start", "9", "lane-work"), 0, "STARTED #9")
+        check("and releases it", call(lane, "release", "9"), 0)
+        true("the main checkout stayed on the base", git(two, "branch", "--show-current") == "develop")
         os.environ["CLAUDE_CODE_SESSION_ID"] = "two"
         check("another session cannot take the checkout", call(one, "start", "8", "other"), 3, "another session")
         check("another session cannot record phases", call(one, "phase", "implementing"), 3, "no run")
@@ -525,7 +560,16 @@ def selftest() -> int:
 
         valid = lambda _root: [("review", "VALID", "")]  # noqa: E731
         view()
-        check("gates pass and print the SHA-bound command", gates(head, valid), 0, f"--squash --match-head-commit {head}")
+        call(one, "phase", "pr-open")
+        check("an unreachable PR list is unknown, never 'not merged'", call(one, "preflight"), 0, '"merged_pr": "unknown"')
+        (box / "merged.json").write_text('[{"number": 2, "headRefOid": "0"}]', encoding="utf-8")
+        check("an older PR from a reused branch name is not this merge", call(one, "preflight"), 0, '"merged_pr": "unknown"')
+        tip = run(one, "git", "rev-parse", "HEAD")
+        (box / "merged.json").write_text(json.dumps([{"number": 3, "headRefOid": tip}]), encoding="utf-8")
+        check("a resumed run sees an external merge", call(one, "preflight"), 0, '"merged_pr": 3')
+        (box / "merged.json").write_text("[]", encoding="utf-8")
+        check("an open PR is not reported as merged", call(one, "preflight"), 0, '"merged_pr": null')
+        check("gates pass and print the SHA-bound command",gates(head, valid), 0, f"--squash --match-head-commit {head}")
         check("an unreviewed commit is refused", gates("0" * 40, valid), 3, "is not the PR head")
         check("a missing approval SHA is refused", gates("", valid), 3, "(none)")
         check("missing evidence is refused", gates(head, lambda _r: [("review", "MISSING", "none")]), 3, "review evidence is MISSING")

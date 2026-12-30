@@ -1,5 +1,5 @@
 ---
-description: "Sync git worktrees for all open PRs so each branch has its own directory for parallel work without stashing. Usage: /worktree-sync [--new <branch>] (default: sync all open PRs to ./tree/). Optional isolation — not mandatory."
+description: "Sync git worktrees for all open PRs so each branch has its own directory for parallel work without stashing. Usage: /worktree-sync [--new <branch>] (default: sync all open PRs to sibling directories). Optional isolation — not mandatory."
 argument-hint: "[--new <branch>]"
 ---
 
@@ -34,13 +34,13 @@ Otherwise: run Step 2 (sync all open PRs).
 # Verify GitHub CLI auth
 gh auth status
 
-# Create worktree base directory
-mkdir -p ./tree
+# Lanes are siblings of the repository: a folder inside it shows up as uncommitted work and blocks `/next`.
+repo_root=$(git rev-parse --show-toplevel)
 
 # Create a worktree for each open PR branch
 gh pr list --json headRefName --jq '.[].headRefName' | while read branch; do
   safe_name="${branch//\//-}"
-  branch_path="./tree/$safe_name"
+  branch_path="$(dirname "$repo_root")/$(basename "$repo_root")-$safe_name"
   if [ ! -d "$branch_path" ]; then
     echo "Creating worktree: $branch → $branch_path"
     git fetch origin "$branch" 2>/dev/null || true
@@ -53,7 +53,7 @@ done
 git worktree list
 ```
 
-After sync: open each `./tree/<branch>/` in a separate terminal or editor window. Each directory is a full independent working copy sharing the same `.git` object store.
+After sync: open each `../<repo>-<branch>/` in a separate terminal or editor window. Each directory is a full independent working copy sharing the same `.git` object store.
 
 ## Step 3 — Create New Branch + Worktree
 

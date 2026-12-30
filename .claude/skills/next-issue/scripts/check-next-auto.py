@@ -242,8 +242,8 @@ def ready_issues(
             continue
         if node["status"] in {"done", "in_review"}:
             continue
-        if node["status"] == "blocked":
-            blocked.append({"number": number, "reason": "issue status blocked"})
+        if node["status"] == "blocked" or "blocked" in {x.casefold() for x in node["labels"]}:
+            blocked.append({"number": number, "reason": "issue status or label blocked"})
             continue
         unmet: list[int] = []
         unknown_out = False
@@ -627,7 +627,37 @@ def observed_merge(root: Path, event: dict[str, Any], current: dict[str, Any]) -
     return {**event, **proof}
 
 
-def start(state_dir: Path, session: str, scope: dict[str, Any], items: list[dict[str, Any]], budget: dict[str, Any] | None = None,
+def prove_parked(root: Path, state_dir: Path) -> None:
+    """Record GitHub and git proof on parked stories a person has merged; unproven ones keep their dependents waiting."""
+    state = load_state(state_dir)
+    unproven = [a for a in (state or {}).get("awaiting_merge") or [] if not a.get("merge_sha")]
+    if not unproven:
+        return
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+    import lifecycle
+
+    for entry in unproven:
+        numbers = [entry.get("pr")]
+        if entry.get("head_branch"):  # also covers a recorded PR that was closed and replaced by another
+            try:
+                # follow the live tip (amend, rebase); the saved one only stands in once the branch is deleted
+                entry["head_sha"] = lifecycle.run(root, "git", "rev-parse", "--verify", "--quiet",
+                                                  f"refs/heads/{entry['head_branch']}",
+                                                  ok=(0, 1)) or entry.get("head_sha", "")
+                numbers.append(lifecycle.merged_pr_for(root, str(entry["head_branch"]),
+                                                       lifecycle.integration_branch(root), entry["head_sha"]))
+            except (lifecycle.Refused, ValueError, KeyError, TypeError) as exc:
+                print(f"merge not proven: {exc}", file=sys.stderr)
+        for number in dict.fromkeys(n for n in numbers if n):
+            proof = observed_merge(root, {}, {"issue": entry.get("issue"), "pr_number": number,
+                                              "head_branch": entry.get("head_branch")})
+            if proof["merge_sha"]:
+                entry.update(pr=number, merge_sha=proof["merge_sha"])
+                break
+    save_state(state_dir, state)
+
+
+def start(state_dir: Path, session: str,scope: dict[str, Any], items: list[dict[str, Any]], budget: dict[str, Any] | None = None,
           recover: bool = False, invoker: str = "") -> dict[str, Any]:
     existing = load_state(state_dir)
     if existing and (existing.get("scope") or {}).get("fingerprint") == scope.get("fingerprint"):
@@ -674,11 +704,14 @@ def choose_next_story(state: dict[str, Any], items: list[dict[str, Any]], invoke
     # Confirmed closed issues in live graph also count as merged deps.
     for number, node in nodes.items():
         if node["status"] == "done" and number in set(state["scope"]["issue_numbers"]):
+            entry = next((a for a in state.get("awaiting_merge") or [] if a.get("issue") == number), None)
+            if entry and not entry.get("merge_sha"):
+                continue  # this run parked it: "done" on the board is not proof that its code reached the base
             merged.add(number)
             if number not in {c.get("issue") for c in state.get("completed") or []}:
-                parked_pr = next((a.get("pr") for a in state.get("awaiting_merge") or [] if a.get("issue") == number), None)
                 state.setdefault("completed", []).append(
-                    {"issue": number, "pr": parked_pr, "merge_sha": None, "note": "already done on board"}
+                    {"issue": number, "pr": (entry or {}).get("pr"), "merge_sha": (entry or {}).get("merge_sha"),
+                     "note": "already done on board"}
                 )
     state["awaiting_merge"] = [a for a in state.get("awaiting_merge") or [] if a.get("issue") not in merged]
     parked = {int(a["issue"]) for a in state["awaiting_merge"]}
@@ -866,6 +899,8 @@ def advance(state: dict[str, Any], event: dict[str, Any], items: list[dict[str, 
 
     if name == "pr_manual" and phase != "pr":
         return block(f"pr_manual is only valid in the pr phase, not {phase}")
+    if name == "pr_manual" and not (event.get("head_branch") or current.get("head_branch")):
+        return block("pr_manual needs head_branch: without it the merge can never be observed")
     if name == "pr_manual" or (name in {"phase_ok", "ok", "pass"} and phase == "ci"):
         # Park for the human (CI green, or a pushed branch whose PR the human opens), then take the next independent story.
         parked = {"issue": current["issue"], "pr": current.get("pr_number"),
@@ -1054,6 +1089,8 @@ def selftest() -> int:
         {"number": 10, "title": "api", "status": "todo", "labels": ["area:backend"]},
     ]
     check("positive-independent-priority", topo_order(independent)["order"], [10, 20])
+    held = [{"number": 30, "title": "held", "status": "todo", "labels": ["blocked"], "blocked_by": []}]
+    check("negative-blocked-label-not-ordered", topo_order(held).get("order") or [], [])
 
     # 3–16 live in an isolated temp coordinator
     with tempfile.TemporaryDirectory() as td:
@@ -1124,7 +1161,9 @@ def selftest() -> int:
         check("positive-reached-pr", st["current"]["phase"], "pr")
         manual = advance(json.loads(json.dumps(st)), {"event": "pr_manual", "head_branch": "feat/10"}, wave_items)["state"]
         check("positive-pr-manual-parks-and-continues", (manual["awaiting_merge"][0]["issue"], (manual["current"] or {}).get("issue") != 10), (10, True))
-        why = advance(json.loads(json.dumps(st)), {"event": "pr_manual", "reason": "review BLOCKED"}, wave_items)["state"]
+        why = advance(json.loads(json.dumps(st)), {"event": "pr_manual", "reason": "review BLOCKED", "head_branch": "feat/10"}, wave_items)["state"]
+        check("negative-pr-manual-without-branch",
+              advance(json.loads(json.dumps(st)), {"event": "pr_manual"}, wave_items)["state"]["status"], "blocked")
         check("positive-pr-manual-keeps-reason", why["awaiting_merge"][0]["reason"], "review BLOCKED")
         early = json.loads(json.dumps(st))
         early["current"]["phase"] = "implement"
@@ -1169,6 +1208,7 @@ def selftest() -> int:
             {"number": 11, "title": "UI", "status": "todo", "labels": ["layer:flutter"], "wave": 3, "blocked_by": [10]},
             {"number": 12, "title": "docs", "status": "todo", "wave": 3, "blocked_by": [11]},
         ]
+        st["awaiting_merge"][0]["merge_sha"] = "sha10"  # what prove_parked records once the merge is observed
         st = advance(st, {"event": "refresh_issues"}, live_after)["state"]
         check("positive-next-story-after-human-merge", (st["status"], (st.get("current") or {}).get("issue")), ("running", 11))
         check("positive-completed-records-pr", st["completed"][0]["pr"], 7)
@@ -1207,6 +1247,16 @@ def selftest() -> int:
         resumed = resume_action(load_state(state_dir_i), wave_items)
         check("positive-resume-same-phase", resumed.get("phase"), "implement")
         check("positive-resume-same-issue", resumed.get("issue"), 10)
+
+        # A parked story the board calls done unblocks nothing until its merge is proven
+        chain = [{"number": 1, "title": "a", "status": "done", "blocked_by": []},
+                 {"number": 2, "title": "b", "status": "todo", "blocked_by": [1]}]
+        parked_state = empty_state("s", freeze_scope("issues", [1, 2], chain))
+        parked_state["awaiting_merge"] = [{"issue": 1, "pr": None, "head_branch": "feature/1-a"}]
+        waits = choose_next_story(json.loads(json.dumps(parked_state)), chain, "auto")
+        check("negative-parked-done-without-proof-waits", waits.get("status"), "awaiting_merge")
+        parked_state["awaiting_merge"][0]["merge_sha"] = "abc"
+        check("positive-proven-merge-unblocks", choose_next_story(parked_state, chain, "auto").get("issue"), 2)
 
         # 11. Concurrent coordinator prevention
         lock_a = CoordinatorLock(state_dir_i, session)
@@ -1450,6 +1500,7 @@ def main(argv: list[str]) -> int:
             print(json.dumps(locked, indent=2, sort_keys=True, default=str))
             return 1
         try:
+            prove_parked(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), state_dir)
             result = start(state_dir, session, scope, items, scope_spec.get("budget"), recover=args.recover,
                            invoker="" if args.invoker == "auto" else args.invoker)
             print(json.dumps(result, indent=2, sort_keys=True, default=str))
@@ -1484,6 +1535,8 @@ def main(argv: list[str]) -> int:
                 return 1
             if not session:
                 session = str(state.get("session_id") or "auto")
+            prove_parked(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), state_dir)
+            state = load_state(state_dir) or state
             story = (state.get("current") or {}).get("issue")
             event = _read_json(args.event)
             if event.get("event") == "confirmed":
@@ -1493,6 +1546,9 @@ def main(argv: list[str]) -> int:
                     (state.get("current") or {}).pop("merge_sha", None)
             result = advance(state, event, items)
             save_state(state_dir, result["state"])
+            if event.get("event") != "confirmed":  # record a newly parked branch's head while it still exists
+                prove_parked(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), state_dir)
+                result["state"] = load_state(state_dir) or result["state"]
             expire_plan_review(state_dir, session, story, result["state"])
             print(json.dumps(result, indent=2, sort_keys=True, default=str))
             return 0 if result.get("verdict") in {"OK", "WAIT", "CANCELLED", "AWAITING_MERGE", "COMPLETE"} else 1

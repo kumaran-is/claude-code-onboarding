@@ -84,6 +84,8 @@ Cross-stack behavioral contracts for common UI surfaces. Every surface listed be
 | 404 / not-found route | Wildcard route to `NotFoundScreen` | Wildcard route `**` to `NotFoundComponent` |
 | Breadcrumbs for nested routes (3+ levels) | Custom breadcrumb widget from route data | Component reading `ActivatedRoute` chain |
 
+Choose navigation from the approved destinations, their frequency and hierarchy, and the window size. Keep the existing pattern when it works; add a drawer or sidebar only when tabs, stack or a settings hub cannot serve the hierarchy, and record why. One route model and selected state across sizes.
+
 ---
 
 ## 5. Feedback / Notifications

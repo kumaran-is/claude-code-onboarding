@@ -93,7 +93,7 @@ It's 18 months from now. The product is dead. What killed it?
 
 ## Kill Criteria — Success Metrics by Business Model
 
-Define BEFORE building. If metrics aren't met after 30 days of active effort, act on the kill trigger.
+Define BEFORE building. The tables below are illustrative, not targets: the owner sets each metric, cohort, window and threshold from the product's natural usage cadence; leave unapproved values unset. Retention = users from the original cohort with a meaningful outcome in the later window ÷ that cohort.
 
 ### SaaS Metrics
 | Metric | Good | Great | Kill If Below |

@@ -64,7 +64,7 @@ If any of those are missing, skip this adapter (do not invent a project).
 
 Wave field: if the project has a field named `Wave` (or `wave`), resolve the **lowest-numbered wave that still has Todo items**. If `--wave N` was passed, use that wave. If there is no wave field, leave `wave` null.
 
-Status mapping (case-insensitive): `Todo` → `todo`, `In Progress` → `in_progress`, `In Review` → `in_review`, `Done` → `done`, `Blocked` → `blocked`.
+Status mapping (case-insensitive): `Todo` → `todo`, `In Progress` → `in_progress`, `In Review` → `in_review`, `Done` → `done`, `Blocked` → `blocked`. These are defaults: a project that names its statuses differently records its own mapping next to the project settings above, and that mapping wins.
 
 ## Adapter 2 — GitHub Issues (optional)
 

@@ -7,43 +7,19 @@ tags: prepared-statements, connection-pooling, transaction-mode
 
 ## Use Prepared Statements Correctly with Pooling
 
-Prepared statements are tied to individual database connections. In transaction-mode pooling, connections are shared, causing conflicts.
+A prepared statement belongs to one server connection, which a transaction-mode pooler changes between
+transactions.
 
-**Incorrect (named prepared statements with transaction pooling):**
+- **SQL `PREPARE` / `EXECUTE` / `DEALLOCATE`** do not work in transaction mode.
+- **Protocol-level statements** (what drivers send) work on PgBouncer 1.21+ when
+  `max_prepared_statements` is above 0 (default 200 since 1.24). Cloud SQL Managed Connection Pooling
+  defaults it to 0, and asyncpg needs it above 0 there.
+- Otherwise disable the driver's statement caches, or use session mode (JDBC: `prepareThreshold=0`).
 
-```sql
--- Named prepared statement
-prepare get_user as select * from users where id = $1;
+1.21 is where the feature appeared, not a safe version to run: deploy the current patched release and read
+the changelog for security fixes. Check the setting, and test the driver against that pooler.
 
--- In transaction mode pooling, next request may get different connection
-execute get_user(123);
--- ERROR: prepared statement "get_user" does not exist
-```
-
-**Correct (use unnamed statements or session mode):**
-
-```sql
--- Option 1: Use unnamed prepared statements (most ORMs do this automatically)
--- The query is prepared and executed in a single protocol message
-
--- Option 2: Deallocate after use in transaction mode
-prepare get_user as select * from users where id = $1;
-execute get_user(123);
-deallocate get_user;
-
--- Option 3: Use session mode pooling (port 5432 vs 6543)
--- Connection is held for entire session, prepared statements persist
-```
-
-Check your driver settings:
-
-```sql
--- Many drivers use prepared statements by default
--- Node.js pg: { prepare: false } to disable
--- JDBC: prepareThreshold=0 to disable
-```
-
-SQLAlchemy + asyncpg behind a transaction-mode pooler (options accepted by the dialect on SQLAlchemy 2.1.9; not tested against a live pooler):
+SQLAlchemy + asyncpg behind a transaction-mode pooler (options accepted by the dialect on SQLAlchemy 2.1; not tested against a live pooler):
 
 ```python
 # disable the statement caches
@@ -56,4 +32,5 @@ create_async_engine(url, poolclass=NullPool,
 
 `pool_pre_ping=True` is safe with such a pooler on current SQLAlchemy 2.x (the ping runs inside an explicit transaction).
 
-Reference: [Prepared Statements with Pooling](https://supabase.com/docs/guides/database/connecting-to-postgres#connection-pool-modes)
+Reference: [PgBouncer config](https://www.pgbouncer.org/config.html),
+[SQLAlchemy asyncpg dialect](https://docs.sqlalchemy.org/en/21/dialects/postgresql.html)

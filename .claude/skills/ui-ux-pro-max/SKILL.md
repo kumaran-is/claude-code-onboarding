@@ -23,6 +23,8 @@ metadata:
 
 Searchable design knowledge database with BM25 search engine. Contains 50+ styles, 97 color palettes, 57 font pairings, 99 UX guidelines, and 25+ chart types. Stacks: Angular (html-tailwind), Flutter, SwiftUI.
 
+An existing `DESIGN.md` or token set wins over anything this skill suggests; it chooses a direction only where none exists or the owner asked for a new one.
+
 ## When to Use
 
 - Choosing design style/aesthetic for a new Angular or Flutter UI

@@ -87,7 +87,21 @@ def state_dir(root: Path) -> Path:
         branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=root)
     except (RuntimeError, OSError):
         branch = "no-git"
-    return state_base(root) / "review" / re.sub(r"[^A-Za-z0-9._-]", "__", branch)
+    def safe(name: str) -> Path:
+        return state_base(root) / "review" / re.sub(r"[^A-Za-z0-9._-]", "__", name)
+
+    here = safe(branch)
+    if not here.is_dir():  # `git branch -m` must not leave open findings behind under the old name
+        try:
+            for line in git("reflog", "show", "--format=%gs", f"refs/heads/{branch}", cwd=root).splitlines():
+                old = re.match(r"Branch: renamed refs/heads/(\S+) to refs/heads/", line)
+                live = git("for-each-ref", "--format=%(refname)", "refs/heads", cwd=root).splitlines()
+                if old and f"refs/heads/{old.group(1)}" not in live and safe(old.group(1)).is_dir():
+                    os.replace(safe(old.group(1)), here)
+                    break
+        except (RuntimeError, OSError):
+            pass  # no reflog (detached or new branch): nothing to carry over
+    return here
 
 
 def is_enabled(root: Path) -> bool:
@@ -273,6 +287,41 @@ REVIEW_FIX = ("dispatch the stack's reviewer agents on the current tree (/review
               "finding; the SubagentStop hook records their reports. This evidence cannot be written by hand")
 
 
+def enforcement_changed(root: Path) -> bool:
+    """True when the branch or working tree touches a non-routine control-plane file (hooks, gates, settings, rules)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lifecycle
+    from control_plane_paths import is_control_plane, is_routine
+
+    names: set[str] = set()
+    try:
+        # before the first commit there is no HEAD (a detached checkout with no local branch still has one)
+        born = lifecycle.run(root, "git", "rev-parse", "--verify", "--quiet", "HEAD", ok=(0, 1))
+        queries = [("diff", "--name-only", "--no-renames", "-z", "HEAD" if born else "--cached"),
+                   ("ls-files", "--others", "--exclude-standard", "-z")]
+        remotes = git("remote", cwd=root).split()
+        if born and ("origin" in remotes or git("for-each-ref", "refs/remotes/origin", cwd=root)):
+            # never let the branch under review choose its base: read the configured name from the default base
+            base = lifecycle.integration_branch(root, {})
+            text = lifecycle.run(root, "git", "show", f"origin/{base}:{lifecycle.CONFIG}", ok=(0, 128))
+            base = lifecycle.integration_branch(root, json.loads(text) if text else {})
+            queries.append(("diff", "--name-only", "--no-renames", "-z", f"origin/{base}...HEAD"))
+        elif born:  # no origin: compare with the local integration branch when there is one
+            local = git("for-each-ref", "--format=%(refname:short)", "refs/heads", cwd=root).splitlines()
+            base = next((b for b in ("develop", "main", "master") if b in local), "")
+            if base:
+                queries.append(("diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"))
+            elif remotes:
+                return True
+        for args in queries:
+            names.update(git(*args, cwd=root).split("\0"))
+    except (RuntimeError, OSError, ValueError, AttributeError, subprocess.TimeoutExpired, lifecycle.Refused):
+        return True  # what changed is unknown: require the security review
+    skip = (".claude/state/", "docs/approvals/")  # same exclusions as fingerprint: a saved Lock is not a change to review
+    return any(is_control_plane(n, str(root)) and not is_routine(n, str(root))
+               for n in names if n and not n.startswith(skip))
+
+
 def review_check(root: Path) -> tuple[str, str]:
     """Reviewer-approval evidence: every reviewer's LATEST report was recorded by the SubagentStop hook against the
     current tree, and no finding blocks. A stamp file or a CLI call cannot produce it (stamp_write refuses 'review')."""
@@ -287,6 +336,8 @@ def review_check(root: Path) -> tuple[str, str]:
         return "UNKNOWN", f"unreadable review ledger ({type(exc).__name__}); re-run the reviewers. {REVIEW_FIX}"
     if not latest:
         return "MISSING", "no reviewer report has been recorded on this branch"
+    if "security-reviewer" not in latest and enforcement_changed(root):
+        return "MISSING", f"enforcement files changed: a security-reviewer report is required. {REVIEW_FIX}"
     try:
         current = fingerprint(root)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
@@ -310,6 +361,8 @@ def stamp_write(root: Path, name: str, note: str = "", mode: str = "", exit_code
             "stamp write refuses non-zero --exit-code; a FAIL is not PASS evidence "
             "(model-written PASS claims are not a substitute for the runner)"
         )
+    if name == "lessons" and not re.search(r"no new lesson|\d+ routed", note, re.IGNORECASE):
+        raise ValueError("a 'lessons' stamp records the outcome: --note \"<N> routed\" or \"no new lesson\"")
     d = state_dir(root) / "stamps"
     d.mkdir(parents=True, exist_ok=True)
     scope = SCOPES.get(name)
@@ -620,6 +673,54 @@ def selftest() -> int:
                 data["findings"][-1]["state"] = "CLOSED"
                 record_report(data, "security-reviewer", "r3", "FINDINGS: none", tree="")
             ok(review_check(root)[0] == "CHANGED", "positive: a report without a recorded tree never counts as current")
+            (root / ".claude" / "hooks").mkdir(parents=True)
+            (root / ".claude" / "hooks" / "guard.sh").write_text("exit 0\n")
+            with ledger(root, write=True) as data:
+                data["reports"].clear()
+                record_report(data, "code-reviewer", "r4", "FINDINGS: none", tree=fingerprint(root))
+            ok(review_check(root)[0] == "MISSING", "positive: a hook change without security-reviewer -> MISSING")
+            raises(lambda: stamp_write(root, "lessons"), "positive: a lessons stamp without an outcome is refused")
+            ok(stamp_write(root, "lessons", "2 routed")["note"] == "2 routed", "negative: '<N> routed' is accepted")
+            ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+            git("add", "-A", cwd=root)
+            git(*ident, "commit", "-qm", "x", cwd=root)
+            git("switch", "-qc", "old-name", cwd=root)
+            before = state_dir(root)
+            (before / "marker").parent.mkdir(parents=True, exist_ok=True)
+            (before / "marker").write_text("finding")
+            git("branch", "-m", "new-name", cwd=root)
+            ok((state_dir(root) / "marker").is_file(), "positive: review state follows a renamed branch")
+            git("branch", "old-name", cwd=root)
+            git("branch", "-m", "new-name", "moved-again", cwd=root)
+            git("switch", "-qc", "new-name", cwd=root)
+            git("branch", "-m", "new-name", "kept", cwd=root)
+            git("branch", "new-name", cwd=root)
+            (state_dir(root).parent / "new-name").mkdir(parents=True, exist_ok=True)
+            state_dir(root)
+            ok((state_dir(root).parent / "new-name").is_dir(), "negative: a live branch keeps its own review state")
+
+            trunk = root / "trunk-repo"
+            trunk.mkdir()
+            git("init", "-q", "-b", "trunk", cwd=trunk)
+            git(*ident, "commit", "-qm", "base", "--allow-empty", cwd=trunk)
+            git("update-ref", "refs/remotes/origin/trunk", "HEAD", cwd=trunk)
+            git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk", cwd=trunk)
+            (trunk / ".claude" / "hooks").mkdir(parents=True)
+            (trunk / ".claude" / "hooks" / "gu\u00e4rd.sh").write_text("exit 0\n")
+            git("add", "-A", cwd=trunk)
+            git(*ident, "commit", "-qm", "hook", cwd=trunk)
+            ok(enforcement_changed(trunk), "positive: a committed hook with a non-ASCII name on a 'trunk' repo is seen")
+            (trunk / ".claude" / "lifecycle.json").write_text('{"integration_branch": "mine"}')
+            git("add", "-A", cwd=trunk)
+            git(*ident, "commit", "-qm", "self-base", cwd=trunk)
+            git("update-ref", "refs/remotes/origin/mine", "HEAD", cwd=trunk)
+            ok(enforcement_changed(trunk), "positive: a branch cannot choose its own review base")
+            git("remote", "add", "origin", "../nowhere", cwd=trunk)
+            git("update-ref", "-d", "refs/remotes/origin/trunk", cwd=trunk)
+            ok(enforcement_changed(trunk), "positive: an uncomparable base counts as an enforcement change")
+            with ledger(root, write=True) as data:
+                record_report(data, "security-reviewer", "r5", "FINDINGS: none", tree=fingerprint(root))
+            ok(review_check(root)[0] == "VALID", "negative: with a current security-reviewer report -> VALID")
         except (RuntimeError, OSError) as exc:
             ok(False, f"stamp fixture: {exc}")
 

@@ -244,6 +244,23 @@ bash .claude/scripts/pre-mcp-failclosed.sh --selftest
 
 Exit 0 = the named control is registered or the selftest passed. Exit 1 = FAIL. Missing scripts = BLOCKED, never PASS. A green matrix is integrity, not runtime security. Native Claude Code PreToolUse lifecycle is NOT RUN until observed on Claude Code.
 
+### CI workflows, container files and kit changes (when the selector lists these gates; every mode)
+
+```bash
+# "actionlint" and "action pin check": workflows. A missing actionlint is BLOCKED, never PASS.
+command -v actionlint >/dev/null || echo "ACTIONLINT: BLOCKED (not installed)"
+actionlint > /tmp/actionlint.log 2>&1; echo "ACTIONLINT EXIT:$?"; tail -20 /tmp/actionlint.log
+bash .claude/scripts/check-pins.sh <changed workflow and Dockerfile paths that still exist; skip deleted or renamed-away ones>; echo "PINS EXIT:$?"
+# "docker config check": static only, no build or run. Use the Dockerfile's own directory as context.
+docker compose -f <changed compose file> config -q; echo "COMPOSE EXIT:$?"
+docker build --check <context dir>; echo "DOCKERFILE EXIT:$?"
+# "kit lints and selftests": the local equivalent of .github/workflows/toolkit-lint.yml, whose run steps are canonical.
+for s in lint-skills lint-agents lint-commands lint-testing-tools check-mcp-register check-doc-refs; do
+  bash .claude/scripts/$s.sh > /tmp/$s.log 2>&1; echo "$s EXIT:$?"
+done
+# then the traceability, AI-asset and changed hook/script --selftest steps from that workflow
+```
+
 ### Design system (any Flutter, Angular or React target; every mode)
 
 ```bash

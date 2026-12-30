@@ -662,7 +662,7 @@ def selftest():
     for line in failures:
         print(f"  FAIL {line}")
     print(f"controls: deny={len(DENY)} ask={len(ASK) + len(ASK_IN_FIRMWARE) + 1} allow={len(ALLOW)}")
-    print(f"RESULT: {'FAIL' if failures else 'PASS'} ({len(failures)} failure(s))")
+    print(f"selftest {'FAIL' if failures else 'PASS'} ({len(failures)} failure(s))")
     return 1 if failures else 0
 
 

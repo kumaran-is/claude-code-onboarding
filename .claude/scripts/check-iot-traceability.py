@@ -95,7 +95,7 @@ def selftest() -> int:
     check("unknown make target", changed(state="executed", evidence=["make nope"]), "not a Make target")
     check("qualification without a record", changed(state="physically-qualified"), "recorded evidence file")
     check("empty gap", changed(gap=""), "missing gap")
-    print(f"RESULT: {'FAIL' if failures else 'PASS'}")
+    print(f"selftest {'FAIL' if failures else 'PASS'}")
     return 1 if failures else 0
 
 

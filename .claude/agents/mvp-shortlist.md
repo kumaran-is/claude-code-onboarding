@@ -148,6 +148,8 @@ The Kill List is not an afterthought — it is a first-class output. An MVP with
 
 ## Monetization-First Thinking
 
+Applies only when an approved business model charges users. Otherwise (internal, open-source, free or not yet decided) skip this section, the revenue bonus and the revenue gates: score Revenue Proximity on the path to the approved outcome, and do not invent a paid feature.
+
 **Build toward payment, not toward features.**
 
 ### Revenue Path Analysis
@@ -160,7 +162,7 @@ Before finalizing the MVP, answer:
 ```markdown
 **Payment Trigger:** [What user action leads to payment]
 **Minimum to Transact:** [Feature set required before payment is possible]
-**Revenue Features in MVP:** [List — must include at least one Direct or Path feature]
+**Revenue Features in MVP:** [List — at least one Direct or Path feature when the approved model charges; otherwise N/A]
 
 Revenue Path:
 [Feature A] -> [Feature B] -> [Feature C] -> PAYMENT MOMENT -> [Retention Feature]

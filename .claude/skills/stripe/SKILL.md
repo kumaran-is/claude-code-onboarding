@@ -42,6 +42,7 @@ Stripe is used for:
 - **Vendor payouts** — Stripe Connect (Express accounts) for paying service vendors
 - **One-time charges** — service invoicing
 - RevenueCat handles mobile in-app subscription entitlements; Stripe is the backend payment processor
+- Offer and checkout UX (provider neutral): `design-system/reference/offer-and-paywall-patterns.md`
 
 ## Architecture Constraints
 

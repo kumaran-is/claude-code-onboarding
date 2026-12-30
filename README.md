@@ -24,6 +24,22 @@
 ![Weaviate](https://img.shields.io/badge/Weaviate-serverless-4AC37E?style=flat&logo=weaviate&logoColor=white)
 ![Firebase](https://img.shields.io/badge/Firebase-DD2C00?style=flat&logo=firebase&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat&logo=docker&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-edge%20journal-003B57?style=flat&logo=sqlite&logoColor=white)
+![ESP32-S3](https://img.shields.io/badge/ESP32--S3-firmware-E7352C?style=flat&logo=espressif&logoColor=white)
+![ESP-IDF](https://img.shields.io/badge/ESP--IDF-6.1.1-E7352C?style=flat&logo=espressif&logoColor=white)
+![FreeRTOS](https://img.shields.io/badge/FreeRTOS-ESP--IDF-5A9E47?style=flat)
+![QEMU](https://img.shields.io/badge/QEMU-emulation-FF6600?style=flat&logo=qemu&logoColor=white)
+![MQTT](https://img.shields.io/badge/MQTT-telemetry-660066?style=flat&logo=mqtt&logoColor=white)
+![Mosquitto](https://img.shields.io/badge/Mosquitto-2.1.4-3C5280?style=flat&logo=eclipsemosquitto&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-2026--07--28-000000?style=flat&logo=modelcontextprotocol&logoColor=white)
+![SSE](https://img.shields.io/badge/SSE-streaming-555555?style=flat)
+![WebSocket](https://img.shields.io/badge/WebSocket-realtime-555555?style=flat)
+![JUnit](https://img.shields.io/badge/JUnit-6-25A162?style=flat&logo=junit5&logoColor=white)
+![pytest](https://img.shields.io/badge/pytest-9.2.x-0A9EDC?style=flat&logo=pytest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-5.1.x-6E9F18?style=flat&logo=vitest&logoColor=white)
+![Playwright](https://img.shields.io/badge/Playwright-1.65.x-2EAD33?style=flat)
+![Maestro](https://img.shields.io/badge/Maestro-mobile%20E2E-6A1B9A?style=flat)
+![Mobilewright](https://img.shields.io/badge/Mobilewright-1.0.x-6A1B9A?style=flat)
 
 **Get a team from zero to productive with Claude Code in under 30 minutes.**
 

@@ -87,6 +87,8 @@ Clone it, install Claude Code, run `/next`.
   - [Optional: memory and voice](#optional-memory-and-voice)
   - [First five minutes](#first-five-minutes)
 - [Engineering workflow](#engineering-workflow)
+  - [Continuous feedback loop](#continuous-feedback-loop)
+  - [Execution modes](#execution-modes)
 - [Key commands](#key-commands)
 - [Startup design](#startup-design)
 - [Polyglot monorepo (native-only, Melos-only, Nx-only, Nx + Melos)](#polyglot-monorepo-native-only-melos-only-nx-only-nx--melos)

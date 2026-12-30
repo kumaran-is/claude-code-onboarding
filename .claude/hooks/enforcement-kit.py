@@ -156,8 +156,8 @@ def gh_args(toks: list[str]) -> list[str] | None:
     if not toks or os.path.basename(toks[0]) != "gh":
         return None
     args = toks[1:]
-    while args and (args[0] in GH_GLOBAL_FLAGS or args[0].split("=")[0] in GH_GLOBAL_FLAGS):
-        args = args[2:] if "=" not in args[0] else args[1:]
+    while args and (args[0].split("=")[0] in GH_GLOBAL_FLAGS or re.fullmatch(r"-R.+", args[0])):
+        args = args[2:] if args[0] in GH_GLOBAL_FLAGS else args[1:]
     return args
 
 
@@ -167,7 +167,7 @@ RUNNERS = {"xargs", "timeout", "gtimeout", "nice", "ionice", "stdbuf", "doas", "
 ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
 DYNAMIC_GH_RE = re.compile(  # `$(which gh) pr merge`, `$GH pr create`: a gh whose name is computed
     r"(?:^|[;&|\n(])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\$\(\s*(?:command\s+-v|which|type\s+-p)\s+gh\s*\)|`\s*(?:command\s+-v|which)\s+gh\s*`"
-    r"|\"?\$\{?[A-Za-z_]\w*\}?\"?)\s+(?:-R\s+\S+\s+)?pr\s+(create|merge)\b")
+    r"|\"?\$\{?[A-Za-z_]\w*\}?\"?)\s+(?:-R\s*\S+\s+)?pr\s+(?:-R\s*\S+\s+)?(create|merge|new)\b")
 
 
 def substitutions(seg: str) -> list[str]:
@@ -229,7 +229,36 @@ def inner_commands(seg: str, toks: list[str]) -> list[str]:
     return out
 
 
-MOVES_BRANCH = "gh api (move a branch)"  # gated for unattended sessions only: tags and branches are ordinary work
+API_NOT_A_READ = "gh api (not a plain read)"  # gated for unattended sessions only; attended API work is ordinary
+API_VALUE_FLAGS = {"--jq", "-q", "--template", "-t", "--hostname", "--cache"}
+API_SWITCHES = {"--paginate", "--slurp", "--silent", "--include", "-i", "-XGET", "--method=GET"}
+
+
+def read_only_api(args: list[str]) -> bool:
+    """True only for a call that can be nothing but a GET: every flag is one known not to write. Fields, input
+    files, headers, another method, combined short flags and GraphQL all count as not a read."""
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in API_VALUE_FLAGS:
+            i += 2
+            continue
+        if arg in ("-X", "--method") and args[i + 1:i + 2] == ["GET"]:
+            i += 2
+            continue
+        if arg == "graphql" or arg.startswith("-") and arg not in API_SWITCHES and arg.split("=")[0] not in API_VALUE_FLAGS:
+            return False
+        i += 1
+    return True
+
+
+def plain_create(cmd: str) -> bool:
+    """One `gh pr create` and nothing else: no `cd`, branch switch, environment prefix or substitution in front of
+    it, so the head it opens is the checkout whose evidence was read."""
+    parts = split_commands(cmd.replace("\\\n", " "))
+    if len(parts) != 1 or substitutions(parts[0]):
+        return False
+    return parts[0].split()[:1] == ["gh"]
 
 
 def pr_segments(cmd: str, depth: int = 0) -> list[str]:
@@ -271,11 +300,11 @@ def pr_segments(cmd: str, depth: int = 0) -> list[str]:
             path = next((a for a in args[1:] if "/pulls" in a and not a.startswith("-")), "")
             if path and writes and PULLS_WRITE_RE.search(path.split("?")[0]):
                 hits.append("gh api .../pulls/N/merge" if "/merge" in path else "gh api .../pulls (create)")
-            elif writes and any(re.search(r"(^|/)repos/[^/]+/[^/]+/(merges|git/refs)(/|$)", a.split("?")[0]) for a in args[1:]):
-                hits.append(MOVES_BRANCH)
             elif "graphql" in args and GRAPHQL_RE.search(seg):
                 merges = re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge)\b", seg)
                 hits.append("gh api graphql (merge a PR)" if merges else "gh api graphql (create a PR)")
+            if not read_only_api(args[1:]):
+                hits.append(API_NOT_A_READ)
         found += hits
         for inner in substitutions(seg):  # `gh pr create --body "$(gh pr merge 7)"` runs both
             found += pr_segments(inner, depth + 1)
@@ -438,10 +467,10 @@ def on_bash(root: Path, payload: dict) -> int:
         return 0
     unattended = rs.is_auto(root, session)
     if not unattended:
-        hits = [h for h in hits if h != MOVES_BRANCH]
+        hits = [h for h in hits if h != API_NOT_A_READ]
         if not hits:
             return 0
-    if unattended and any(h != "gh pr create" for h in hits):  # a merge, or a create spelled through the API
+    if unattended and (any(h != "gh pr create" for h in hits) or not plain_create(cmd)):  # a merge, or a create spelled through the API
         return deny_tool(MANUAL_PR)
     needs = [("verify", VERIFY_MODES), ("review", ())]
     if unattended or any("merge" in h for h in hits):  # the lessons review is the backstop before the branch context is gone
@@ -880,9 +909,18 @@ def selftest() -> int:
         for shape in ["gh pr merge 7 --squash", "gh api -X PUT repos/o/r/pulls/7/merge", "gh api repos/o/r/pulls -f title=x",
                       "$GH pr create --fill", "gh pr create --fill && gh pr merge 7", "gh pr -R o/r merge 7",
                       "gh pr create --head other --fill", "gh pr -R o/r create --fill", "gh pr new -H other",
-                      "gh api -X PATCH repos/o/r/git/refs/heads/develop -f sha=abc", "gh api repos/o/r/merges -f base=develop -f head=x"]:
+                      "gh api -X PATCH repos/o/r/git/refs/heads/develop -f sha=abc", "gh api repos/o/r/merges -f base=develop -f head=x",
+                      "gh api repos/o/r/merges -fbase=develop -fhead=x", "gh api -X=PUT repos/o/r/pulls/7/merge",
+                      "gh api -iXPUT repos/o/r/pulls/7/merge", "gh -Ro/r pr merge 7", "gh api repos/o/r/merges --input=b.json",
+                      "gh api -X PUT repos/o/r/contents/a.txt -f branch=develop", "gh api graphql -F query=@q.graphql",
+                      "$GH pr new", "git switch other && gh pr create --fill", "cd ../other && gh pr create --fill",
+                      "GH_REPO=o/r gh pr create --fill"]:
             rc, out = run(root, {**bash(shape), **auto})
             ok(deny(out), f"positive: unattended merge or indirect create denied even with evidence: {shape!r}", out)
+        for shape in ["gh api user --jq .login", "gh api repos/o/r/issues/7 --jq .author_association",
+                      "INVOKER=$(gh api user --jq .login 2>/dev/null)", "gh pr create \\\n  --base develop --title 't; x' --body-file b.md"]:
+            rc, out = run(root, {**bash(shape), **auto})
+            ok(not deny(out), f"negative: an unattended read or plain create still works: {shape!r}", out)
         for kind in ("verify", "lessons"):
             (rs.state_dir(root) / "stamps" / f"{kind}.json").unlink()
         (rs.state_dir(root) / "ledger.json").unlink()

@@ -413,14 +413,14 @@ def auto_merge(root: Path, number: int, sha: str, proof=evidence, coverage=None,
     held(root, state)
     merge_gates(root, number, sha, proof)  # open, mergeable, green, this head checked out and clean, evidence VALID
     head = pr["headRefOid"]
-    # GitHub lists no check until a workflow registers, so "nothing failed" alone is not a green CI
-    ran = {c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or []}
+    # GitHub lists no check until a workflow registers and reports a skipped one as fine, so the target names the
+    # checks that must have SUCCEEDED; [] says this repository has no CI
     expected = settings.get("auto_merge_checks")
-    if expected is None:
-        need(ran, f"no CI check is registered on this PR yet (a repository without CI sets auto_merge_checks to [] in {CONFIG})")
-    else:
-        need(isinstance(expected, list) and all(isinstance(n, str) for n in expected), f"auto_merge_checks in {CONFIG} must be a list of check names")
-        need(set(expected) <= ran, f"required checks have not run: {', '.join(sorted(set(expected) - ran))}")
+    need(isinstance(expected, list) and all(isinstance(n, str) for n in expected),
+         f"set auto_merge_checks in {CONFIG} on the target to the required check names ([] for a repository without CI)")
+    passed = {c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or []
+              if (c.get("conclusion") or c.get("state")) == "SUCCESS"}
+    need(set(expected) <= passed, f"required checks have not succeeded: {', '.join(sorted(set(expected) - passed))}")
     need(run(root, "git", "merge-base", "--is-ancestor", f"refs/remotes/origin/{target}", head, ok=(0, 1)) == ""
          and run(root, "git", "rev-list", "--count", f"{head}..refs/remotes/origin/{target}") == "0",
          f"the branch is behind origin/{target}: update it, verify and review again")
@@ -711,17 +711,17 @@ def selftest() -> int:
         (one / CONFIG).unlink()
         settings(auto_merge="disabled", auto_merge_paths=["src/"])
         check("disabled never merges", auto(), 3, "is not \"enabled\"")
-        settings(auto_merge="enabled")
+        settings(auto_merge="enabled", auto_merge_checks=["ci"])
         head = refresh()
         check("a root file outside the ordinary trees waits for a person", auto(head), 3, "a person merges feature.txt")
-        settings(auto_merge="enabled", auto_merge_paths=["docs/"])
+        settings(auto_merge="enabled", auto_merge_checks=["ci"], auto_merge_paths=["docs/"])
         head = refresh()
         check("still manual outside the project's trees", auto(head), 3, "a person merges feature.txt")
         git(one, "rm", "-q", "feature.txt")
         (one / "src").mkdir(exist_ok=True)
-        head = commit(one, "src/app.txt")
+        head = commit(one, "src/app.ts")
         git(one, "push", "-q", "origin", "feature/7-add-thing")
-        settings(auto_merge="enabled")
+        settings(auto_merge="enabled", auto_merge_checks=["ci"])
         pr["headRefOid"] = head
         view()
         check("a branch behind the target is refused", auto(head), 3, "behind origin/develop")
@@ -729,7 +729,9 @@ def selftest() -> int:
         (box / "allow-merge").touch()
         check("an attended session cannot auto-merge", auto(head, unattended=lambda: False), 3, "not a `/next --auto`")
         view(statusCheckRollup=[])
-        check("a PR with no registered check is refused", auto(head), 3, "no CI check is registered")
+        check("a required check that has not registered is refused", auto(head), 3, "have not succeeded: ci")
+        view(statusCheckRollup=[{"name": "ci", "conclusion": "SKIPPED"}])
+        check("a skipped required check is refused", auto(head), 3, "have not succeeded: ci")
         view(reviewDecision="CHANGES_REQUESTED")
         check("a requested change is refused", auto(head), 3, "requested changes")
         view()

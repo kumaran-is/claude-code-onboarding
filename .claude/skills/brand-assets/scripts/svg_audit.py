@@ -190,7 +190,8 @@ def audit(path: Path, expect_size: tuple[int, int] | None = None) -> list[dict[s
             key = local(raw_key)
             if key.lower().startswith("on"):
                 add("FAIL", "executable-content", f"event handler attribute {key}")
-            links += f";{value}"
+            if key.lower() not in ("aria-label", "aria-description"):  # read aloud, never fetched
+                links += f";{value}"
             if key.lower() == "href":
                 if value.startswith("#"):
                     references.append(value[1:])
@@ -200,7 +201,7 @@ def audit(path: Path, expect_size: tuple[int, int] | None = None) -> list[dict[s
                     add("FAIL", "external-reference", f"href leaves the file: {value[:60]!r}")
             else:
                 css += f";{key}:{value}" if key in ("style", "fill", "stroke", "filter", "mask", "clip-path") or key.startswith("marker") else ""
-        if "\\" in css or "@import" in css.lower() or "image-set(" in (css + links).lower():
+        if "\\" in css + links or "@import" in css.lower() or "image-set(" in (css + links).lower():
             add("FAIL", "external-reference", "CSS escape or @import in style")
         for target in re.findall(r"url\(\s*['\"]?([^)'\"]*)", css + links, re.IGNORECASE):
             if target.startswith("#"):

@@ -22,6 +22,9 @@ from pathlib import Path
 
 ORDINARY = ("src/", "app/", "apps/", "lib/", "packages/", "test/", "tests/", "e2e/", "integration_test/", "docs/")
 ORDINARY_FILES = ("readme.md", "changelog.md")
+# Inside those trees only known source, style, text and image types are ordinary: an unknown file type is held.
+ORDINARY_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".dart", ".java", ".kt", ".swift", ".go",
+                     ".rs", ".html", ".css", ".scss", ".md", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".arb")
 # Dependencies, build, test and gate configuration, in lower case. Dot files and dot folders are held too.
 MANUAL_NAMES = (
     "makefile", "*.mk", "claude.md", "claude.local.md", "agents.md", "security.md", "codeowners", "design.md",
@@ -33,18 +36,19 @@ MANUAL_NAMES = (
     "gemfile*", "*.sh", "dockerfile*", "*compose*.yml", "*compose*.yaml", "*.tf", "*.tfvars", "firebase.json",
     "*.rules", "*.entitlements", "info.plist", "androidmanifest.xml", "*.config.*", "*.lock", "*.lockb", "*.yml",
     "*.yaml", "*.toml", "*.ini", "*.conf", "*.properties", "*.env", "*.plist", "podfile*", "npm-shrinkwrap.json",
-    "build.rs", "vercel.json",
+    "build.rs", "vercel.json", "package.swift", "gulpfile.*", "webpack.*", "karma.*", "noxfile.py", "*.setup.*",
 )
 SENSITIVE = (
     ("an approval record", re.compile(r"(^|/)approvals?/")),
     ("dependency list", re.compile(r"(^|/)requirements/")),
-    ("data model", re.compile(r"(^|/)models?(/|\.)|entit(y|ies)")),
+    ("data model", re.compile(r"(^|[/_.-])models?($|[/_.-])|entit(y|ies)")),
     ("configuration", re.compile(r"(^|[/_.-])(config|settings)($|[/_.-])")),
     ("database or migration", re.compile(r"alembic|migrat|schema|(^|/)db/|database|\.sql$|\.prisma$")),
     ("security control", re.compile(
         r"auth|secur|identity|token|credential|secret|crypt|permission|authz|rbac|tenant|certif|keychain|keystore|"
         r"privacy|consent|payment|billing|login|signin|sign_in|session|password|passwd|oauth|csrf|guard|middleware|"
-        r"polic|sanitiz|stripe|subscription|checkout|invoice|webhook|(^|[/_.-])(tls|jwt|cors|acl|roles?)($|[/_.-])")),
+        r"polic|sanitiz|stripe|subscription|checkout|invoice|webhook|admin|cookie|impersonat|refund|payout|wallet|"
+        r"access[_-]?control|api[_-]?key|(^|[/_.-])(mfa|otp|sso|saml|hmac|csp)($|[/_.-])|(^|[/_.-])(tls|jwt|cors|acl|roles?)($|[/_.-])")),
     ("infrastructure, deployment or release", re.compile(r"(^|/)(infra|infrastructure|deploy|terraform|k8s|helm)/")),
     ("hardware or firmware", re.compile(r"firmware|esp32|(^|[/_.-])ota($|[/_.-])|actuat|efuse|gpio|relay|provision")),
     ("a script a gate or build may run", re.compile(r"(^|/)scripts/")),
@@ -63,7 +67,11 @@ def path_reason(path: str, trees: tuple[str, ...] = ORDINARY) -> str:
         return "hidden file or folder (tool, agent or environment configuration)"
     if any(fnmatch.fnmatchcase(name, pattern) for pattern in MANUAL_NAMES):
         return "dependency, build, test or gate configuration"
-    return next((why for why, pattern in SENSITIVE if pattern.search(low)), "")
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", path).casefold()  # JwtService -> jwt_service
+    sensitive = next((why for why, pattern in SENSITIVE if pattern.search(low) or pattern.search(words)), "")
+    if sensitive:
+        return sensitive
+    return "" if name.endswith(ORDINARY_SUFFIXES) else "a file type that is not known to be plain source or text"
 
 
 def changes(root: Path, base: str, head: str) -> list[tuple[str, str, str, str]]:
@@ -118,7 +126,15 @@ def selftest() -> int:
                  "apps/api/requirements/base.txt", "apps/ios/Podfile", "apps/api/poetry.lock", "packages/a/bun.lock",
                  "packages/a/npm-shrinkwrap.json", "packages/a/build.rs", "apps/web/next.config.ts",
                  "apps/web/webpack.config.js", "apps/web/nginx.conf", "apps/web/vercel.json", "src/core/config.py",
-                 "docs/approvals/lock.md", "tools/x.py", "docs/.hidden/x.md", "app/android/AndroidManifest.xml"):
+                 "docs/approvals/lock.md", "packages/a/Pipfile", "apps/api/requirements.in", "apps/api/constraints.txt",
+                 "apps/api/dev-requirements.txt", "apps/ios/Package.swift", "apps/ios/Package.resolved", "app/composer.json",
+                 "apps/x/deno.json", "apps/x/App.csproj", "packages/go.work", "app/Runner.xcodeproj/project.pbxproj",
+                 "apps/web/karma.conf.js", "apps/web/jest.setup.ts", "apps/web/gulpfile.js", "apps/web/webpack.prod.js",
+                 "apps/turbo.json", "apps/x/Jenkinsfile", "apps/x/Procfile", "src/noxfile.py", "src/mfa.ts", "src/otp.ts",
+                 "src/sso.ts", "src/saml.py", "src/api-key.ts", "src/access_control.py", "src/admin/users.ts",
+                 "src/cookies.ts", "src/hmac.py", "src/csp.ts", "src/impersonate.ts", "src/JwtService.java",
+                 "src/jwtVerifier.ts", "src/corsFilter.ts", "src/refund.ts", "src/payouts.ts", "src/wallet.ts",
+                 "src/users/user.model.ts", "src/user_model.py", "tools/x.py", "docs/.hidden/x.md", "app/android/AndroidManifest.xml"):
         ok(path_reason(path) != "", f"a person merges: {path}")
     for path in ("src/home/page.ts", "apps/web/src/app.ts", "lib/widgets/chart.dart", "docs/notes.md",
                  "tests/test_home.py", "README.md", "CHANGELOG.md"):

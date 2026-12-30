@@ -32,6 +32,10 @@ REBUILT = frozenset({"__pycache__", ".dart_tool", "build", "node_modules", ".ven
                      ".mypy_cache", "dist", ".nx", "coverage", ".angular", "target"})
 
 
+OUTPUT = frozenset({"build", "dist", "target", "coverage"})  # package caches ship sample keys; outputs should not
+SECRETS = (".env*", "*.keystore", "*.jks", "*.pem", "*.key", "*.p12")
+
+
 class Refused(Exception):
     pass
 
@@ -160,6 +164,11 @@ def keep_reason(root: Path, lane: str, info: dict | None, base: str, busy: Calla
     ignored = git(where, "ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z").stdout.split("\0")
     # only a whole ignored folder a tool rebuilds: a file inside a tracked build/ folder is someone's
     personal = [n for n in ignored if n and not (n.endswith("/") and n.rstrip("/").rsplit("/", 1)[-1] in REBUILT)]
+    for name in ignored:  # a whole build folder is rebuilt, but a key or env file parked in one is not
+        folder = where / name
+        if name.endswith("/") and folder.name in OUTPUT and any(
+                found for pattern in SECRETS for found in folder.rglob(pattern)):
+            personal.append(f"{name} (holds an env or key file)")
     if personal:
         return f"ignored files nothing rebuilds: {', '.join(personal[:4])}"
     if busy(lane):
@@ -312,6 +321,12 @@ def selftest() -> int:
         git(one, "switch", "-q", "-c", "other")
         ok("another branch" in run(one), "a different branch at the path keeps the lane")
         git(one, "switch", "-q", "a")
+        git(one, "config", "core.excludesFile", str(box / "ignore"))
+        (box / "ignore").write_text("build/\n")
+        (one / "build").mkdir()
+        (one / "build/release.keystore").write_text("x")
+        ok("key file" in run(one), "a key inside an ignored build folder keeps the lane")
+        (one / "build/release.keystore").unlink()
         (one / "node_modules").mkdir()
         (one / "node_modules/x").write_text("x")
         (one / "new.txt").write_text("x")

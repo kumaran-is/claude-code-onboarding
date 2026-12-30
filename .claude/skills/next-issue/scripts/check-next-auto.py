@@ -619,7 +619,7 @@ def observed_merge(root: Path, event: dict[str, Any], current: dict[str, Any]) -
         base = lifecycle.integration_branch(root)
         sha = (pr.get("mergeCommit") or {}).get("oid")
         lifecycle.run(root, "git", "fetch", "--quiet", "origin", base)
-        lifecycle.run(root, "git", "merge-base", "--is-ancestor", str(sha), f"origin/{base}")
+        lifecycle.run(root, "git", "--no-replace-objects", "merge-base", "--is-ancestor", str(sha), f"refs/remotes/origin/{base}")
         proof.update(merge_sha=sha, expected_sha=sha, target_branch=base, merged_into=pr.get("baseRefName"),
                      pr_state=pr.get("state"), target_contains_sha=True)
     except (lifecycle.Refused, TypeError, ValueError) as exc:

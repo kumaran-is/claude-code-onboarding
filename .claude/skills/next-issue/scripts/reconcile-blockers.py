@@ -35,7 +35,7 @@ def blockers(body: str) -> list[int] | None:
         return None  # a mention this cannot parse ("also blocked by #5", a list under the label)
     for at, line in declared:
         after = next((x for x in lines[at + 1:] if x.strip()), "")
-        if line.endswith(",") or re.match(r"[ \t]*(?:[-*+][ \t]*|\d+\.[ \t]*)?#\d", after):
+        if re.search(r"(,|&|\band)[\s.*]*$", line) or re.search(r"#\d|/issues/\d", after):
             return None  # the declaration continues on a later line
         refs = re.findall(r"#(\d+)", line)
         if not refs or re.sub(r"#\d+|,|and|\s|\.|\*", "", line):
@@ -119,7 +119,9 @@ def selftest() -> int:
     ok(blockers("**Blocked by:** #3 and #4.") == [3, 4], "markdown emphasis read")
     ok(blockers("Blocked by: #1 and the legal decision") is None, "an unreadable extra blocker keeps it blocked")
     ok(blockers("no dependency line") is None, "no declaration keeps it blocked")
-    for body in ("Blocked by:\n#1\n#2", "Blocked by: #1,\n#2", "Blocked by: #1\n- #2", "Blocked by: #1\nAlso blocked by #5"):
+    for body in ("Blocked by:\n#1\n#2", "Blocked by: #1,\n#2", "Blocked by: #1\n- #2", "Blocked by: #1\nAlso blocked by #5",
+                 "Blocked by: #1\nand #2", "Blocked by: #1\n- [ ] #2", "Blocked by: #1 and\nissue 2", "Blocked by: #1\n**#2**",
+                 "Blocked by: #1\nme/app#2", "Blocked by: #1\nhttps://github.com/me/app/issues/2"):
         ok(blockers(body) is None, f"a continued declaration keeps it blocked: {body!r}")
 
     issues = [

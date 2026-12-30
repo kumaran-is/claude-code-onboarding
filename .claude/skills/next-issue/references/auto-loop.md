@@ -18,8 +18,8 @@ Only the owner turns it on, through a merged change. `--auto` never implies it. 
 (with or without `--admin`), never force, self-approve, skip a check or bypass a ruleset.
 
 **Qualified** means all of: trusted opt-in; this session is `/next --auto` and holds the story's claim; PR open on the
-target at the exact reviewed head, containing the target tip; at least one CI check registered and none failed or
-pending (`auto_merge_checks` on the target lists required names, `[]` for no CI); no requested changes; `verify pre-pr`, review and
+target at the exact reviewed head, containing the target tip; every check named in
+`auto_merge_checks` on the target succeeded (`[]` for no CI) and none failed or is pending; no requested changes; `verify pre-pr`, review and
 lessons evidence current; `code-reviewer` and `security-reviewer` each named every changed file (`REVIEWED:`) and no
 `MERGE-MANUAL:` hold; nothing `merge_policy.py` on the target keeps for a person (harness, dependencies, data and
 migrations, security, infrastructure, firmware, anything outside the ordinary trees). Projects set their own trees with

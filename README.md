@@ -46,10 +46,10 @@
 
 **Ship production-grade code with AI: tested, reviewed, and approved by you.**
 
-- **One command ships work:** `/next` picks a task, builds, tests and reviews it, then waits for your merge approval.
-- **Experts for your stack:** Java, NestJS, Python, Angular, React and Flutter ([skills guide](.claude/SKILLS_GUIDE.md)).
-- **Proof, not promises:** `/verify` and `/ship-check` pass or fail, and reviewers never review their own work.
-- **Safety nets:** hooks and git catch destructive commands and secrets. They are not a security boundary.
+- **One command:** `/next` builds your next task. You approve the plan and the merge.
+- **Knows your stack:** Java, Python, NestJS, Angular, React, Flutter and [more](.claude/SKILLS_GUIDE.md).
+- **Checked, not guessed:** tests and independent reviews run before you merge.
+- **Safety nets:** blocks common risky commands and secret leaks.
 
 [**Get started →**](#getting-started)
 

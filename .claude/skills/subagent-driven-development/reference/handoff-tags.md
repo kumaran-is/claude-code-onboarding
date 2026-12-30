@@ -33,6 +33,9 @@ FILES_CHANGED:
   - path/to/file.ts — what changed
   - path/to/file.spec.ts — tests written
 TESTS_STATUS: N tests written, all pass | N tests written, N failing (list them)
+BASE_SHA: commit the task started from
+COMMITS: SHAs made by this task, or "uncommitted"
+VERIFY: command run and its exit code
 SELF_REVIEW: no issues | list any concerns found during self-review
 DEFERRED:
   - description of anything explicitly out of scope or deferred with reason

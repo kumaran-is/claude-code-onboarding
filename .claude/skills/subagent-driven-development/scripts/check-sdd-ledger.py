@@ -423,9 +423,11 @@ def mark(
         head = git(["rev-parse", "HEAD"], root, check=False)
         if head.returncode == 0:
             found["git"]["head"] = head.stdout.strip()
-            if not found["git"].get("base"):
-                found["git"]["base"] = head.stdout.strip()
         found["git"]["uncommitted"] = bool(porcelain_files(root))
+    if status == "in_progress" and not found["git"].get("base"):
+        start = git(["rev-parse", "HEAD"], root, check=False)  # the base is where the task began, never its end
+        if start.returncode == 0:
+            found["git"]["base"] = start.stdout.strip()
     found["status"] = status
     if verify_cmd:
         found["verify"]["command"] = verify_cmd

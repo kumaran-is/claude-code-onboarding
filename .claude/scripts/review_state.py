@@ -87,7 +87,20 @@ def state_dir(root: Path) -> Path:
         branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=root)
     except (RuntimeError, OSError):
         branch = "no-git"
-    return state_base(root) / "review" / re.sub(r"[^A-Za-z0-9._-]", "__", branch)
+    def safe(name: str) -> Path:
+        return state_base(root) / "review" / re.sub(r"[^A-Za-z0-9._-]", "__", name)
+
+    here = safe(branch)
+    if not here.is_dir():  # `git branch -m` must not leave open findings behind under the old name
+        try:
+            for line in git("reflog", "show", "--format=%gs", f"refs/heads/{branch}", cwd=root).splitlines():
+                old = re.match(r"Branch: renamed refs/heads/(\S+) to refs/heads/", line)
+                if old and safe(old.group(1)).is_dir():
+                    os.replace(safe(old.group(1)), here)
+                    break
+        except (RuntimeError, OSError):
+            pass  # no reflog (detached or new branch): nothing to carry over
+    return here
 
 
 def is_enabled(root: Path) -> bool:
@@ -331,6 +344,8 @@ def stamp_write(root: Path, name: str, note: str = "", mode: str = "", exit_code
             "stamp write refuses non-zero --exit-code; a FAIL is not PASS evidence "
             "(model-written PASS claims are not a substitute for the runner)"
         )
+    if name == "lessons" and not re.search(r"no new lesson|\d+ routed", note, re.I):
+        raise ValueError("a 'lessons' stamp records the outcome: --note \"<N> routed\" or \"no new lesson\"")
     d = state_dir(root) / "stamps"
     d.mkdir(parents=True, exist_ok=True)
     scope = SCOPES.get(name)
@@ -647,6 +662,17 @@ def selftest() -> int:
                 data["reports"].clear()
                 record_report(data, "code-reviewer", "r4", "FINDINGS: none", tree=fingerprint(root))
             ok(review_check(root)[0] == "MISSING", "positive: a hook change without security-reviewer -> MISSING")
+            raises(lambda: stamp_write(root, "lessons"), "positive: a lessons stamp without an outcome is refused")
+            ok(stamp_write(root, "lessons", "2 routed")["note"] == "2 routed", "negative: '<N> routed' is accepted")
+            ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+            git("add", "-A", cwd=root)
+            git(*ident, "commit", "-qm", "x", cwd=root)
+            git("switch", "-qc", "old-name", cwd=root)
+            before = state_dir(root)
+            (before / "marker").parent.mkdir(parents=True, exist_ok=True)
+            (before / "marker").write_text("finding")
+            git("branch", "-m", "new-name", cwd=root)
+            ok((state_dir(root) / "marker").is_file(), "positive: review state follows a renamed branch")
             with ledger(root, write=True) as data:
                 record_report(data, "security-reviewer", "r5", "FINDINGS: none", tree=fingerprint(root))
             ok(review_check(root)[0] == "VALID", "negative: with a current security-reviewer report -> VALID")

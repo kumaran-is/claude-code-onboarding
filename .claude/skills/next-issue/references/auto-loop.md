@@ -94,7 +94,10 @@ used in this mode.
    ambiguous AC, untrusted author, or `needs human review` → `BLOCKED` (do not
    downgrade).
 4. **Branch and plan.** Every story starts from the integration branch, never from the
-   previous story's branch: `python3 .claude/scripts/lifecycle.py sync`, then create its branch.
+   previous story's branch: `python3 .claude/scripts/lifecycle.py sync`, then create its branch
+   and record the starting SHA (`git rev-parse HEAD`) in the story's plan. Before that,
+   `git ls-remote origin refs/claims/issue-<N>`: any output means another run claimed the
+   issue → `BLOCKED` (this detects a claim; it does not reserve the issue).
    Plan per the approved plan, saved under `docs/plans/`. Scan with
    `check-sdd-ledger.py --scan-plan`, then dispatch `plan-challenger` on it. Resolve
    every blocker inside the approved scope; one that needs a scope or architecture
@@ -114,6 +117,8 @@ used in this mode.
 9. **Remediate** every in-scope finding of any severity, re-verify the reached
    stacks, re-dispatch only the affected reviewers. Round cap 3: unresolved
    CRITICAL/HIGH → `BLOCKED`; unresolved MEDIUM/LOW go into the PR body.
+   Before the last review, run the lessons step of `plan-and-handoff.md` ("Lessons, applied
+   before the last review").
 10. **Freeze and gate** in the "Frozen order" of `plan-and-handoff.md`: finish
     every file write, last review round, commit, `--stage frozen`,
     `/verify pre-pr`, security audit, `/ship-check`. A missing human Lock Document

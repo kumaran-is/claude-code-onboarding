@@ -33,3 +33,28 @@ The committed hooks are off for this session, so kit gates do not check this run
 Merge evidence is local and same-user: it is not equivalent to server-side checks.
 
 ## Run log
+
+| Items | Result |
+|---|---|
+| 1–3, 5, 7–10 | Done and committed; affected selftests and lints pass |
+| 4 | Done as handoff checking against Git (`lanes.py check`) |
+| 6 (WO11) | **NOT RUN**: the harness denied the command that would have started a nested `claude` session; not retried. The install into a disposable repository was checked (hook paths, doc references, every `--selftest`) |
+| 11 | **Not done.** Restoring `.claude/settings.json` would revert a commit merged on purpose (#8, "Temporarily disabling rules - debugging"), which `first-principles.md` says to ask about first. **Open decision for the owner** |
+
+Reviews: code review (4 HIGH, 5 MEDIUM, 3 LOW) and security review (1 CRITICAL, 4 HIGH, 7 MEDIUM, 1 LOW), then two
+security re-reviews. Final: PASS, no CRITICAL or HIGH open. Fixed in `cf6ebd5` and `76c714b`.
+
+Open follow-ups, to close before any target branch sets `auto_merge`:
+
+- MEDIUM `enforcement-kit.py`: computed `gh` commands (`$GH api`, `gh api $M`, brace expansion, `gh pr $V`) pass the
+  unattended text check.
+- MEDIUM `enforcement-kit.py`: combined short flags (`gh pr create -fHother`) count as a plain create.
+- MEDIUM `merge_policy.py`: acronym names (`JWTService.java`, `CORSFilter.java`) and jwks, signup, ssrf, rate_limit
+  and vendor paths are still ordinary.
+- LOW `reconcile-blockers.py`: a blocker two lines below the declaration, or written `GH-2`, is dropped.
+- LOW `check-verify-impact.py:158`, `check-worktree-isolation.py:145`: short `origin/<base>` can be shadowed by a tag.
+- LOW `enforcement-kit.py`: `gh pr create --fill 2>&1` is refused unattended (fails safe).
+- LOW, by design: the merge gate code runs from the candidate checkout; only `merge_policy.py` comes from the target.
+
+Lessons: no user correction in this run. Recurring review findings became selftest controls (full ref names,
+allow-lists instead of spelling matches, reviewer evidence bound to the reviewed tree).

@@ -94,6 +94,7 @@ def detect(target: Path) -> dict:
                 if len(entry["evidence"]) < 5:
                     entry["evidence"].append(rel)
                 entry["profiles"] = sorted(set(entry["profiles"]) | set(profiles))
+    guarded = guard_registered(target)
     status = "none"
     if found:
         status = "positive" if any(v["confidence"] == "positive" for v in found.values()) else "ambiguous"
@@ -102,7 +103,24 @@ def detect(target: Path) -> dict:
         "files_scanned": scanned,
         "technologies": found,
         "tools": {tool: bool(shutil.which(tool)) for tool in ("uv", "docker", "make")},
+        "hardware_guard": "registered" if guarded else "MISSING",
     }
+
+
+def guard_registered(target: Path) -> bool:
+    """A PreToolUse entry for Bash runs the guard, and the guard and the parser it imports are there."""
+    hooks = target / ".claude" / "hooks"
+    if not all((hooks / name).is_file() for name in ("pre-bash-hardware-guard.py", "pre-bash-guard.py")):
+        return False
+    try:
+        data = json.loads((target / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        return any(
+            "Bash" in entry.get("matcher", "").split("|")
+            and any("pre-bash-hardware-guard.py" in hook.get("command", "") for hook in entry["hooks"])
+            for entry in data["hooks"]["PreToolUse"]
+        )
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False  # unreadable or unexpected settings count as not registered
 
 
 def sources(profiles: set[str], integration: bool) -> list[tuple[Path, str, str]]:
@@ -466,6 +484,20 @@ def selftest() -> int:
         twice.write_text(twice.read_text() + "IOT_EDGE_DIR ?= other\n")
         code, out = call("scaffold", "--target", str(half), "--profile", "edge-gateway")
         check("a setting given twice is refused", code == 2 and "twice" in out)
+
+        guard = base / "guard"
+        (guard / ".claude").mkdir(parents=True)
+        _, before = call("detect", "--target", str(guard))
+        (guard / ".claude" / "hooks").mkdir()
+        for name in ("pre-bash-hardware-guard.py", "pre-bash-guard.py"):
+            (guard / ".claude" / "hooks" / name).write_text("")
+        (guard / ".claude" / "settings.json").write_text('{"command": "pre-bash-hardware-guard.py"}\n')
+        _, mention = call("detect", "--target", str(guard))
+        entry = {"matcher": "Bash", "hooks": [{"command": "python3 pre-bash-hardware-guard.py"}]}
+        (guard / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [entry]}}))
+        _, after = call("detect", "--target", str(guard))
+        check("detect reports whether the hardware guard is registered",
+              '"MISSING"' in before and '"MISSING"' in mention and '"registered"' in after)
 
         gnu = base / "gnu"
         gnu.mkdir()

@@ -85,6 +85,14 @@ def integration_branch(root: Path, settings: dict | None = None) -> str:
     return head.removeprefix("origin/") or "main"
 
 
+def merged_pr_for(root: Path, branch: str, base: str) -> int | None:
+    """The merged PR whose head is this branch's tip; a reused branch name must not match an older PR."""
+    tip = run(root, "git", "rev-parse", "--verify", f"refs/heads/{branch}")
+    found = json.loads(run(root, "gh", "pr", "list", "--head", branch, "--base", base,
+                           "--state", "merged", "--json", "number,headRefOid", timeout=20))
+    return next((pr["number"] for pr in found if pr["headRefOid"] == tip), None)
+
+
 def trusted_config(root: Path, base: str) -> dict:
     """The gate settings committed on the merge target: a PR cannot relax the gates that judge it."""
     run(root, "git", "fetch", "--quiet", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
@@ -158,9 +166,7 @@ def preflight(root: Path) -> dict:
               "owned_by_another_session": owned_by_other(state)}
     if state.get("phase") == "pr-open":  # someone else may have merged it since this run last looked
         try:
-            found = json.loads(run(root, "gh", "pr", "list", "--head", state["branch"], "--base", base,
-                                   "--state", "merged", "--json", "number", timeout=20))
-            report["merged_pr"] = found[0]["number"] if found else None
+            report["merged_pr"] = merged_pr_for(root, state["branch"], base)
         except (Refused, ValueError, KeyError, TypeError, IndexError):
             report["merged_pr"] = "unknown"
     if state.get("plan_digest"):
@@ -547,7 +553,10 @@ def selftest() -> int:
         view()
         call(one, "phase", "pr-open")
         check("an unreachable PR list is unknown, never 'not merged'", call(one, "preflight"), 0, '"merged_pr": "unknown"')
-        (box / "merged.json").write_text('[{"number": 3}]', encoding="utf-8")
+        (box / "merged.json").write_text('[{"number": 2, "headRefOid": "0"}]', encoding="utf-8")
+        check("an older PR from a reused branch name is not this merge", call(one, "preflight"), 0, '"merged_pr": null')
+        tip = run(one, "git", "rev-parse", "HEAD")
+        (box / "merged.json").write_text(json.dumps([{"number": 3, "headRefOid": tip}]), encoding="utf-8")
         check("a resumed run sees an external merge", call(one, "preflight"), 0, '"merged_pr": 3')
         (box / "merged.json").write_text("[]", encoding="utf-8")
         check("an open PR is not reported as merged", call(one, "preflight"), 0, '"merged_pr": null')

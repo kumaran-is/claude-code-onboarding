@@ -175,10 +175,13 @@ def propose(
             if other == here:
                 continue
             other_dirty = porcelain_files(other) if other.is_dir() else set()
-            committed = git(["diff", "--name-only", "--no-renames", f"{floor}...{wt.get('head') or 'HEAD'}"], root, check=False)
-            if committed.returncode != 0:
+            head = wt.get("head") or "HEAD"
+            committed = git(["diff", "--name-only", "--no-renames", "-z", f"{floor}...{head}"], root, check=False)
+            # a squash-merged lane still differs from the merge base but no longer from the floor itself
+            unmerged = git(["diff", "--name-only", "--no-renames", "-z", floor, head], root, check=False)
+            if committed.returncode != 0 or unmerged.returncode != 0:
                 overlaps.append(f"{other}: committed work could not be compared with {floor}")
-            other_dirty |= set(committed.stdout.splitlines())
+            other_dirty |= set(committed.stdout.split("\0")) & set(unmerged.stdout.split("\0")) - {""}
             hit = sorted(set(files) & other_dirty)
             if hit:
                 overlaps.append(f"{other}: {', '.join(hit)}")

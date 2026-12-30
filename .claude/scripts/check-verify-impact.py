@@ -367,7 +367,8 @@ def ts_consumers(root: Path, files: list[str]) -> tuple[set[str], list[str]]:
         if Path(rel).suffix.lower() in {".ts", ".tsx", ".js", ".json"}:
             owner = next((p for p in (root / rel).parents if p in packages), None)
             if owner and owner != root:
-                changed.add(packages[owner][0])
+                # an unreadable manifest has no name: keep a marker so its unknown consumers still broaden
+                changed.add(packages[owner][0] or str(owner))
     changed.discard("")
     # a removed package.json takes the package's name with it: its consumers are as unknown as with an unreadable one
     gone = [f for f in files if Path(f).name == "package.json" and not (root / f).exists()]

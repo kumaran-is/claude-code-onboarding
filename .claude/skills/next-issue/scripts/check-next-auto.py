@@ -637,20 +637,19 @@ def prove_parked(root: Path, state_dir: Path) -> None:
     import lifecycle
 
     for entry in unproven:
-        number = entry.get("pr")
-        if not number and entry.get("head_branch"):
+        numbers = [entry.get("pr")]
+        if entry.get("head_branch"):  # also covers a recorded PR that was closed and replaced by another
             try:
-                found = json.loads(lifecycle.run(root, "gh", "pr", "list", "--head", str(entry["head_branch"]),
-                                                 "--state", "merged", "--json", "number", timeout=20))
-                number = found[0]["number"] if found else None
-            except (lifecycle.Refused, ValueError, KeyError, TypeError, IndexError) as exc:
+                numbers.append(lifecycle.merged_pr_for(root, str(entry["head_branch"]),
+                                                       lifecycle.integration_branch(root)))
+            except (lifecycle.Refused, ValueError, KeyError, TypeError) as exc:
                 print(f"merge not proven: {exc}", file=sys.stderr)
-        if not number:
-            continue
-        proof = observed_merge(root, {}, {"issue": entry.get("issue"), "pr_number": number,
-                                          "head_branch": entry.get("head_branch")})
-        if proof["merge_sha"]:
-            entry.update(pr=number, merge_sha=proof["merge_sha"])
+        for number in dict.fromkeys(n for n in numbers if n):
+            proof = observed_merge(root, {}, {"issue": entry.get("issue"), "pr_number": number,
+                                              "head_branch": entry.get("head_branch")})
+            if proof["merge_sha"]:
+                entry.update(pr=number, merge_sha=proof["merge_sha"])
+                break
     save_state(state_dir, state)
 
 
@@ -896,6 +895,8 @@ def advance(state: dict[str, Any], event: dict[str, Any], items: list[dict[str, 
 
     if name == "pr_manual" and phase != "pr":
         return block(f"pr_manual is only valid in the pr phase, not {phase}")
+    if name == "pr_manual" and not (event.get("head_branch") or current.get("head_branch")):
+        return block("pr_manual needs head_branch: without it the merge can never be observed")
     if name == "pr_manual" or (name in {"phase_ok", "ok", "pass"} and phase == "ci"):
         # Park for the human (CI green, or a pushed branch whose PR the human opens), then take the next independent story.
         parked = {"issue": current["issue"], "pr": current.get("pr_number"),
@@ -1156,7 +1157,9 @@ def selftest() -> int:
         check("positive-reached-pr", st["current"]["phase"], "pr")
         manual = advance(json.loads(json.dumps(st)), {"event": "pr_manual", "head_branch": "feat/10"}, wave_items)["state"]
         check("positive-pr-manual-parks-and-continues", (manual["awaiting_merge"][0]["issue"], (manual["current"] or {}).get("issue") != 10), (10, True))
-        why = advance(json.loads(json.dumps(st)), {"event": "pr_manual", "reason": "review BLOCKED"}, wave_items)["state"]
+        why = advance(json.loads(json.dumps(st)), {"event": "pr_manual", "reason": "review BLOCKED", "head_branch": "feat/10"}, wave_items)["state"]
+        check("negative-pr-manual-without-branch",
+              advance(json.loads(json.dumps(st)), {"event": "pr_manual"}, wave_items)["state"]["status"], "blocked")
         check("positive-pr-manual-keeps-reason", why["awaiting_merge"][0]["reason"], "review BLOCKED")
         early = json.loads(json.dumps(st))
         early["current"]["phase"] = "implement"

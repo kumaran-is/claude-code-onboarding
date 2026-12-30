@@ -1,7 +1,6 @@
 ---
 name: terraform-module-library
 description: "Reusable GCP Terraform module patterns for Cloud Run v2, Cloud SQL PostgreSQL, Artifact Registry, VPC, Secret Manager, and Workload Identity Federation. Load when creating or consuming reusable Terraform modules for GCP. Triggers: terraform module, reusable terraform, gcp module, terraform library, cloud run module, cloud sql module, artifact registry module, wif module, terraform module structure."
-allowed-tools: Read, Write, Edit, Glob, Grep
 metadata:
   triggers: ["terraform module", "reusable terraform", "gcp module", "terraform library", "cloud run module", "cloud sql module", "artifact registry module", "wif module", "terraform module structure"]
   related-skills: [terraform-skill, gcp-cloud-run, gcp-finops, docker]
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: infrastructure
   output-format: code
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # Terraform Module Library (GCP)
@@ -72,7 +71,7 @@ Which GCP resource are you modularizing?
 
 Before submitting any module:
 
-- [ ] `versions.tf` present with `google` provider pinned to `~> 6.0`
+- [ ] `versions.tf` present with `google` provider pinned to `~> 8.12`
 - [ ] All variables have `description` and `type` declared
 - [ ] All sensitive outputs marked `sensitive = true`
 - [ ] `deletion_protection` variable present for stateful resources (Cloud SQL, Artifact Registry)
@@ -102,6 +101,6 @@ Before submitting any module:
 
 - **Naming and testing conventions**: Load `terraform-skill` skill (load it first)
 - **GCP provisioning**: Dispatch `terraform-specialist` agent
-- **Provisioning workflow**: `docs/workflows/cloud-run-terraform.md`
-- **Module development workflow**: `docs/workflows/terraform-module-development.md`
+- **GCP module patterns, state bootstrap, secret values**: `references/gcp-modules.md`
+- **Module testing and Terraform CI/CD**: `terraform-skill` skill (`terraform-skill/reference/cicd-github-actions.md`)
 - **Security review post-apply**: Dispatch `security-reviewer` agent

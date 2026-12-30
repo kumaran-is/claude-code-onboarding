@@ -1,8 +1,9 @@
 ---
 description: Create and upload example domain data to a Weaviate collection
 argument-hint: domain [domain_name] nrows [nrows] vectorizer [vectorizer_name]
-allowed-tools: Bash(uv:*), AskUserQuestion, Skill
 disable-model-invocation: true
+allowed-tools:
+  - Bash(uv run .claude/skills/weaviate/scripts/get_collection.py *)
 ---
 
 # Create Example Data
@@ -21,11 +22,11 @@ Create example data in a specific domain and upload to a Weaviate collection.
 
 1. Run the create example data script:
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/example_data.py
+   uv run .claude/skills/weaviate/scripts/example_data.py
    ```
 2. Confirm the collection exists
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/get_collection.py --name "COLLECTION_NAME"
+   uv run .claude/skills/weaviate/scripts/get_collection.py --name "COLLECTION_NAME"
    ```
    
 **Domain Datasets:**

@@ -17,7 +17,7 @@ Docs to reference if needed:
 - Use a virtual environment via `venv`
 - Use `uv` for Python project/dependency management.
 - Do not manually author `pyproject.toml` or `uv.lock`; let `uv` generate/update them.
-- Use this install set: `uv add weaviate-client python-dotenv dspy`
+- Use this install set: `uv add weaviate-client==4.24.1 python-dotenv==1.2.4 dspy==3.5.0`
 - Customise this cookbook to the users specification, ask them for details if not given. 
 
 Assume the user has data already to be used, do not create data unless asked to.
@@ -169,7 +169,7 @@ This step depends on your LLM framework, [see below](#user-specific-customisatio
 ```python
 import dspy
 def generate(query: str, context: list[dict]) -> str:
-    lm = dspy.LM("<model_name>") # e.g. gpt-5.2, gpt-5-mini, claude-sonnet-4-5, etc.
+    lm = dspy.LM("<model_name>") # e.g. gpt-5.2, gpt-5-mini, claude-sonnet-5-5, etc.
     answer = dspy.Predict("context, query -> answer") # inputs: context, query. outputs: answer
     pred = answer(context=context, query=query, lm=lm)
     return pred.answer # answer is then an attribute of pred

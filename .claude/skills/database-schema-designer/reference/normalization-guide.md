@@ -22,7 +22,7 @@ Every column must contain atomic (single) values. No repeating groups or arrays 
 -- BAD: Multiple values in column
 CREATE TABLE orders (
   id INT PRIMARY KEY,
-  product_ids VARCHAR(255)  -- '101,102,103'
+  product_ids text  -- '101,102,103'
 );
 
 -- GOOD: Separate table for items
@@ -51,14 +51,14 @@ Every non-key column must depend on the entire primary key, not just part of it.
 CREATE TABLE order_items (
   order_id INT,
   product_id INT,
-  customer_name VARCHAR(100),  -- Partial dependency!
+  customer_name text,  -- Partial dependency!
   PRIMARY KEY (order_id, product_id)
 );
 
 -- GOOD: Customer data in separate table
 CREATE TABLE customers (
   id INT PRIMARY KEY,
-  name VARCHAR(100)
+  name text
 );
 ```
 
@@ -74,14 +74,14 @@ No non-key column should depend on another non-key column. Remove transitive dep
 -- BAD: country depends on postal_code, not directly on id
 CREATE TABLE customers (
   id INT PRIMARY KEY,
-  postal_code VARCHAR(10),
-  country VARCHAR(50)  -- Transitive dependency!
+  postal_code text,
+  country text  -- Transitive dependency!
 );
 
 -- GOOD: Separate postal_codes table
 CREATE TABLE postal_codes (
-  code VARCHAR(10) PRIMARY KEY,
-  country VARCHAR(50)
+  code text PRIMARY KEY,
+  country text
 );
 ```
 

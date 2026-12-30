@@ -11,12 +11,12 @@ Persists package manager caches across builds — eliminates re-downloading depe
 ### Maven (Spring Boot)
 
 ```dockerfile
-# Cache ~/.m2 across builds — Maven never re-downloads unchanged deps
+# Cache ~/.m2 across builds — the wrapper's Maven and unchanged deps are never re-downloaded
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn dependency:go-offline -q
+    ./mvnw -B -ntp dependency:go-offline
 
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn package -DskipTests -q
+    ./mvnw -B -ntp -DskipTests package
 ```
 
 ### npm (Node.js / NestJS / Fastify)
@@ -24,10 +24,10 @@ RUN --mount=type=cache,target=/root/.m2 \
 ```dockerfile
 # Cache ~/.npm across builds
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --only=production
+    npm ci --omit=dev
 ```
 
-### pnpm (NestJS)
+### pnpm (projects with `pnpm-lock.yaml`)
 
 ```dockerfile
 # Cache pnpm store across builds
@@ -38,9 +38,11 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
 ### pip / uv (Python)
 
 ```dockerfile
-# Cache uv download cache across builds
+# Cache uv's download/build cache across builds (lock and pyproject bind-mounted, not copied)
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --no-dev --frozen
+    --mount=type=bind,source=uv.lock,target=uv.lock \
+    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    uv sync --locked --no-dev --no-install-project --no-editable
 ```
 
 **Impact:** Maven cold build ~3 min -> cached ~15 sec. npm cold ~90 sec -> cached ~5 sec.
@@ -75,10 +77,10 @@ docker buildx build \
 **In GitHub Actions:**
 ```yaml
 - name: Set up Docker Buildx
-  uses: docker/setup-buildx-action@v3
+  uses: docker/setup-buildx-action@<40-hex-sha> # v3.x.y (pin by SHA)
 
 - name: Build and push
-  uses: docker/build-push-action@v5
+  uses: docker/build-push-action@<40-hex-sha> # v5.x.y (pin by SHA)
   with:
     platforms: linux/amd64,linux/arm64
     push: true
@@ -95,35 +97,43 @@ Distroless images contain only the application runtime — no shell, no package 
 
 ### Node.js Distroless
 
-```dockerfile
-FROM node:24-alpine AS builder
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci
-COPY . .
-RUN npm run build && npm prune --production
+Builder and runtime must share the Node major and libc (an alpine/musl builder with a glibc distroless runtime breaks native modules). Verified 2026-11-23: the image below runs healthy as uid 65532 with no shell (296 MB vs 418 MB on slim for the same app).
 
-# Distroless runtime — no shell
-FROM gcr.io/distroless/nodejs22-debian12
+```dockerfile
+ARG NODE_IMAGE=node:26.13.1-trixie-slim@sha256:e6bedef217677b276c591795e169840edd9096dbf13f29df8ef8d1856b8820bc
+FROM ${NODE_IMAGE} AS builder
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev
+
+# Distroless runtime — no shell; the entrypoint is already node, so CMD lists only node arguments
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:ffa8a7545403036c94ec76674b5dbac2d425af2d679147cdf3e30180071487b7
 WORKDIR /app
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
+COPY package.json ./
 EXPOSE 3000
-CMD ["dist/index.js"]
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+  CMD ["/nodejs/bin/node", "-e", "fetch('http://127.0.0.1:3000/health/live').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+CMD ["dist/main.js"]
 ```
 
 ### Java Distroless
 
 ```dockerfile
-FROM maven:3.9-eclipse-temurin-21-alpine AS build
+FROM eclipse-temurin:25-jdk AS build
 WORKDIR /app
-COPY pom.xml .
-RUN mvn dependency:go-offline -q
+COPY mvnw pom.xml ./
+COPY .mvn ./.mvn
+RUN ./mvnw -B -ntp dependency:go-offline
 COPY src ./src
-RUN mvn package -DskipTests -q
+RUN ./mvnw -B -ntp -DskipTests package
 
-# Distroless Java 21 runtime
-FROM gcr.io/distroless/java21-debian12
+# Distroless Java 25 runtime
+FROM gcr.io/distroless/java25-debian13
 WORKDIR /app
 COPY --from=build /app/target/*.jar app.jar
 EXPOSE 8080
@@ -145,25 +155,28 @@ CMD ["app.jar"]
 
 Never pass secrets as `ENV` or `ARG` — they remain in layer history. Use `--mount=type=secret` instead.
 
+Mount the credential file itself for the one `RUN` that needs it. Never copy the value into a file during the build:
+`npm config set ..._authToken=...` writes it to `.npmrc` inside the layer, even when it was read from a secret.
+
 ```dockerfile
-# Access a secret during build without leaving it in any layer
-FROM alpine AS build
-RUN --mount=type=secret,id=npm_token \
-    NPM_TOKEN=$(cat /run/secrets/npm_token) \
-    npm config set //registry.npmjs.org/:_authToken=$NPM_TOKEN && \
-    npm install --ignore-scripts
+# The secret is visible only while this RUN executes and is not part of any layer
+FROM node:26.13.1-alpine3.23 AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=true \
+    npm ci --ignore-scripts
 ```
 
 ```bash
-# Build with secret passed from local file or env var
+# From a local .npmrc containing the //registry.npmjs.org/:_authToken line
 docker buildx build \
-  --secret id=npm_token,src=$HOME/.npm_token \
+  --secret id=npmrc,src=$HOME/.npmrc \
   --tag myservice:latest \
   .
 
-# Or from environment variable
+# CI: NPMRC holds the full .npmrc content, injected by the secret store
 docker buildx build \
-  --secret id=npm_token,env=NPM_TOKEN \
+  --secret id=npmrc,env=NPMRC \
   --tag myservice:latest \
   .
 ```

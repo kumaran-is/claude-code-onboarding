@@ -16,7 +16,7 @@ Detailed patterns for common multi-agent orchestration scenarios in this workspa
    Focus: [specific concerns or blank for full review].
    Output: severity-bucketed findings."
 
-2. [stack-specific reviewer] (nestjs-reviewer / spring-reactive-reviewer / riverpod-reviewer / etc.)
+2. [stack-specific reviewer] (nestjs-reviewer / spring-boot-reviewer / riverpod-reviewer / etc.)
    Prompt: "Review [file list] for [framework]-specific patterns.
    Check: module correctness, framework idioms, test coverage.
    Output: framework-specific findings with file:line."
@@ -54,8 +54,10 @@ Dispatch in parallel:
   pr-test-analyzer      → "Identify behavioral test gaps in [PR files]"
 
 After parallel agents complete:
-  output-evaluator      → "Evaluate these staged changes. Input: [combined findings].
-                           Output: APPROVE / NEEDS_REVIEW / REJECT with scores."
+  synthesize            → merge verdict APPROVE / NEEDS_REVIEW / BLOCK per
+                           references/synthesis-protocol.md (Review Severity Policy)
+  output-evaluator      → optional advisory second opinion on the staged diff;
+                           its verdict never replaces the synthesis verdict (not a merge gate)
 ```
 
 ---
@@ -76,7 +78,7 @@ After parallel agents complete:
    Check: secure storage (not SharedPreferences for tokens), cert pinning, GDPR data handling."
 
 3. accessibility-auditor
-   "Review [file list] for WCAG 2.1 AA.
+   "Review [file list] for WCAG 2.2 AA.
    Check: Semantics labels, touch targets >=48dp, color contrast."
 
 4. ui-standards-expert
@@ -93,24 +95,7 @@ After parallel agents complete:
 
 **When to use:** Any LangGraph, LangChain, or Google ADK agent implementation.
 
-**Step-by-step:**
-
-```
-1. agentic-ai-reviewer
-   "Review [file list] for agent correctness.
-   Check: graph structure, guardrails, iteration limits, cost efficiency."
-
-2. security-reviewer
-   "Review [file list] for prompt injection and agentic AI security risks.
-   Check: input sanitization, tool output validation, privilege escalation."
-
-3. rag-pipeline-reviewer (only if RAG components present)
-   "Review [file list] for RAG pipeline correctness.
-   Check: embedding model pinned, chunking justified, reranking present, null guards."
-
-4. silent-failure-hunter
-   "Review [file list] for swallowed exceptions in tool calls and LLM API invocations."
-```
+Pick reviewers from `.claude/SKILLS_GUIDE.md` → "Reviewer agents by domain" (it is the only routing table). AI, LLM, RAG and agent code needs `ai-security-reviewer` for prompt injection; ADK code uses `adk-reviewer`; Python uses `python-reviewer`.
 
 ---
 
@@ -162,7 +147,7 @@ Use this template when dispatching any agent to ensure adequate context:
 Agent: [agent-name]
 Task: [specific task — not "review this code"]
 Files: [explicit file paths]
-Tech stack: [Java 21 / NestJS 11 / Python 3.14 / Flutter 3.41.x / Angular 21 / etc.]
+Tech stack: [Java 25 / NestJS 12 / Python 3.14 / Flutter 3.50.x / Angular 22.3 / React 19.3 / etc.]
 Focus: [specific area of concern]
 Output format: [severity-bucketed findings | PASS/FAIL | recommendation list]
 Non-negotiable rules:

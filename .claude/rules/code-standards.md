@@ -2,7 +2,7 @@
 
 ## Documentation Before Code
 
-Consult official docs via MCP before writing ANY code. This rule is enforced here (always-loaded) because CLAUDE.md is not visible to sub-agents.
+Consult official docs via MCP before writing ANY code. This rule is enforced here (always-loaded). Custom and general-purpose subagents inherit these rules; the built-in Explore and Plan subagents start without CLAUDE.md and rules, so paste what they need into their prompt.
 
 ```
 About to write code?
@@ -59,7 +59,7 @@ Before creating a new file, state explicitly:
 2. Why they could not be extended or reused
 3. Why the new file is necessary for this specific task
 
-Every new file must have a clear purpose that traces directly to the requested change. Creating a new file to avoid understanding the existing structure is not acceptable.
+Every new file must have a clear purpose that traces directly to the requested change. Creating a new file to avoid understanding the existing structure is not acceptable. A new file the request did not call for needs approval first (`core-behaviors.md` §5, RED).
 
 ## Error Handling
 
@@ -85,46 +85,9 @@ catch (e) {
 - NEVER create mock data unless explicitly requested
 - Language-specific patterns: see each technology's skill (e.g., `java-spring-api`, `nestjs-api`, `python-dev`, `flutter-mobile`)
 
-## DRY Enforcement
+## DRY, Abstraction and Logging
 
-Before writing ANY code:
-
-1. CHECK: Does this logic exist in shared/common utilities? → YES: import it
-2. ASK: Will another module need this? → YES: create in shared utilities first
-
-**Forbidden:** inline utility logic when shared version exists; duplicating logic across files.
-
-| Metric | Target | Action |
-| ------ | ------ | ------ |
-| File size | ~400–500 lines | Extract when hard to navigate |
-| Duplicate code blocks | 0 | Extract to shared |
-| Inline utilities | 0 | Move to shared |
-
-### Rule of Three — Abstraction Threshold
-
-Use this to decide WHEN to create a shared utility or abstraction:
-
-| Occurrences | Action |
-|-------------|--------|
-| 1 use | Inline — no abstraction |
-| 2 uses | Accept the duplication — abstracting now is premature |
-| 3+ uses | Create a shared utility/service — abstraction is justified |
-
-**Why:** Abstracting at 1-2 uses means guessing at the right interface. At 3 uses, the pattern is proven and the correct abstraction is usually obvious.
-
-**Exception:** If a shared utility is already < 50 lines AND is used consistently across the codebase, extracting at 2 uses is acceptable — but not required.
-
-**Code review check:** Before approving a new helper, service, or base class, ask: "Is this abstraction backed by 3+ actual use cases today?" If not, inline it.
-
-## Logging Standards
-
-- **Structured:** All logs include context (user type, action, timestamp)
-- **Centralized:** Single logging utility used everywhere
-- **Leveled:** Appropriate levels (debug, info, warn, error)
-- Log all error conditions with full context
-- Log sync operations (start, success, failure)
-- NEVER log sensitive data (passwords, tokens, PII)
-- No `print()` or `console.log` in production code — enforced as a hard STOP in `first-principles.md` Layer 1
+Check shared utilities before writing logic; never duplicate or inline what a shared version covers. **Rule of Three:** 1 use inline, 2 uses accept the duplication, 3+ uses extract (exception: an already-shared utility under 50 lines may extract at 2). Before approving a new helper, service or base class ask "is it backed by 3+ real uses today?"; if not, inline it. Logs are structured, centralized and leveled; error and sync conditions are logged with context; NEVER log passwords, tokens or PII; no `print()`/`console.log` in production code (`first-principles.md` Layer 1). Tables and rationale: `.claude/skills/clean-code/reference/reuse-logging-performance.md`.
 
 ## Output Quality
 
@@ -133,6 +96,8 @@ Use this to decide WHEN to create a shared utility or abstraction:
 - Match the project's idioms — don't introduce a different paradigm mid-file
 - Meaningful variable names (no `temp`, `data`, `result` without context)
 - Zero: deprecated APIs, stub implementations, TODO comments, duplicate implementations, backward compatibility wrappers
+- Tests that depend on time inject a fixed clock; before calling a failure flaky, check whether it depends on time of day, date or timezone
+- Moving code moves its comments too, including suppression markers (`// ignore-*`, `# noqa`, `// pw-advisory-ok:`); compare gate results before and after the move
 
 ## Change Descriptions
 
@@ -155,13 +120,7 @@ Validate diagram syntax before writing. Test renders in target environment.
 
 ## Performance
 
-Never optimize without evidence. Profile first.
-
-- Use DevTools (Chrome for Angular, Flutter DevTools for mobile, JProfiler/VisualVM for Java) before assuming a bottleneck
-- Follows the naive-then-optimize pattern: correct first, then profile, then optimize the proven bottleneck
-- Quantify improvements: "Reduced load time from 1200ms to 400ms" not "made it faster"
-- No premature optimization — measure before and after, or don't optimize
-- Database queries: use `EXPLAIN ANALYZE` before rewriting. Verify index usage
+Never optimize without evidence: profile first, correct before fast, quantify before and after ("1200 ms to 400 ms", not "faster"), `EXPLAIN ANALYZE` before rewriting a query (`.claude/skills/clean-code/reference/reuse-logging-performance.md`).
 
 ## Security and Accessibility Baseline
 
@@ -180,11 +139,7 @@ These rules apply to ALL code changes — not just when a reviewer agent is disp
 
 ### Accessibility
 
-- All UI changes must follow WCAG 2.1 AA baseline
-- Semantic HTML (Angular) / proper widget semantics (Flutter)
-- Interactive elements must be keyboard-navigable and screen-reader accessible
-- Color contrast ratio >= 4.5:1 for normal text, >= 3:1 for large text
-- Touch targets >= 48dp (Flutter) / 44px (Angular)
+- All UI changes follow WCAG 2.2 AA; automated tools never prove conformance. Canonical checklist (semantics, keyboard, contrast 4.5:1 / 3:1, target size ≥ 24×24 CSS px with house standard 44 px web / 48 dp Flutter): `.claude/skills/accessibility-audit/reference/wcag22-checklist.md`
 
 ## Pre-Submit Checklist
 

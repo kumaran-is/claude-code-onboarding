@@ -1,8 +1,9 @@
 ---
 description: Query Weaviate using natural language (Query Agent search mode)
 argument-hint: query [search text] collections [Collection1,Collection2] limit [10]
-allowed-tools: Bash(uv:*), AskUserQuestion, Skill
 disable-model-invocation: true
+allowed-tools:
+  - Bash(uv run .claude/skills/weaviate/scripts/query_search.py *)
 ---
 
 # Query Weaviate (Search Mode)
@@ -26,7 +27,7 @@ When necessary, use AskUserQuestion to make entering arguments easier.
    - Default limit to 10 if not specified
 3. Run the Query Agent search script:
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/query_search.py --query "USER_QUERY" --collections "COLLECTION_1,COLLECTION_2" --limit "LIMIT"
+   uv run .claude/skills/weaviate/scripts/query_search.py --query "USER_QUERY" --collections "COLLECTION_1,COLLECTION_2" --limit "LIMIT"
    ```
 4. Display results to user
 

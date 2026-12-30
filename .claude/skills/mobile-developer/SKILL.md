@@ -1,7 +1,6 @@
 ---
 name: mobile-developer
-description: Expert mobile developer for React Native, native Swift/SwiftUI, Kotlin/Compose, and mobile CI/CD (Fastlane, Codemagic, Bitrise, EAS). Use for everything mobile that flutter-mobile does NOT cover. For Flutter 3.41.x work, use flutter-mobile skill instead.
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
+description: "React Native, native Swift/Kotlin, mobile CI (Fastlane, EAS). Not Flutter (flutter-mobile)."
 metadata:
   triggers: React Native, React Native New Architecture, Hermes, TurboModules, SwiftUI, Kotlin Compose, Fastlane, Codemagic, Bitrise, EAS Update, CodePush, Detox, native module, brownfield, Expo, MAUI
   related-skills: flutter-mobile, mobile-design
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: implementation
   output-format: code
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
@@ -30,7 +29,7 @@ last-reviewed: "2026-03-15"
 | EAS Update / CodePush OTA | YES | No |
 | Flutter CI/CD (GitHub Actions, build) | No — use deployment-engineer agent | No |
 | Detox E2E (React Native) | YES | No |
-| Maestro E2E (Flutter) | No | YES (via flutter-mobile) |
+| Maestro E2E (Flutter; never a browser tool, see `.claude/rules/testing-tool-selection.md`) | No | YES (via flutter-mobile) |
 | App Store signing (any) | No | No — use asc-signing-setup skill |
 
 ## Capabilities
@@ -112,6 +111,7 @@ platform :ios do
     upload_to_testflight(skip_waiting_for_build_processing: true)
   end
 
+  # Store release: run only after a human approves this version and build
   lane :deploy do
     match(type: "appstore")
     build_app(scheme: "MyApp", configuration: "Release")
@@ -129,6 +129,7 @@ platform :android do
     upload_to_play_store(track: "internal")
   end
 
+  # Production release: run only after a human approves this version code and rollout
   lane :deploy do
     gradle(task: "bundle", build_type: "Release", project_dir: "android/")
     upload_to_play_store(track: "production", rollout: "0.1")
@@ -142,9 +143,12 @@ end
 # Publish an update to the preview channel
 eas update --channel preview --message "Fix checkout crash"
 
-# Promote preview to production
-eas update --channel production --message "Stable release"
+# Promote the tested preview update group to production (republishes that exact group;
+# `eas update --channel production` would publish whatever is in the current checkout)
+eas update:republish --group <tested-group-id> --destination-channel production --message "Stable release"
 ```
+
+**Human approval required** before any production update: show the update group ID, runtime version and platforms, then wait for an explicit "approved". Preview and internal updates need none.
 
 ```json
 // eas.json
@@ -152,15 +156,14 @@ eas update --channel production --message "Stable release"
   "build": {
     "preview": {
       "distribution": "internal",
+      "channel": "preview",
       "ios": { "simulator": false }
     },
     "production": {
+      "channel": "production",
       "ios": { "buildConfiguration": "Release" },
-      "android": { "buildType": "apk" }
+      "android": { "buildType": "app-bundle" }
     }
-  },
-  "update": {
-    "channel": "production"
   }
 }
 ```
@@ -186,7 +189,7 @@ Before generating code, consult these sources for current syntax and APIs:
 - No inline functions in `renderItem` — use `useCallback` to prevent re-renders
 - No JS-thread animations — always use `useNativeDriver: true` or Reanimated 3
 - No `console.log` in production — use a structured logger (e.g., `react-native-logs`)
-- No raw HTTP without SSL pinning for auth or payment endpoints
+- No cleartext HTTP and no disabled TLS validation; certificate pinning only as a recorded threat-model decision with backup pins, expiry and rotation
 - No secrets in JS bundle — use EAS secrets or native keystore
 
 ## Post-Code Review

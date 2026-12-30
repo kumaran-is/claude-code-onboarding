@@ -1,6 +1,6 @@
 # REST Design Principles
 
-Patterns and conventions for designing REST APIs across Python FastAPI, NestJS 11.x, and Spring Boot WebFlux 3.5.x. Examples are given for all 3 stacks where behavior differs.
+Patterns and conventions for designing REST APIs across Python FastAPI, NestJS 12.x, and Spring Boot 4.2 (MVC default, WebFlux when justified). Examples are given for all 3 stacks where behavior differs; the Spring samples are reactive (WebFlux); Spring MVC equivalents (the default) are in `java-spring-api/reference/spring-boot-templates.md`.
 
 ---
 
@@ -129,12 +129,8 @@ Response:
 
 **Python FastAPI:**
 ```python
-from pydantic import BaseModel, Field
-from typing import Generic, TypeVar
-
-T = TypeVar("T")
-
-class PaginatedResponse(BaseModel, Generic[T]):
+MAX_PAGE_SIZE = 100
+class PaginatedResponse[T](BaseModel):
     items: list[T]
     page: int
     page_size: int
@@ -142,8 +138,11 @@ class PaginatedResponse(BaseModel, Generic[T]):
     pages: int
 
 @router.get("/users", response_model=PaginatedResponse[UserResponse])
-async def list_users(page: int = 1, page_size: int = Query(default=20, le=100)):
-    offset = (page - 1) * page_size
+async def list_users(
+    page: Annotated[int, Query(ge=1)] = 1,   # bare `page: int = 1` allows 0; PostgreSQL rejects a negative OFFSET
+    page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 20,
+):
+    offset = (page - 1) * page_size    # needs ORDER BY with a unique tiebreak
     ...
 ```
 
@@ -314,16 +313,13 @@ X-RateLimit-Reset: 1640000000    # Unix timestamp when window resets
 Retry-After: 3600                # Seconds (on 429 only)
 ```
 
-**Python FastAPI** — use `slowapi` or `fastapi-limiter`:
+**Python FastAPI** — use `limits` 5.x async strategies as a dependency (rules and executed examples: `python-dev/reference/fastapi-rate-limiting.md`; SlowAPI calls its storage synchronously from async handlers):
 ```python
-from slowapi import Limiter
-from slowapi.util import get_remote_address
+@router.get("/users", dependencies=[Depends(rate_limit("100/minute", scope="users-list", key=user_key))])
+async def list_users(): ...
 
-limiter = Limiter(key_func=get_remote_address)
-
-@router.get("/users")
-@limiter.limit("100/minute")
-async def list_users(request: Request): ...
+@router.get("/invites/{code}", dependencies=[Depends(rate_limit("10/hour", scope="invite-lookup", key=user_key))])
+async def lookup_invite(code: str): ...       # constant scope: one bucket across all codes
 ```
 
 **NestJS** — use `@nestjs/throttler`:
@@ -366,7 +362,23 @@ Never return 403 when the token is missing — that is 401.
 
 ## Error Response Format
 
-Consistent across all 3 stacks. Matches RFC 9457 (Problem Details) where used.
+Each service declares **one** error body shape in its OpenAPI spec and uses it for every error, including
+framework 404/405/422 and the catch-all 500. Two shapes are in use in this toolkit's references, and they are
+**not** the same wire format:
+
+| Shape | Where the references use it | Human-readable text | Field errors |
+|-------|----------------------------|---------------------|--------------|
+| RFC 9457 `application/problem+json` (`type`, `title`, `status`, `detail`, `instance`) | Spring `ProblemDetail` (`java-spring-api`), NestJS `ProblemDetailsFilter` (`nestjs-api`) | `detail` | extension member (e.g. `errors`) |
+| The envelope below (`application/json`) | FastAPI (`python-dev/reference/fastapi-error-handling.md`) | `message` | `details` |
+
+Rules for every stack:
+- Clients branch on the HTTP status (and a machine `code` when present), never on the text.
+- A client that may call services of both shapes reads human text from `detail`, else `message`
+  (`angular-ui-patterns/reference/error-handling.md` `toApiError` does this), and shows it only when it is a string.
+- 5xx bodies stay opaque (no exception text, stack or SQL) in either shape.
+- When you add a machine code or request id to RFC 9457, add them as extension members (`code`, `requestId`).
+
+The envelope:
 
 ```json
 {
@@ -375,8 +387,7 @@ Consistent across all 3 stacks. Matches RFC 9457 (Problem Details) where used.
   "details": [
     {
       "field": "email",
-      "message": "Must be a valid email address",
-      "value": "not-an-email"
+      "message": "Must be a valid email address"
     }
   ],
   "timestamp": "2025-10-16T12:00:00Z",
@@ -389,10 +400,10 @@ Consistent across all 3 stacks. Matches RFC 9457 (Problem Details) where used.
 |-------|----------|---------|
 | `code` | Yes | Machine-readable error code for programmatic handling |
 | `message` | Yes | Human-readable description |
-| `details` | No | Per-field validation errors (validation errors only) |
+| `details` | No | Per-field validation errors (validation errors only). Never echo the submitted `value`: it may be a password or token |
 | `timestamp` | Yes | ISO 8601 UTC |
 | `path` | Yes | The request path — aids log correlation |
-| `requestId` | Yes | Include in support tickets for log correlation |
+| `requestId` | Yes | Include in support requests for log correlation |
 
 ---
 
@@ -497,59 +508,80 @@ Content-Type: application/json
 - Duplicate request with same key: return cached response immediately (200 OK, not 201)
 - Different key: fresh processing
 
-**Python FastAPI:**
+**Python FastAPI:** the key check and the write must be one atomic step: "read key, then write" lets two
+concurrent retries both pass the check.
 ```python
 @router.post("/orders", status_code=201)
 async def create_order(
     body: CreateOrderRequest,
-    idempotency_key: str = Header(..., alias="Idempotency-Key"),
-    response: Response = None,
-):
-    cached = await idempotency_store.get(idempotency_key)
-    if cached:
-        response.status_code = 200
-        return cached
-    order = await order_service.create(body)
-    await idempotency_store.set(idempotency_key, order, ttl=86400)
-    response.headers["Location"] = f"/api/v1/orders/{order.id}"
-    return order
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", max_length=128)],
+    user: CurrentUser, response: Response, service: OrderServiceDep,
+) -> OrderResponse:
+    # one transaction: INSERT key ON CONFLICT DO NOTHING RETURNING, write, store response, commit
+    result, replayed = await service.create_idempotent(user.id, idempotency_key, body)
+    if replayed:
+        response.status_code = 200            # replay, never re-execute
+    return result
+```
+Scope the key to the caller, store a request fingerprint (same key + different body → 422/409), add a TTL.
+Executed on PostgreSQL: 8 concurrent calls produced 1 order. Code and the Redis caveat:
+`python-dev/reference/fastapi-architecture-and-config.md` §7.
+
+NestJS and Spring use the same table (purge rows older than 24h with a scheduled job):
+
+```sql
+CREATE TABLE idempotency_keys (
+  caller_id    text        NOT NULL,
+  key          text        NOT NULL,
+  request_hash text        NOT NULL,
+  response     jsonb,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (caller_id, key)
+);
 ```
 
-**NestJS:**
+A concurrent insert of the same primary key waits for the first transaction: after its commit the insert reports 0
+rows and the stored response is visible; after its rollback the insert succeeds and does the work.
+
+**NestJS** (`callerId` = tenant + verified subject, never a client value):
 ```typescript
-@Post()
-@HttpCode(201)
-async create(
-  @Body() dto: CreateOrderDto,
-  @Headers('Idempotency-Key') idempotencyKey: string,
-  @Res({ passthrough: true }) res: Response,
-): Promise<OrderResponse> {
-  const cached = await this.idempotencyService.get(idempotencyKey);
-  if (cached) {
-    res.status(200);
-    return cached;
-  }
-  const order = await this.ordersService.create(dto);
-  await this.idempotencyService.set(idempotencyKey, order, 86400);
-  res.setHeader('Location', `/api/v1/orders/${order.id}`);
-  return order;
+// controller: validate the header (1-128 chars), then answer 200 instead of 201 when replayed
+// Prisma: model IdempotencyKey @@id([callerId, key]) @@map("idempotency_keys"), columns @map'ped to the SQL above
+async createIdempotent(callerId: string, key: string, dto: CreateOrder) {
+  const hash = createHash('sha256').update(JSON.stringify(dto)).digest('hex'); // dto = Zod output: stable order
+  return this.prisma.client.$transaction(async (tx) => {
+    const claimed = await tx.$executeRaw`
+      INSERT INTO idempotency_keys (caller_id, key, request_hash) VALUES (${callerId}, ${key}, ${hash})
+      ON CONFLICT (caller_id, key) DO NOTHING`;
+    const where = { callerId_key: { callerId, key } };
+    if (claimed === 0) {
+      const row = await tx.idempotencyKey.findUniqueOrThrow({ where });
+      if (row.requestHash !== hash) throw new ConflictException('Idempotency-Key reused with a different body');
+      return { body: row.response, replayed: true };
+    }
+    const order = toOrderResponse(await tx.order.create({ data: toOrderData(callerId, dto) }));
+    await tx.idempotencyKey.update({ where, data: { response: order } });
+    return { body: order, replayed: false };
+  });
 }
 ```
 
-**Spring Boot WebFlux:**
+**Spring Boot WebFlux** (R2DBC; the claim, the write and the stored response share one transaction):
 ```java
-@PostMapping
-public Mono<ResponseEntity<OrderResponse>> createOrder(
-    @RequestBody @Valid CreateOrderRequest request,
-    @RequestHeader("Idempotency-Key") String idempotencyKey) {
-  return idempotencyStore.get(idempotencyKey)
-      .map(cached -> ResponseEntity.ok(cached))
-      .switchIfEmpty(
-          orderService.create(request)
-              .flatMap(order -> idempotencyStore.set(idempotencyKey, order, Duration.ofDays(1))
-                  .thenReturn(ResponseEntity.created(URI.create("/api/v1/orders/" + order.id()))
-                      .body(order)))
-      );
+@Transactional
+public Mono<Replayable> createIdempotent(String callerId, String key, CreateOrderRequest request) {
+  String hash = sha256Hex(jsonMapper.writeValueAsBytes(request)); // record component order is stable
+  return db.sql("""
+          INSERT INTO idempotency_keys (caller_id, key, request_hash) VALUES (:caller, :key, :hash)
+          ON CONFLICT (caller_id, key) DO NOTHING""")
+      .bind("caller", callerId).bind("key", key).bind("hash", hash)
+      .fetch().rowsUpdated()
+      .flatMap(claimed -> claimed == 1
+          ? orders.create(callerId, request)
+              .flatMap(order -> keys.storeResponse(callerId, key, order).thenReturn(new Replayable(order, false)))
+          : keys.find(callerId, key).flatMap(row -> row.requestHash().equals(hash)
+              ? Mono.just(new Replayable(row.response(), true))
+              : Mono.error(new ResponseStatusException(HttpStatus.CONFLICT, "Idempotency-Key reused"))));
 }
 ```
 
@@ -662,7 +694,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["https://app.example.com"],  # Never use ["*"] in production
+    allow_origins=settings.cors_origins,  # from config, EMPTY default; never ["*"] in production
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
@@ -732,7 +764,7 @@ export class HealthController {
 }
 ```
 
-**Spring Boot WebFlux** — use Spring Actuator:
+**Spring Boot** — use Spring Actuator:
 ```yaml
 # application.yml
 management:

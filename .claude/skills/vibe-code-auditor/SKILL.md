@@ -1,7 +1,7 @@
 ---
 name: vibe-code-auditor
-description: Audit AI-generated or rapidly-prototyped code for structural flaws, hallucinated imports, fragility, and production risks before committing or handing off. Use when code was generated with AI assistance, evolved without deliberate architecture, or a prototype needs productionizing.
-allowed-tools: Read, Grep, Glob, Bash
+model: opus
+description: "Audit AI-generated or prototype code for hallucinated imports, structural flaws, fragility and production risks. Use before committing or productionising AI-assisted or prototype code."
 metadata:
   triggers: vibe code, AI-generated code, prototype review, production ready, hallucinated imports, code audit, rapid iteration, is this production ready, audit this code
   related-skills: code-reviewer, security-reviewer, architect-review, systematic-debugging, verification-before-completion
@@ -9,7 +9,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
@@ -188,6 +188,8 @@ Floor: 0, Ceiling: 100
 | 51-70 | Low-stakes / internal only with close monitoring |
 | 71-85 | Production-viable with targeted fixes |
 | 86-100 | Production-ready |
+
+**Severity caps (override the range):** any unresolved CRITICAL → Not deployable (BLOCK), whatever the score; any unresolved HIGH → never "Production-ready", verdict NEEDS_REVIEW at best.
 
 #### Refactoring Priorities
 

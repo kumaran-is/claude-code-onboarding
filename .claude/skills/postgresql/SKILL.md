@@ -2,8 +2,6 @@
 name: postgresql
 description: "PostgreSQL-specific schema design reference for advanced data types (ENUM, array, range, network, domain), storage internals (MVCC, HOT updates, TOAST, heap), and advanced constraints (EXCLUDE, generated columns). Use when designing PostgreSQL schemas, choosing data types, working with extensions (pgvector, PostGIS, TimescaleDB), or handling schema evolution safely without downtime."
 argument-hint: "[table design goal, data type question, or schema scenario]"
-allowed-tools: Read
-context: fork
 metadata:
   triggers: PostgreSQL schema, PostgreSQL gotchas, MVCC, HOT update, fillfactor, UNLOGGED table, TOAST storage, EXCLUDE constraint, PostgreSQL enum, array type, range type, network type, domain type, composite type, generated column, pgcrypto, pg_trgm, timescaledb, postgis, pgvector extension, JSONB GIN, jsonb_path_ops, safe schema evolution, volatile default, CREATE INDEX CONCURRENTLY, UUIDv7, insert-heavy, upsert design
   related-skills: database-schema-designer, postgres-best-practices, sql-optimization-patterns, vector-database, sql-pro
@@ -11,7 +9,7 @@ metadata:
   role: architect
   scope: design
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
@@ -157,21 +155,24 @@ Enable with `ALTER TABLE tbl ENABLE ROW LEVEL SECURITY`. Create policies: `CREAT
 
 ### Upsert-Friendly Design
 
-- **Requires UNIQUE index** on conflict target columns—`ON CONFLICT (col1, col2)` needs exact matching unique index (partial indexes don't work).
+- **Requires a matching UNIQUE index** on the conflict target—`ON CONFLICT (col1, col2)`. A partial unique index works when the statement repeats its predicate: `ON CONFLICT (col) WHERE live DO UPDATE ...` (SQLAlchemy `index_where=`); without the predicate Postgres reports "no unique or exclusion constraint matching" (verified on PostgreSQL 16).
 - **Use `EXCLUDED.column`** to reference would-be-inserted values; only update columns that actually changed to reduce write overhead.
+- **`DO UPDATE SET` touches only the named columns**: ORM `onupdate` defaults do not run (set `updated_at` yourself); an omitted column silently keeps its old value.
 - **`DO NOTHING` faster** than `DO UPDATE` when no actual update needed.
 
 ### Safe Schema Evolution
 
 - **Transactional DDL**: most DDL operations can run in transactions and be rolled back—`BEGIN; ALTER TABLE...; ROLLBACK;` for safe testing.
-- **Concurrent index creation**: `CREATE INDEX CONCURRENTLY` avoids blocking writes but can't run in transactions.
+- **Concurrent index creation**: `CREATE INDEX CONCURRENTLY` avoids blocking writes but can't run in transactions. In Alembic use `op.get_context().autocommit_block()`; a failed build leaves an INVALID index, so `DROP INDEX CONCURRENTLY IF EXISTS` first (`python-dev/reference/alembic-migration-safety.md`).
+- **Add constraints without a long lock**: `ADD CONSTRAINT ... CHECK (...) NOT VALID`, then `VALIDATE CONSTRAINT` (new rows are enforced immediately; the scan runs under a weaker lock).
+- **Set `lock_timeout` in migrations** so a DDL waiting for a lock fails fast instead of queueing every other query behind it.
 - **Volatile defaults cause rewrites**: adding `NOT NULL` columns with volatile defaults (e.g., `now()`, `gen_random_uuid()`) rewrites entire table. Non-volatile defaults are fast.
 - **Drop constraints before columns**: `ALTER TABLE DROP CONSTRAINT` then `DROP COLUMN` to avoid dependency issues.
 - **Function signature changes**: `CREATE OR REPLACE` with different arguments creates overloads, not replacements. DROP old version if no overload desired.
 
 ## Generated Columns
 
-- `... GENERATED ALWAYS AS (<expr>) STORED` for computed, indexable fields. PG18+ adds `VIRTUAL` columns (computed on read, not stored).
+- `... GENERATED ALWAYS AS (<expr>) STORED` for computed, indexable fields. PG18+ adds `VIRTUAL` columns (computed on read, not stored) and makes VIRTUAL the default when neither keyword is given; an index on a virtual column fails (`indexes on virtual generated columns are not supported`, executed on 18.7). Always write `STORED` for indexed columns; in SQLAlchemy 2.1 that is `Computed(..., persisted=True)` (without it 2.1 emits no `STORED`).
 
 ## Extensions
 
@@ -182,7 +183,7 @@ Enable with `ALTER TABLE tbl ENABLE ROW LEVEL SECURITY`. Create policies: `CREAT
 - **`btree_gin`/`btree_gist`**: enable mixed-type indexes (e.g., GIN index on both JSONB and text columns).
 - **`hstore`**: key-value pairs; mostly superseded by JSONB but useful for simple string mappings.
 - **`timescaledb`**: essential for time-series—automated partitioning, retention, compression, continuous aggregates.
-- **`postgis`**: comprehensive geospatial support beyond basic geometric types—essential for location-based applications.
+- **`postgis`**: comprehensive geospatial support beyond basic geometric types—essential for location-based applications. Pin the image with both versions in the tag (e.g. `postgis/postgis:18-3.7` + digest). Python: GeoAlchemy2 0.21.0 (`Geometry`, `Geography`, `WKTElement`; import-checked on Python 3.14, not run against a PostGIS server in this toolkit's verification).
 - **`pgvector`**: vector similarity search for embeddings.
 - **`pgaudit`**: audit logging for all database activity.
 

@@ -1,6 +1,6 @@
 # Smart (Container) vs Dumb (Presentational) Component Pattern
 
-> **Applies to:** Angular 21.2.x, signals, standalone components, `input()`/`output()` APIs.
+> **Applies to:** Angular 22.3.x, signals, standalone components, `input()`/`output()` APIs.
 
 ---
 
@@ -23,12 +23,12 @@ A **dumb component** renders what it is given and emits what the user does — n
 
 - Receives ALL data via `input()`
 - Emits events via `output()`
-- Injects **nothing** — zero `inject()` calls
+- Injects no services, stores, facades, `HttpClient`, `Router` or `ActivatedRoute` (DOM-level tokens such as `ElementRef` or `DestroyRef` are allowed when the component needs them)
 - Contains zero business logic
 - Contains zero HTTP calls
 - Lives in `shared/components/` directory
 
-**The portability test:** If you can move this component to any other Angular project and it still compiles and works, it is dumb. If it breaks because it depends on `PropertyService`, `Router`, or any project-specific injectable, it is (or should be) smart.
+**The portability test:** If you can move this component to any other Angular project and it still compiles and works, it is dumb. If it breaks because it depends on `ItemService`, `Router`, or any project-specific injectable, it is (or should be) smart.
 
 ---
 
@@ -54,53 +54,61 @@ Is this component reused in 2+ places OR is it a leaf UI element?
 
 ---
 
-## 3. Angular 21 Signal-Based Examples
+## 3. Angular 22 Signal-Based Examples
 
 ### Smart Component (page-level container)
 
 ```typescript
-// features/properties/properties-page.component.ts
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+// features/items/items-page.component.ts
+import { Component, inject } from '@angular/core';
 import { resource } from '@angular/core';
-import { PropertyCardComponent } from '../../shared/components/property-card/property-card.component';
-import { LoadingSpinnerComponent } from '../../shared/components/loading-spinner/loading-spinner.component';
+import { ItemCardComponent } from '../../shared/components/item-card/item-card.component';
 import { ErrorStateComponent } from '../../shared/components/error-state/error-state.component';
-import { PropertyService } from '../../core/services/property.service';
-import { Property } from '../../shared/models/property.model';
+import { ItemService } from '../../core/services/item.service';
+import { Item } from '../../shared/models/item.model';
 
 @Component({
-  selector: 'ph-properties-page',
-  standalone: true,
-  imports: [PropertyCardComponent, LoadingSpinnerComponent, ErrorStateComponent],
-  changeDetection: ChangeDetectionStrategy.OnPush,
+  selector: 'app-items-page',
+  imports: [ItemCardComponent, ErrorStateComponent],
   template: `
-    @if (propertiesResource.isLoading()) {
-      <ph-loading-spinner />
-    } @else if (propertiesResource.error()) {
-      <ph-error-state [message]="propertiesResource.error()!.message" />
-    } @else {
+    <!-- error → hasValue → loading: a reload after an error keeps showing the error, not a bare spinner -->
+    @if (itemsResource.error(); as err) {
+      <app-error-state [message]="err.message" />
+    } @else if (itemsResource.hasValue()) {
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        @for (property of propertiesResource.value(); track property.id) {
-          <ph-property-card
-            [property]="property"
-            (selected)="onPropertySelected($event)"
+        @for (item of itemsResource.value(); track item.id) {
+          <app-item-card
+            [item]="item"
+            (selected)="onItemSelected($event)"
           />
         }
+      </div>
+    } @else {
+      <div role="status" aria-busy="true">
+        <span class="sr-only">Loading items</span>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" aria-hidden="true">
+          <div class="skeleton h-32 w-full"></div>
+          <div class="skeleton h-32 w-full"></div>
+          <div class="skeleton h-32 w-full"></div>
+        </div>
       </div>
     }
   `,
 })
-export class PropertiesPageComponent {
+export class ItemsPageComponent {
   // ✅ Smart: injects service
-  private propertyService = inject(PropertyService);
+  private itemService = inject(ItemService);
 
-  // ✅ Smart: owns async state via resource()
-  protected propertiesResource = resource({
-    loader: () => this.propertyService.getAll(),
+  // ✅ Smart: owns async state via resource() — stable in Angular 22 (`@publicApi 22.0` in the
+  // 22.3 typings). `loader` must return a Promise: here `getAll(): Promise<Item[]>`.
+  // For an Observable-returning service use rxResource({ stream: () => this.itemService.getAll() })
+  // from '@angular/core/rxjs-interop' (also stable).
+  protected itemsResource = resource({
+    loader: () => this.itemService.getAll(),
   });
 
   // ✅ Smart: handles business events from dumb children
-  protected onPropertySelected(id: string): void {
+  protected onItemSelected(id: string): void {
     // navigate, open modal, update state, etc.
   }
 }
@@ -109,24 +117,22 @@ export class PropertiesPageComponent {
 ### Dumb Component (shared presentational)
 
 ```typescript
-// shared/components/property-card/property-card.component.ts
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
-import { Property } from '../../models/property.model';
+// shared/components/item-card/item-card.component.ts
+import { Component, input, output } from '@angular/core';
+import { Item } from '../../models/item.model';
 
 @Component({
-  selector: 'ph-property-card',
-  standalone: true,
-  changeDetection: ChangeDetectionStrategy.OnPush,
+  selector: 'app-item-card',
   template: `
     <article class="card bg-base-100 shadow-md hover:shadow-xl transition-shadow duration-200">
       <div class="card-body">
-        <h3 class="card-title text-base-content">{{ property().address }}</h3>
-        <p class="text-base-content/70 text-sm">{{ property().city }}, {{ property().state }}</p>
+        <h3 class="card-title text-base-content">{{ item().name }}</h3>
+        <p class="text-base-content/70 text-sm">{{ item().category }}</p>
         <div class="card-actions justify-end mt-4">
           <button
             class="btn btn-primary btn-sm"
-            (click)="selected.emit(property().id)"
-            [attr.aria-label]="'View property at ' + property().address"
+            (click)="selected.emit(item().id)"
+            [attr.aria-label]="'View details for ' + item().name"
           >
             View Details
           </button>
@@ -135,9 +141,9 @@ import { Property } from '../../models/property.model';
     </article>
   `,
 })
-export class PropertyCardComponent {
+export class ItemCardComponent {
   // ✅ Dumb: receives ALL data via input()
-  readonly property = input.required<Property>();
+  readonly item = input.required<Item>();
 
   // ✅ Dumb: emits user actions via output()
   readonly selected = output<string>();
@@ -152,12 +158,10 @@ Local UI state (e.g. hover, open/closed) that does not affect business logic is 
 
 ```typescript
 // shared/components/accordion-item/accordion-item.component.ts
-import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import { Component, input, output, signal } from '@angular/core';
 
 @Component({
-  selector: 'ph-accordion-item',
-  standalone: true,
-  changeDetection: ChangeDetectionStrategy.OnPush,
+  selector: 'app-accordion-item',
   template: `
     <div class="collapse collapse-arrow bg-base-200">
       <input type="checkbox" [checked]="isOpen()" (change)="toggle()" />
@@ -201,7 +205,7 @@ export class AccordionItemComponent {
 ✅ ALWAYS use input.required<T>() for mandatory data
 ✅ ALWAYS use input<T>(defaultValue) for optional data
 ✅ ALWAYS use output<T>() for user-triggered events
-✅ ALWAYS use ChangeDetectionStrategy.OnPush
+✅ Rely on the Angular 22 OnPush default (do not set `changeDetection`; never opt back into `Eager`/`Default` without a written reason)
 ✅ ALWAYS place in shared/components/<component-name>/
 ```
 
@@ -239,7 +243,7 @@ src/app/
             └── index.ts            (barrel export — optional)
 ```
 
-**Rule:** If a component file lives under `shared/components/`, it is dumb by contract. Code review blocks any `inject()` call found there.
+**Rule:** If a component file lives under `shared/components/`, it is dumb by contract and its line 1 is `// Tier: Atom|Molecule|Organism`. `check-design-system.py` (rule `DS-PRESENTATIONAL`) blocks an injected service, store, `HttpClient`, `Router`, `httpResource` or `features/` import there. Tier decisions: `.claude/skills/design-system/reference/atomic-decision-tree.md`.
 
 ---
 
@@ -250,7 +254,7 @@ When a dumb component needs state that multiple siblings share, lift it to the n
 ```typescript
 // ❌ Wrong: dumb component owns shared state
 // shared/components/search-filter/search-filter.component.ts
-@Component({ selector: 'ph-search-filter' })
+@Component({ selector: 'app-search-filter' })
 export class SearchFilterComponent {
   private filterService = inject(FilterService); // ❌ inject() in shared/components/
 
@@ -259,7 +263,7 @@ export class SearchFilterComponent {
 
 // ✅ Correct: smart parent owns state, passes down via input(), receives changes via output()
 // features/search/search-page.component.ts
-@Component({ selector: 'ph-search-page' })
+@Component({ selector: 'app-search-page' })
 export class SearchPageComponent {
   private filterService = inject(FilterService); // ✅ smart component injects
 
@@ -271,7 +275,7 @@ export class SearchPageComponent {
 }
 
 // shared/components/search-filter/search-filter.component.ts
-@Component({ selector: 'ph-search-filter' })
+@Component({ selector: 'app-search-filter' })
 export class SearchFilterComponent {
   readonly filters = input.required<FilterState>();  // ✅ receives state via input()
   readonly filtersChanged = output<FilterState>();   // ✅ emits changes via output()
@@ -293,34 +297,33 @@ If a smart parent must pass 5+ inputs to a dumb component, consider:
 Dumb components are trivially testable because they have no dependencies:
 
 ```typescript
-// shared/components/property-card/property-card.component.spec.ts
+// shared/components/item-card/item-card.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
-import { PropertyCardComponent } from './property-card.component';
+import { ItemCardComponent } from './item-card.component';
 
-describe('PropertyCardComponent', () => {
-  let fixture: ComponentFixture<PropertyCardComponent>;
+describe('ItemCardComponent', () => {
+  let fixture: ComponentFixture<ItemCardComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [PropertyCardComponent],
+      imports: [ItemCardComponent],
       providers: [provideZonelessChangeDetection()],
       // ✅ No mocks needed — dumb component has no inject() calls
     }).compileComponents();
 
-    fixture = TestBed.createComponent(PropertyCardComponent);
-    fixture.componentRef.setInput('property', {
+    fixture = TestBed.createComponent(ItemCardComponent);
+    fixture.componentRef.setInput('item', {
       id: '1',
-      address: '123 Main St',
-      city: 'Austin',
-      state: 'TX',
+      name: 'Sample item',
+      category: 'General',
     });
     await fixture.whenStable();
   });
 
-  it('displays the property address', () => {
+  it('displays the item name', () => {
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('123 Main St');
+    expect(el.textContent).toContain('Sample item');
   });
 
   it('emits selected event when View Details is clicked', async () => {
@@ -370,6 +373,6 @@ Before committing any component:
 □ Does it have local UI-only state (hover, toggle, open/closed)?
   → Allowed in dumb components — this is the one exception
 
-□ Does it use ChangeDetectionStrategy.OnPush?
+□ Does it keep the v22 OnPush default (no `changeDetection` override)?
   → Required on ALL components — smart and dumb alike
 ```

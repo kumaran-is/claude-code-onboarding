@@ -21,7 +21,7 @@ class MetadataOptimizer:
             'whats_new': 4000
         },
         'google': {
-            'title': 50,
+            'title': 30,
             'short_description': 80,
             'full_description': 4000
         }
@@ -579,3 +579,39 @@ def optimize_app_metadata(
             target_keywords
         ) if platform == 'apple' else None
     }
+
+
+def _check(platform: str, metadata: Dict[str, str]) -> List[str]:
+    """Return every violation; an unknown field or empty input counts, so the check cannot pass vacuously."""
+    report = MetadataOptimizer(platform).validate_character_limits(metadata)
+    limits = MetadataOptimizer.CHAR_LIMITS[platform]
+    errors = list(report['errors'])
+    errors += [f"unknown field '{name}'" for name in metadata if name not in limits]
+    if not metadata:
+        errors.append('no metadata fields given')
+
+    keywords = metadata.get('keywords', '')
+    if platform == 'apple' and keywords:
+        words = [word.strip().lower() for word in keywords.split(',')]
+        title_words = set(re.findall(r'\w+', metadata.get('title', '').lower()))
+        if re.search(r',\s|\s,', keywords):
+            errors.append('keywords: space next to a comma')
+        if len(words) != len(set(words)):
+            errors.append('keywords: duplicate entry')
+        if title_words & set(words):
+            errors.append(f"keywords: repeats title words {sorted(title_words & set(words))}")
+    return errors
+
+
+if __name__ == '__main__':
+    import json
+    import sys
+
+    if len(sys.argv) != 3 or sys.argv[1] not in MetadataOptimizer.CHAR_LIMITS:
+        sys.exit('usage: metadata_optimizer.py apple|google <metadata.json>')
+    with open(sys.argv[2], encoding='utf-8') as handle:
+        violations = _check(sys.argv[1], json.load(handle))
+    for violation in violations:
+        sys.stderr.write(f'FAIL {violation}\n')
+    sys.stdout.write(f'{len(violations)} violation(s)\n')
+    sys.exit(1 if violations else 0)

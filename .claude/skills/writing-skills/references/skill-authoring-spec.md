@@ -2,7 +2,7 @@
 
 ## Source
 
-Condensed from the official Anthropic skill authoring specification. Used by the `writing-skills` skill as the authoritative reference for skill creation rules.
+Canonical format: [Agent Skills specification](https://agentskills.io/specification). Used by `writing-skills`, `lint-skills.sh` and `/audit-skills`. Do not vendor `skills-ref` or Anthropic plugins; the kit detector is `scripts/check-skill-spec.py`.
 
 ## The Core Principle: Context is a Public Good
 
@@ -18,17 +18,17 @@ Every token loaded into Claude's context window costs real money and occupies fi
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `name` | string | Matches directory name; used for identification |
-| `description` | string | Primary trigger text; determines when Claude loads this skill |
+| `name` | string | 1–64 chars; `a-z0-9` and single hyphens; no leading/trailing/consecutive hyphen; matches the skill directory (nested plugin skills may use `{parent}-{leaf}`, e.g. `daisyui-colors`) |
+| `description` | string | 1–1024 chars; what the skill does **and** when to use it; this is the always-loaded trigger |
 
 ### Optional Fields
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `allowed-tools` | string | Comma-separated tool list; limits available tools |
-| `metadata` | map | Arbitrary key-value metadata |
+| `allowed-tools` | string | Pre-approves the listed tools (it does not restrict). Leave it out: see below |
+| `metadata` | map | Spec-legal home for kit extras (`triggers`, `related-skills`, `lifecycle`, `last-reviewed`). Official fields remain `name`, `description`, `license`, `compatibility`, `metadata`, `allowed-tools`. This kit also keeps top-level `last-reviewed` for the existing freshness reader; do not mass-migrate. |
 
-**Important:** The `allowed-tools` field IS valid per this spec. Some older skill samples incorrectly omit it -- always include it in new skills.
+**Important:** `allowed-tools` is valid per this spec, but in Claude Code it only pre-approves tools and makes the skill prompt for approval when Claude loads it. Do not add it unless a user-invoked (`disable-model-invocation: true`) command needs one narrow, safe grant. Never bare `Bash`, `Write`, `Edit` or a wildcard.
 
 ## What Makes a Good Description
 
@@ -45,6 +45,33 @@ BAD description:
 - Too short: "Flutter skill" -- no trigger words
 - Too vague: "Use for mobile development" -- doesn't match specific queries
 - Missing synonyms: Only mentions "testing" but not "TDD" or "test-driven"
+- Under-trigger: owns Flutter/Riverpod work but never says "Riverpod" or "widget test"
+- Over-trigger: "Use when writing code" -- fires on every stack
+```
+
+## Activation reliability
+
+The `description` (plus `metadata.triggers` in this kit) is the only always-loaded signal. Two failures:
+
+| Mode | Symptom | Eval |
+|------|---------|------|
+| **Under-trigger** | Skill never loads for work it owns | Representative prompt overlap < 2 distinctive tokens |
+| **Over-trigger** | Skill loads for an unrelated stack | Sibling skill overlap ≥ 2 distinctive tokens on that prompt |
+
+Same detector as `lint-skills.sh` (not a second eval framework):
+
+```bash
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills --activation
+```
+
+Representative suites (positive + negative): Flutter, Angular, React, Java, Python, AI/MCP, startup-design. A generic prompt ("What is today's date?") must not activate those stack skills.
+
+Ad-hoc, while authoring:
+
+```bash
+python3 .claude/skills/writing-skills/scripts/check-skill-spec.py --dir .claude/skills \
+  --prompt "Add a Riverpod provider for the Flutter login screen" \
+  --expect flutter-mobile --forbid angular-spa,react-spa
 ```
 
 ## What NOT to Include in a Skill Directory
@@ -73,6 +100,8 @@ Examples from this codebase:
 - `writing-skills`: "NO SKILL AUTHORING WITHOUT READING AN EXISTING SKILL FIRST"
 
 The Iron Law appears first in the body, before any other content.
+
+Optional (only when they change behavior — typically TDD, review, debugging): Common Rationalizations, Red Flags, and Verify evidence. See `skill-anatomy.md`. Do not retrofit historical skills.
 
 ## Decision Trees over Prose
 
@@ -171,8 +200,9 @@ Pick the question that matches your goal and follow the file pointers.
 
 ```
 [] Iron Law appears first?
-[] Description includes all trigger words?
-[] allowed-tools listed and minimal?
+[] Description includes all trigger words (under-trigger test passes)?
+[] Name+description match https://agentskills.io/specification?
+[] No allowed-tools (or one narrow grant on a manual-only command)?
 [] Body <=500 lines?
 [] Deep content in references/, not inline?
 [] No README.md / CHANGELOG.md in directory?

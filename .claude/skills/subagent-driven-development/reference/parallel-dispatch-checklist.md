@@ -1,5 +1,7 @@
 # Parallel Dispatch — Independence Check
 
+`TaskUpdate` applies only where the session offers task tools; otherwise update the execution ledger.
+
 Use this checklist BEFORE dispatching any agents in parallel and AFTER they complete.
 
 ---

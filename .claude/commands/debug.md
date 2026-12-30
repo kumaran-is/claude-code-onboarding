@@ -1,12 +1,11 @@
 ---
-name: debug
 description: Systematic debugging mode — loads the systematic-debugging skill and enforces root-cause-first investigation with structured output. Use when something is broken, a test fails, or behavior is unexpected.
-allowed-tools: Read, Grep, Glob, Bash
+argument-hint: "[problem or error]"
 ---
 
 # Debug
 
-Loads the `systematic-debugging` skill and enforces the 4-phase root-cause-first process.
+Loads the `systematic-debugging` skill and enforces the 4-phase root-cause-first process. Use `/test-partner` when walking a flow with a human (pass / fail / shot); use this command when a known defect needs root cause.
 
 **Iron Law: NO fixes without root cause investigation first.**
 
@@ -68,6 +67,9 @@ Stop. Do not attempt Fix #4. Per `systematic-debugging` skill Phase 4.5:
 
 - Full 4-phase protocol: `.claude/skills/systematic-debugging/SKILL.md`
 - Supporting techniques in same directory: `root-cause-tracing.md`, `defense-in-depth.md`, `condition-based-waiting.md`
-- After fix is confirmed: run `/validate-changes` before committing
+- Failing web E2E test (`@playwright/test`): read `error-context.md` and the trace (`npx playwright show-trace`), then reproduce with `npx playwright test <spec> --debug=cli` and `npx playwright cli attach <session>` (browser-testing SKILL.md, "Debugging a failing Playwright test"). Diagnose first: application bug → fix production code; **test/selector/timing defect** and the product has `playwright-test-healer` → dispatch it (`.claude/skills/browser-testing/reference/playwright-test-agents.md`). Never `test.fixme` / skip / weaken assertions. A test that passes on retry is flaky: find the cause with `--repeat-each=20 --shuffle`, never by adding sleeps
+- Failing Flutter device E2E (Maestro): open the failure screenshot first (`flutter-e2e-maestro.md` §7). Classify with `flutter-testing-traps.md` §8 before any edit: **FAIL** (application) → fix Dart; **TEST_DEFECT** (stale selector/YAML) → repair the flow only, never `optional: true` on a required check; **SETUP_FAIL** / **INFRA_FAIL** → reset or fix the environment, report **BLOCKED**, do not `--fix-loop`. There is no Maestro Healer agent. Missing Maestro/device → BLOCKED, never a browser substitute (`.claude/rules/testing-tool-selection.md`)
+- After the fix is confirmed: the reproducing test passes and `/verify` reports the stack PASS with its own exit code; `/validate-changes` is optional advisory review on top
+- Use instead when: `/rag-debug` — a RAG system returns a wrong, missing or leaked answer; `error-detective` agent — the evidence is production logs or traces rather than a local repro
 
 $ARGUMENTS

@@ -4,9 +4,12 @@ Compose configurations for development, production, and testing. Covers: Postgre
 
 ---
 
-## Development Compose (PostgreSQL 17 + Redis 7)
+## Development Compose (PostgreSQL 18 + Redis 7)
 
 Standard dev compose for all backend stacks. Credentials must match the service's `.env` / `DATABASE_URL`.
+The `postgres` image 18+ refuses to start with a volume at `/var/lib/postgresql/data`: mount
+`/var/lib/postgresql` (data lands in `18/docker`). An existing 17 volume needs dump/restore or
+`pg_upgrade`, not a tag bump. For pgvector use `pgvector/pgvector:0.8.7-pg18-trixie` with the same mount.
 
 ```yaml
 # docker-compose.dev.yml — Local Development Environment
@@ -15,16 +18,16 @@ Standard dev compose for all backend stacks. Credentials must match the service'
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18.7-alpine
     container_name: ${PROJECT_NAME:-myservice}-postgres
     ports:
       - "5432:5432"
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${PROJECT_NAME:-myservice}
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
@@ -34,7 +37,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
+    image: redis:8.2-alpine
     container_name: ${PROJECT_NAME:-myservice}-redis
     ports:
       - "6379:6379"
@@ -66,19 +69,20 @@ volumes:
     driver: local
 ```
 
-**Connection strings matching the above:**
+**Connection strings matching the above** (`.env`, gitignored). `.env` files do not expand `${VAR}` (dotenv, `node --env-file` and `@nestjs/config`
+without `expandVariables` keep it literally), so write the same value as `POSTGRES_PASSWORD` in place of the placeholder:
 ```
 # NestJS / Prisma
-DATABASE_URL="postgresql://postgres:postgres@localhost:5432/myservice?schema=public"
+DATABASE_URL="postgresql://postgres:<POSTGRES_PASSWORD value>@localhost:5432/myservice?schema=public"
 REDIS_URL="redis://localhost:6379"
 
 # Python FastAPI / SQLAlchemy async
-DATABASE_URL="postgresql+asyncpg://postgres:postgres@localhost:5432/myservice"
+DATABASE_URL="postgresql+asyncpg://postgres:<POSTGRES_PASSWORD value>@localhost:5432/myservice"
 
 # Spring Boot WebFlux / R2DBC
 SPRING_R2DBC_URL=r2dbc:postgresql://localhost:5432/myservice
 SPRING_R2DBC_USERNAME=postgres
-SPRING_R2DBC_PASSWORD=postgres
+SPRING_R2DBC_PASSWORD=<POSTGRES_PASSWORD value>
 ```
 
 ---
@@ -137,7 +141,7 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18.7-alpine
     environment:
       # _FILE variants read credentials from Docker secrets — not plain env
       POSTGRES_DB_FILE: /run/secrets/db_name
@@ -148,7 +152,7 @@ services:
       - db_user
       - db_password
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql
     networks:
       - backend
     healthcheck:
@@ -160,7 +164,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
+    image: redis:8.2-alpine
     command: redis-server --requirepass-file /run/secrets/redis_password
     secrets:
       - redis_password
@@ -203,29 +207,30 @@ secrets:
 
 **Create secrets for local testing:**
 ```bash
-echo -n "postgresql://appuser:s3cr3t@postgres:5432/myservice" | docker secret create database_url -
-echo -n "redis://:r3dis@redis:6379" | docker secret create redis_url -
+# Values come from your shell environment (or a local .env that is never committed); no literal credentials here.
+printf '%s' "$DATABASE_URL" | docker secret create database_url -
+printf '%s' "$REDIS_URL" | docker secret create redis_url -
 ```
 
 ---
 
-## Spring Boot WebFlux — Dev Compose
+## Spring Boot — Dev Compose
 
-Spring Boot needs slightly different configuration (R2DBC, Actuator health check).
+Spring Boot needs slightly different configuration (JDBC on MVC or R2DBC on WebFlux, Actuator health check).
 
 ```yaml
-# docker-compose.dev.yml — Spring Boot WebFlux Development
+# docker-compose.dev.yml — Spring Boot Development
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18.7-alpine
     ports:
       - "5432:5432"
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: myservice
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
@@ -243,7 +248,7 @@ volumes:
 ```
 SPRING_R2DBC_URL=r2dbc:postgresql://localhost:5432/myservice
 SPRING_R2DBC_USERNAME=postgres
-SPRING_R2DBC_PASSWORD=postgres
+SPRING_R2DBC_PASSWORD=<POSTGRES_PASSWORD value>
 SPRING_FLYWAY_URL=jdbc:postgresql://localhost:5432/myservice
 ```
 
@@ -281,4 +286,13 @@ services:
 | Redis | `redis-cli ping` | 5s |
 | NestJS / Fastify | `wget --spider http://localhost:3000/health/live` | 5s |
 | Spring Boot | `wget --spider http://localhost:8080/actuator/health` | 40s |
-| Python FastAPI | `python -c "import httpx; httpx.get('http://localhost:8000/health').raise_for_status()"` | 10s |
+| Python FastAPI | `python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health/live', timeout=3).status == 200 else 1)"` (stdlib; no httpx/curl needed in the image; port matches the Dockerfile's 8080) | 15s |
+
+---
+
+## Local / Deployed Parity
+
+- Config keys: compose uses bare `${VAR}` with no `:-default` (a missing value must fail, not silently differ); the key set is identical across local, staging and production templates (check it in CI with a known-bad control).
+- Each cloud resource the service uses maps to a local emulator or an explicit "N/A + reason" row. A missing local topic/subscription silently receives nothing, so an event-driven path "works" locally only if the emulator has the subscription.
+- A scheduled endpoint is not shipped until the scheduler job that calls it exists in the infrastructure code (grep for the endpoint path with a control).
+- Run migrations as a separate one-shot service that the app `depends_on` (`condition: service_completed_successfully`), mirroring the deployed order: migrate, then serve.

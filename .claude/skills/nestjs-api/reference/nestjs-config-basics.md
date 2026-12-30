@@ -1,6 +1,6 @@
 # NestJS Configuration Basics
 
-Fail-fast configuration patterns with static config reader and module aggregation for NestJS 11.x.
+Fail-fast configuration patterns with static config reader and module aggregation for NestJS 12.x.
 
 ## Static Configuration Reader
 
@@ -13,13 +13,12 @@ All environment variable validation happens in a centralized reader with fail-fa
  * Static Configuration Reader
  *
  * PRINCIPLES:
- * - NO hardcoded defaults
- * - NO fallback values
- * - ALL validation happens here
- * - Application FAILS FAST if configs are missing
+ * - Defaults live ONLY in the Zod env schema (`.default()`), never as `?? literal` here or in services
+ * - Required settings have no default: a missing one fails bootstrap
+ * - getOptional*() is for settings that may be genuinely absent (feature off), never for "absent means X"
  */
 
-import { StaticConfigurationException } from '../common/exceptions/static-configuration.exception';
+import { StaticConfigurationException } from '../common/exceptions/static-configuration.exception.js';
 
 const NON_EMPTY_STRING_MSG = 'non-empty string';
 
@@ -255,15 +254,17 @@ The root configuration module aggregates ALL individual config files.
 import { Module } from '@nestjs/common';
 import { ConfigModule as NestConfigModule } from '@nestjs/config';
 
+import { envSchema } from './env.js';
+
 // Core application configurations
-import apiConfig from './api.config';
-import applicationConfig from './application.config';
-import cacheConfig from './cache.config';
-import databaseConfig from './database.config';
-import healthConfig from './health.config';
-import resilienceConfig from './resilience.config';
-import securityConfig from './security.config';
-import throttlerConfig from './throttler.config';
+import apiConfig from './api.config.js';
+import applicationConfig from './application.config.js';
+import cacheConfig from './cache.config.js';
+import databaseConfig from './database.config.js';
+import healthConfig from './health.config.js';
+import resilienceConfig from './resilience.config.js';
+import securityConfig from './security.config.js';
+import throttlerConfig from './throttler.config.js';
 
 export const ALL_CONFIGS = [
   applicationConfig,
@@ -283,10 +284,9 @@ export const ALL_CONFIGS = [
       cache: true,
       expandVariables: true,
       load: ALL_CONFIGS,
-      validationOptions: {
-        allowUnknown: false,
-        abortEarly: true,
-      },
+      // @nestjs/config 12: validationSchema accepts any Standard Schema (Zod 4 here). It runs when the
+      // module is imported, so a missing or malformed variable stops bootstrap before any provider exists.
+      validationSchema: envSchema,
     }),
   ],
   exports: [NestConfigModule],
@@ -306,6 +306,34 @@ export {
 };
 ```
 
+### Environment schema (`src/config/env.ts`)
+
+```typescript
+import { z } from 'zod';
+
+/** Every variable the service reads. Unknown variables are ignored; missing or malformed ones fail bootstrap. */
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  JWT_ISSUER: z.url(),
+  JWT_AUDIENCE: z.string().min(1),
+  JWT_JWKS_URL: z.url(),
+});
+export type Env = z.infer<typeof envSchema>;
+```
+
+Required settings have no `.default()`. An optional setting gets its default here, once, with a reason when it is not
+obvious. Defaults live only in the env schema (`.default()`): `@nestjs/config` validates it and writes the parsed values, defaults included, back to `process.env` before any `registerAs` factory runs, so factories read with `getRequired*()`. A value needed before the Nest container exists (adapter options in `main.ts`) comes
+from `envSchema.parse(process.env)` after `await ConfigModule.envVariablesLoaded` (before that, values that exist only
+in `.env` are missing), the same schema, never a second literal.
+
+Read typed values with `ConfigService<Env, true>`: `config.get('PORT', { infer: true })` is a `number`. Joi still works
+in `@nestjs/config` 12 but needs Joi 18+, and Joi-only options (`allowUnknown`, `abortEarly`) move to
+`validationOptions.libraryOptions`. In tests, set the variables in the Vitest config `test.env`: the schema runs when
+`AppModule` is imported, before any `beforeAll`.
+
 ## Individual Config File Pattern
 
 Each config file uses `registerAs()` from `@nestjs/config` and the static config reader for validation.
@@ -323,29 +351,29 @@ Each config file uses `registerAs()` from `@nestjs/config` and the static config
  */
 
 import { registerAs } from '@nestjs/config';
-import { getRequiredString, getOptionalString, getOptionalBoolean } from './static-config-reader';
+import { getOptionalString, getRequiredBoolean, getRequiredString } from './static-config-reader.js';
 
 export default registerAs('logging', () => ({
   // Log level: error, warn, log, debug, verbose
-  level: getOptionalString('LOG_LEVEL') ?? 'info',
+  level: getRequiredString('LOG_LEVEL'),
 
   // Output format: json, pretty
-  format: getOptionalString('LOG_FORMAT') ?? 'json',
+  format: getRequiredString('LOG_FORMAT'),
 
   // Include timestamps in logs
-  timestamps: getOptionalBoolean('LOG_TIMESTAMPS') ?? true,
+  timestamps: getRequiredBoolean('LOG_TIMESTAMPS'),
 
   // Service context for structured logging
   serviceContext: {
     service: getRequiredString('APP_NAME'),
-    version: process.env.npm_package_version ?? '0.0.0',
+    version: getRequiredString('APP_VERSION'),
     environment: getRequiredString('NODE_ENV'),
   },
 
   // Cloud logging configuration
   cloudLogging: {
     // Enable cloud logging integration
-    enabled: getOptionalBoolean('CLOUD_LOGGING_ENABLED') ?? false,
+    enabled: getRequiredBoolean('CLOUD_LOGGING_ENABLED'),
 
     // GCP-specific
     gcpProjectId: getOptionalString('GCP_PROJECT_ID'),
@@ -358,7 +386,7 @@ export default registerAs('logging', () => ({
   // Request logging
   requestLogging: {
     // Log all requests
-    enabled: getOptionalBoolean('LOG_REQUESTS') ?? true,
+    enabled: getRequiredBoolean('LOG_REQUESTS'),
 
     // Fields to exclude from request body logging
     excludeFields: ['password', 'token', 'secret', 'apiKey', 'authorization'],
@@ -372,12 +400,25 @@ export default registerAs('logging', () => ({
 }));
 ```
 
+Defaults for the factory above, in `src/config/env.ts` (one place; `@nestjs/config` applies them before the
+factory runs):
+
+```typescript
+  APP_NAME: z.string().min(1),
+  APP_VERSION: z.string().min(1),                       // set by CI from the image tag; no fake default
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'log', 'debug', 'verbose']).default('log'),   // Nest LogLevel values
+  LOG_FORMAT: z.enum(['json', 'pretty']).default('json'),
+  LOG_TIMESTAMPS: z.stringbool().default(true),
+  CLOUD_LOGGING_ENABLED: z.stringbool().default(false),
+  LOG_REQUESTS: z.stringbool().default(true),
+```
+
 ## Key Patterns
 
 | Pattern | Description |
 |---------|-------------|
-| Fail-fast validation | All required env vars validated at startup via static config reader |
-| No hardcoded defaults | Every value comes from environment or explicit fallback in config |
+| Fail-fast validation | All required env vars validated at startup: `validationSchema` (Zod Standard Schema) on `ConfigModule.forRoot`, plus the static config reader for derived values |
+| Defaults in one place | Optional settings default in the env schema (`.default()`); no `?? literal` in config factories or services |
 | Type-safe configs | Use `registerAs()` for namespaced, type-safe config access |
 | Global config module | `isGlobal: true` makes ConfigService available everywhere |
 

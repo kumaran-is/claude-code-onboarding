@@ -1,7 +1,7 @@
 ---
 name: plan-mode-review
-description: Structured plan review with Phase 0 self-review, 5-phase code review (Architecture, Code Quality, Tests, Performance, Production Readiness), optional Phase 6 Debate-Based Verification for architecture decisions, approval scope triage, decision logging, and blast radius assessment. Use when reviewing plans, PRs, or preparing non-trivial changes for implementation.
-allowed-tools: Read, Glob, Grep
+model: opus
+description: "Review an implementation plan or non-trivial change: architecture, quality, tests, performance, blast radius."
 metadata:
   triggers: plan review, review plan, technical plan, implementation plan, architectural plan, plan approval
   related-skills: architecture-decision-records, subagent-driven-development, verification-before-completion
@@ -9,7 +9,7 @@ metadata:
   role: architect
   scope: review
   output-format: report
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 ## Iron Law
@@ -36,7 +36,7 @@ Load references as needed per phase:
 
 | Phase | Reference File | Contents |
 |-------|---------------|----------|
-| Core | [reference/plan-mode-protocol.md](reference/plan-mode-protocol.md) | Approval scope triage, severity classification, Phase 0 gate requirements, multi-turn continuity, token limit triage |
+| Core | [reference/plan-mode-protocol.md](reference/plan-mode-protocol.md) | Approval scope triage, severity classification, Phase 0 gate requirements, task-contract scan (`check-sdd-ledger.py --scan-plan`), multi-turn continuity, token limit triage |
 | Phase 0 | [reference/phase0-self-review.md](reference/phase0-self-review.md) | Outcome spec, 3 approaches, self-critique, deletion pass, gate check |
 | Phase 0.5 | [reference/confidence-gate.md](reference/confidence-gate.md) | 4-dimension confidence scoring rubric, thresholds, gap recovery | Big Change mode only |
 | Phase 5 | [reference/production-readiness-gate.md](reference/production-readiness-gate.md) | Blast radius, rollback strategy, dependency health, cost/infra impact, data migration, second-order effects |
@@ -173,6 +173,10 @@ If unresolved → Escalate to human with both positions documented
 ```
 
 **Relationship to `plan-challenger` agent:** `plan-challenger` runs one-sided attack (finds holes). Phase 6 debate runs two-sided structured opposition (proponent + opponent + neutral verdict). Use `plan-challenger` first to find weaknesses, then Phase 6 when two competing valid positions remain after the challenge.
+
+## Implementation notes (decisions too small for an ADR)
+
+While implementing an approved plan, log every choice a reviewer would otherwise ask about (library option, data shape, a rejected alternative) in `docs/plans/<issue-N>-implementation-notes.md`, not in the plan file. Entry schema (including `**Needs human review:**`), the append-only rule and the validator (`check-next-issue.py --check-notes`): `next-issue/references/implementation-notes.md`. A choice that changes the architecture still needs an ADR (`architecture-decision-records`).
 
 ## Cross-Skill Delegation
 

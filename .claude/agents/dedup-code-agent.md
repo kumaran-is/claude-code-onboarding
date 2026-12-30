@@ -1,12 +1,10 @@
 ---
 name: dedup-code-agent
-description: Detects code duplication, unused code, and dependency bloat. Specializes in technical debt identification and cleanup in Flutter + Firebase codebases. Examples:\n\n<example>\nContext: The codebase has grown and the team suspects duplicated utility functions across modules.\nUser: "I think we have a lot of duplicated helper code across the Flutter app."\nAssistant: "I'll use the dedup-code-agent to scan for duplicate code blocks, unused exports, dead code, and dependency bloat across the codebase."\n</example>
+description: Detects code duplication, unused code, and dependency bloat. Specializes in technical debt identification and cleanup in Flutter + Firebase codebases. Not for single-diff review (code-reviewer) or simplicity of one change (code-simplifier).
 tools: Read, Glob, Grep, Bash
-model: haiku
+disallowedTools: Write, Edit
+model: opus
 permissionMode: default
-memory: project
-skills:
-  - dedup-code-agent
 vibe: "Every duplicate is a future divergence waiting to bite you"
 last-reviewed: "2026-03-29"
 color: blue
@@ -42,3 +40,15 @@ VERDICT: [CLEAN|REVIEW|ACTION REQUIRED]
 
 If the target directory does not exist, report "Target not found" with the path searched.
 If no duplication is found, report "No duplicates detected" with the scan scope and file count.
+
+## Evidence rule
+
+Do not claim a test, eval or runtime check passed unless you executed it in this session and show the command and its output; otherwise mark it NOT RUN.
+
+## Dispatch examples
+
+<example>
+Context: The codebase has grown and the team suspects duplicated utility functions across modules.
+User: "I think we have a lot of duplicated helper code across the Flutter app."
+Assistant: "I'll use the dedup-code-agent to scan for duplicate code blocks, unused exports, dead code, and dependency bloat across the codebase."
+</example>

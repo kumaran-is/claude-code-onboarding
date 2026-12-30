@@ -28,15 +28,15 @@ Complete checklist for designing and reviewing database schemas.
 ### Primary Keys
 
 - [ ] **Primary Key Defined**: Every table has primary key
-- [ ] **Key Type Chosen**: INT auto-increment or UUID
+- [ ] **Key Type Chosen**: `bigint GENERATED ALWAYS AS IDENTITY` or `uuid` (`uuidv7()`)
 - [ ] **Meaningful Keys Avoided**: Not using email/username as PK
 
 ### Data Types
 
 - [ ] **Appropriate Types**: Correct data types for each column
-- [ ] **String Sizes**: VARCHAR sized appropriately
-- [ ] **Numeric Precision**: DECIMAL for money, INT for counts
-- [ ] **Dates in UTC**: TIMESTAMP for datetime columns
+- [ ] **Strings**: `text`, with a named `CHECK` where a length rule exists
+- [ ] **Numeric Precision**: `numeric` for money, `integer`/`bigint` for counts
+- [ ] **Instants**: `timestamptz` for datetime columns
 
 ### Constraints
 

@@ -1,7 +1,6 @@
 ---
 name: weaviate
-description: "Search, query, and manage Weaviate vector database collections. Use when running semantic search, hybrid search, keyword search, natural language Q&A with source citations, collection schema inspection, data exploration, filtered fetching, bulk imports, or creating example data. Triggers: 'Weaviate', 'vector search', 'hybrid search', 'semantic search', 'Query Agent', 'collection management', 'import data', 'explore collection'."
-allowed-tools: Read, Glob, Grep
+description: "Query and manage Weaviate: hybrid/semantic search, collections, imports, Query Agent."
 metadata:
   triggers: Weaviate, vector search, hybrid search, semantic search, Query Agent, collection management, data import, explore collection, keyword search
   related-skills: vector-database, weaviate-cookbooks, agentic-ai-dev
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: query
   output-format: results
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # Weaviate Database Operations
@@ -84,6 +83,8 @@ Before generating code, consult these sources for current APIs:
 | Weaviate general docs | `weaviate-docs` MCP | Best practices, multi-tenancy, named vectors |
 | Python client fallback | `Context7` MCP | `weaviate-client` package, async patterns |
 
+Scripts pin `weaviate-client==4.24.1` (PEP 723 headers). weaviate-client 4.24.1 caps `grpcio<1.80` (resolves 1.78.2, which has no cp315 wheel); this is one of the blockers for Python 3.15, so Weaviate services stay on 3.14.
+
 ## Output Formats
 
 All scripts support `--json` flag. Default output is markdown tables.
@@ -101,4 +102,4 @@ All scripts support `--json` flag. Default output is markdown tables.
 
 After writing Weaviate code, dispatch:
 - `weaviate-schema-reviewer` — collection schema, v4 API, multi-tenancy, distance metric
-- `rag-pipeline-reviewer` — if building a retrieval pipeline
+- `rag-implementation-reviewer` — if building a retrieval pipeline

@@ -1,19 +1,19 @@
 # Architecture — Enterprise Flutter Animation Service Layer
 
 ## Table of Contents
-1. [Full Directory Structure](#structure)
-2. [DI Wiring (get_it / Riverpod)](#di)
-3. [AnimationService — Unified Facade](#service)
-4. [AnimationPlaceholder Widget](#placeholder)
-5. [Accessibility — Reduce Motion](#accessibility)
-6. [Typed Asset Constants](#constants)
-7. [pubspec.yaml Setup](#pubspec)
-8. [CI/CD Size Checks](#ci)
-9. [Code Review Checklist](#review)
+1. [Full Directory Structure](#1-full-directory-structure)
+2. [DI Wiring (get_it / Riverpod)](#2-di-wiring)
+3. [AnimationService — Unified Facade](#3-animationservice--unified-facade)
+4. [AnimationPlaceholder Widget](#4-animationplaceholder-widget)
+5. [Accessibility — Reduce Motion](#5-accessibility--reduce-motion)
+6. [Typed Asset Constants](#6-typed-asset-constants)
+7. [pubspec.yaml Setup](#7-pubspecyaml-setup)
+8. [CI/CD Size Checks](#8-cicd-size-checks)
+9. [Code Review Checklist](#9-code-review-checklist)
 
 ---
 
-## 1. Full Directory Structure {#structure}
+## 1. Full Directory Structure
 
 ```
 lib/
@@ -22,7 +22,7 @@ lib/
 |       +-- animation_assets.dart          # Typed asset path constants
 |       +-- animation_preloader.dart       # Startup preloader (Rive + Lottie)
 |       +-- animation_service.dart         # Unified facade for DI
-|       +-- rive_controller_factory.dart   # State machine controller factory
+|       +-- rive_file_cache.dart           # Decode-once Rive File cache
 |       +-- lottie_cache_manager.dart      # Composition cache singleton
 +-- widgets/
 |   +-- animations/
@@ -45,7 +45,7 @@ assets/
 
 ---
 
-## 2. DI Wiring {#di}
+## 2. DI Wiring
 
 ### get_it
 ```dart
@@ -86,7 +86,7 @@ final animationPreloadProvider = FutureProvider<void>((ref) async {
 
 ---
 
-## 3. AnimationService — Unified Facade {#service}
+## 3. AnimationService — Unified Facade
 
 ```dart
 // lib/core/animations/animation_service.dart
@@ -122,13 +122,13 @@ class AnimationService {
 
 ---
 
-## 4. AnimationPlaceholder Widget {#placeholder}
+## 4. AnimationPlaceholder Widget
 
 Show while compositions load. Uses ThemeData colorScheme tokens — no hardcoded colors.
 
 ```dart
 // lib/widgets/animations/animation_placeholder.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class AnimationPlaceholder extends StatelessWidget {
   final double width;
@@ -178,8 +178,19 @@ class _ShimmerBoxState extends State<_ShimmerBox>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
-    )..repeat(reverse: true);
+    );
     _shimmer = CurvedAnimation(parent: _controller, curve: Curves.easeInOut);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Reduced motion: a static placeholder, no shimmer loop.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
   }
 
   @override
@@ -214,9 +225,9 @@ class _ShimmerBoxState extends State<_ShimmerBox>
 
 ---
 
-## 5. Accessibility — Reduce Motion {#accessibility}
+## 5. Accessibility — Reduce Motion
 
-Every animation widget must check `MediaQuery.of(context).disableAnimations`.
+Every animation widget must check `MediaQuery.disableAnimationsOf(context)`.
 
 ### Reduce-motion behaviour by type:
 
@@ -231,7 +242,7 @@ Every animation widget must check `MediaQuery.of(context).disableAnimations`.
 ### Helper mixin:
 ```dart
 mixin ReducedMotionMixin<T extends StatefulWidget> on State<T> {
-  bool get reduceMotion => MediaQuery.of(context).disableAnimations;
+  bool get reduceMotion => MediaQuery.disableAnimationsOf(context);
 
   Widget buildWithMotionCheck({
     required Widget animated,
@@ -244,7 +255,7 @@ mixin ReducedMotionMixin<T extends StatefulWidget> on State<T> {
 
 ---
 
-## 6. Typed Asset Constants {#constants}
+## 6. Typed Asset Constants
 
 ```dart
 // lib/core/animations/animation_assets.dart
@@ -268,16 +279,18 @@ abstract final class AnimationAssets {
 
 ---
 
-## 7. pubspec.yaml Setup {#pubspec}
+## 7. pubspec.yaml Setup
 
 ```yaml
 dependencies:
   flutter:
     sdk: flutter
-  rive: ^0.14.4
-  lottie: ^3.3.2
+  material_ui: 1.11.1
+  rive: 0.14.11
+  lottie: 3.8.2
 
 flutter:
+  uses-material-design: true
   assets:
     - assets/rive/
     - assets/lottie/
@@ -287,7 +300,7 @@ flutter:
 
 ---
 
-## 8. CI/CD Size Checks {#ci}
+## 8. CI/CD Size Checks
 
 Add to `.github/workflows/flutter.yml`:
 
@@ -315,22 +328,22 @@ Add to `.github/workflows/flutter.yml`:
 
 ---
 
-## 9. Code Review Checklist {#review}
+## 9. Code Review Checklist
 
 Use as PR checklist for any animation PR:
 
 ### Correctness
 - [ ] Engine choice follows the Rive/Lottie decision table
 - [ ] Correct artboard and state machine names (verified against Rive file)
-- [ ] `FileLoader` AND `RiveWidgetController` both disposed
+- [ ] `FileLoader` disposed by the widget that created it; the controller and view-model instance created by `RiveWidgetBuilder` are not disposed again
 - [ ] `AnimationController` (Lottie) disposed
 - [ ] Asset paths use `AnimationAssets` constants — no raw strings
-- [ ] `RiveWidgetBuilder` used (not legacy `RiveAnimation.asset`)
+- [ ] `RiveWidgetBuilder` + Data Binding used (no legacy `RiveAnimation.asset`, no deprecated `stateMachine.boolean/number/trigger` inputs)
 
 ### Performance
 - [ ] `await RiveNative.init()` in `main()` before `runApp`
 - [ ] Assets preloaded before first render
-- [ ] `RenderCache.raster` on all Lottie loops
+- [ ] Lottie loops use `RenderCache.drawingCommands` (`raster` only for very short, small animations)
 - [ ] Rive renderer declared explicitly
 - [ ] Lottie compositions cached via `LottieCacheManager` in list views
 - [ ] 3+ Rive widgets wrapped in `RivePanel(useSharedTexture: true)`
@@ -339,11 +352,12 @@ Use as PR checklist for any animation PR:
 - [ ] `Semantics` label on all animation containers
 - [ ] Reduce-motion branch implemented per decision table
 - [ ] Static fallback widget provided for all Rive interactive animations
+- [ ] Colours passed explicitly (view-model colour / `ValueDelegate.color`); neither engine reads the app theme
 
 ### Robustness
 - [ ] `RiveWidgetBuilder` `RiveFailed` state shows fallback widget
 - [ ] Network animations have placeholder + error states
-- [ ] Lottie network loads wrapped in try/catch with error widget
+- [ ] Lottie loads set `errorBuilder` (visible fallback, failure reported)
 
 ### Assets
 - [ ] `.riv` size <= 500 KB (CI enforced)

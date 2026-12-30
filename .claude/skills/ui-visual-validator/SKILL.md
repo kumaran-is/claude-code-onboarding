@@ -1,11 +1,10 @@
 ---
 name: ui-visual-validator
-description: "CI/CD visual regression setup and pre-commit visual verification checklist. Scoped complement to reality-checker agent — adds: visual regression tool ecosystem (Chromatic, Percy, Applitools, BackstopJS, Playwright Visual), 13-item mandatory verification checklist, and GitHub Actions screenshot diff pipelines. Use when setting up automated visual regression tests in CI/CD or running systematic pre-PR visual verification beyond what reality-checker provides."
+description: "Visual regression in CI for web: screenshot diffs, Chromatic, Percy."
 risk: low
 source: community (adapted for workspace)
 date_added: "2026-02-27"
 updated: "2026-03-15"
-allowed-tools: Read, Bash
 metadata:
   triggers: visual regression, screenshot testing, visual diff, Chromatic, Percy, Applitools, BackstopJS, Playwright visual, visual testing CI, pixel diff, visual QA, UI looks wrong, before and after screenshot
   related-skills: browser-testing, accessibility-audit, web-design-guidelines, design-system
@@ -13,7 +12,7 @@ metadata:
   role: specialist
   scope: review
   output-format: report
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 ## Iron Law
@@ -80,7 +79,7 @@ Run through ALL 13 items before declaring a UI change complete:
 - [ ] **3. Measurement validation** — For rotation/position/size changes: verified through actual visual measurement (not assumed from code)?
 
 ### Visual Quality
-- [ ] **4. Responsive breakpoints** — Verified at 375px, 768px, 1024px, 1440px?
+- [ ] **4. Responsive breakpoints** — Verified at 320px (WCAG 1.4.10 reflow floor = 400 % zoom), 375px, 768px, 1024px, 1440px?
 - [ ] **5. Dark/light mode** — Both themes validated (if applicable)?
 - [ ] **6. Loading and transition states** — Skeleton/spinner shown correctly? Transitions smooth?
 - [ ] **7. Error and edge cases** — Empty states, error states, disabled states all verified?
@@ -88,7 +87,7 @@ Run through ALL 13 items before declaring a UI change complete:
 ### Accessibility (Visual)
 - [ ] **8. Color contrast** — WCAG 4.5:1 minimum for normal text verified visually?
 - [ ] **9. Focus indicators** — Visible focus rings on interactive elements?
-- [ ] **10. Touch targets** — Interactive elements >= 44px (Angular) / 48dp (Flutter)?
+- [ ] **10. Touch targets** — Interactive elements ≥ 24×24 CSS px (WCAG 2.5.8 AA); house standard 44px (web) / 48dp (Flutter)?
 
 ### Design System
 - [ ] **11. Token compliance** — No hardcoded colors visible that should use semantic tokens?
@@ -105,7 +104,7 @@ Run through ALL 13 items before declaring a UI change complete:
 
 ```bash
 # Install
-npm install -D @playwright/test
+npm install -D --save-exact @playwright/test@1.65.1
 
 # angular.json — add e2e target
 ```
@@ -116,12 +115,15 @@ import { test, expect } from '@playwright/test';
 
 test('dashboard visual regression', async ({ page }) => {
   await page.goto('/dashboard');
-  await page.waitForLoadState('networkidle');
+  // Wait for content, not 'networkidle' (discouraged: polling, SSE and analytics keep the network busy)
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 
-  // Full page snapshot
+  // Full page snapshot. maxDiffPixelRatio = share of pixels allowed to differ (0.01 = 1 %);
+  // threshold = per-pixel colour tolerance (YIQ, default 0.2), NOT a percentage of pixels.
   await expect(page).toHaveScreenshot('dashboard.png', {
     fullPage: true,
-    threshold: 0.1, // 10% pixel difference tolerance
+    maxDiffPixelRatio: 0.01,
+    animations: 'disabled',
   });
 });
 
@@ -140,15 +142,15 @@ jobs:
   visual-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
-          node-version: '20'
+          node-version: '26'  # Angular 22 / React 19 web stack: Node 26 LTS
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npx ng build --configuration=production
       - run: npx playwright test --reporter=html
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: failure()
         with:
           name: playwright-visual-report
@@ -165,7 +167,7 @@ npx chromatic --project-token=<token> --auto-accept-changes main
 ```yaml
 # GitHub Actions
 - name: Publish to Chromatic
-  uses: chromaui/action@latest
+  uses: chromaui/action@25d2d37fcbe164dfbf5479a432fbd73d03bae733 # v18.15.2
   with:
     projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
     onlyChanged: true  # Only test changed components
@@ -228,32 +230,41 @@ test('dashboard', async ({ page }) => {
 ## Flutter Visual Testing
 
 ```dart
-// widget_test.dart — golden file testing
+// test/golden/dashboard_golden_test.dart — golden file testing with flutter_test only
 import 'package:flutter_test/flutter_test.dart';
-import 'package:golden_toolkit/golden_toolkit.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:your_app/features/dashboard/dashboard_screen.dart';
 
-testGoldens('DashboardScreen renders correctly', (tester) async {
-  await loadAppFonts();
+void main() {
+  const devices = {'phone': Size(390, 844), 'tablet': Size(820, 1180)};
+  const states = {
+    'default': DashboardScreen(),
+    'loading': DashboardScreen(isLoading: true),
+  };
 
-  final builder = DeviceBuilder()
-    ..overrideDevicesForAllScenarios(devices: [
-      Device.phone,
-      Device.iphone11,
-      Device.tabletPortrait,
-    ])
-    ..addScenario(
-      widget: const DashboardScreen(),
-      name: 'default state',
-    )
-    ..addScenario(
-      widget: const DashboardScreen(isLoading: true),
-      name: 'loading state',
-    );
+  for (final MapEntry(key: device, value: size) in devices.entries) {
+    for (final MapEntry(key: state, value: screen) in states.entries) {
+      testWidgets('DashboardScreen $state on $device', (tester) async {
+        // Fixed surface: the render must not depend on the machine.
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-  await tester.pumpDeviceBuilder(builder);
-  await screenMatchesGolden(tester, 'dashboard');
-});
+        await tester.pumpWidget(MaterialApp(home: screen));
+        // Not pumpAndSettle: a progress indicator never settles.
+        await tester.pump();
+
+        await expectLater(
+          find.byType(DashboardScreen),
+          matchesGoldenFile('goldens/dashboard_${state}_$device.png'),
+        );
+      });
+    }
+  }
+}
 ```
+
+`matchesGoldenFile` ships with `flutter_test`, so no extra dependency is needed. `golden_toolkit` is discontinued on pub.dev (last release 0.15.0, 2023-02): it still resolves but gets no fixes, so do not add it. For multi-scenario grids or cross-platform tolerance use `alchemist`; the canonical guidance is `flutter-mobile/reference/flutter-testing-patterns.md` §5.
 
 ```bash
 # Generate golden files (baseline)
@@ -295,8 +306,8 @@ When performing visual analysis:
 ## Related Skills and Agents
 
 - `reality-checker` agent — **run BEFORE this skill** for live browser verdict (Chrome DevTools MCP)
-- `browser-testing` skill — Chrome DevTools MCP + Browser-Use for live UI interaction
-- `accessibility-audit` skill — deeper WCAG 2.1 AA compliance (beyond visual checks)
+- `browser-testing` skill — Playwright CLI for interactive checks, `@playwright/test` for repeatable visual specs, Chrome DevTools MCP for performance
+- `accessibility-audit` skill — canonical WCAG 2.2 AA checklist (beyond visual checks); visual checks never establish conformance
 - `web-design-guidelines` skill — Vercel Web Interface Guidelines audit (loading/error/empty state patterns)
 - `design-system` skill — token compliance enforcement
 
@@ -305,5 +316,5 @@ When performing visual analysis:
 - [Playwright Visual Comparisons](https://playwright.dev/docs/test-screenshots)
 - [Chromatic Docs](https://www.chromatic.com/docs/)
 - [BackstopJS GitHub](https://github.com/garris/BackstopJS)
-- [Flutter Golden Toolkit](https://pub.dev/packages/golden_toolkit)
+- [Flutter golden tests (`matchesGoldenFile`)](https://api.flutter.dev/flutter/flutter_test/matchesGoldenFile.html)
 - [Percy Docs](https://docs.percy.io/)

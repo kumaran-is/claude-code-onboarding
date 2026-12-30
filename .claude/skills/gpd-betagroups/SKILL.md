@@ -1,7 +1,6 @@
 ---
 name: gpd-betagroups
-description: Orchestrate Google Play beta testing groups, tester management, and build distribution using gpd CLI. Use when managing internal or beta testers, adding or listing tester groups, distributing builds to testing tracks, promoting builds between internal/alpha/beta tracks, or rolling out to production from beta. Triggers: "beta testers", "internal testing", "testing track", "gpd testers", "beta rollout", "promote track", "internal track", "beta group", "add tester", "Google Play beta".
-allowed-tools: Bash, Read
+description: "Google Play testers, tester groups and internal/alpha/beta track distribution with the gpd CLI. Use when managing Android beta testers or promoting between testing tracks."
 metadata:
   triggers: beta testers, internal testing, testing track, gpd testers, beta rollout, promote track, internal track, beta group, add tester, Google Play beta, distribute build
   related-skills: gpd-cli-usage, gpd-id-resolver, gpd-release-flow, gpd-build-lifecycle
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: commands
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # GPD Beta Groups
@@ -36,8 +35,9 @@ gpd publish release --package com.example.app --track beta --status completed
 ## Promote between testing tracks
 ```bash
 gpd publish promote --package com.example.app --from-track internal --to-track beta
-gpd publish promote --package com.example.app --from-track beta --to-track production
 ```
+
+Promotion to production is not a tester task: use `gpd-release-flow` (preflight, staged rollout, human approval).
 
 ## Anti-Patterns
 

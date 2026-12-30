@@ -1,4 +1,6 @@
-# Inbound Rate Limiting — Spring Boot WebFlux
+# Inbound Rate Limiting — Spring Boot
+
+> **Stack:** the code samples here are **Spring WebFlux** (use it only when justified: `java-spring-api/SKILL.md` → "Choose the stack: Spring MVC or WebFlux"). Spring MVC, the default, is covered by the tested code in `spring-boot-templates.md` → Spring MVC. On MVC the same bucket logic runs in a servlet `Filter` (`OncePerRequestFilter`).
 
 ## Layer 1: GCP Cloud Armor (Edge)
 
@@ -34,13 +36,13 @@ resource "google_compute_security_policy" "api_policy" {
 
 ## Layer 2: Bucket4j (Application)
 
-Add `bucket4j-spring-boot-starter` for per-route limits:
+Add Bucket4j core (the filter below needs no starter):
 
 ```xml
 <dependency>
   <groupId>com.bucket4j</groupId>
-  <artifactId>bucket4j-spring-boot-starter</artifactId>
-  <version>0.14.0</version>
+  <artifactId>bucket4j_jdk17-core</artifactId>
+  <version>8.23.0</version>
 </dependency>
 ```
 
@@ -65,8 +67,8 @@ public class RateLimitFilter implements WebFilter {
 
     private Bucket createBucket() {
         return Bucket.builder()
-            .addLimit(Bandwidth.classic(10, Refill.greedy(10, Duration.ofSeconds(1))))   // 10/sec burst
-            .addLimit(Bandwidth.classic(200, Refill.greedy(200, Duration.ofMinutes(1)))) // 200/min sustained
+            .addLimit(limit -> limit.capacity(10).refillGreedy(10, Duration.ofSeconds(1)))   // 10/sec burst
+            .addLimit(limit -> limit.capacity(200).refillGreedy(200, Duration.ofMinutes(1))) // 200/min sustained
             .build();
     }
 }
@@ -83,5 +85,5 @@ For login/register/password-reset, use tighter limits:
 
 - Edge rate limiting (Cloud Armor) catches volumetric attacks before they hit your app
 - Application rate limiting (Bucket4j) catches per-route abuse patterns
-- For multi-instance Cloud Run, use Redis-backed Bucket4j (`bucket4j-redis`) so instances share state
+- For multi-instance Cloud Run, use Redis-backed Bucket4j (`com.bucket4j:bucket4j_jdk17-lettuce`) so instances share state
 - NEVER rely on application-level rate limiting alone — edge protection is mandatory for production

@@ -1,8 +1,9 @@
 ---
 description: Explore a Weaviate collection's data, including property metrics and sample objects
 argument-hint: [name]
-allowed-tools: Bash(uv:*), AskUserQuestion, Skill
 disable-model-invocation: true
+allowed-tools:
+  - Bash(uv run .claude/skills/weaviate/scripts/explore_collection.py *)
 ---
 
 # Weaviate Explore Collection
@@ -21,7 +22,7 @@ Explore data within a Weaviate collection, providing statistical metrics for pro
 1. Parse the collection name and optional limit arguments.
 2. Run the explore collection script:
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/explore_collection.py "COLLECTION_NAME" --limit 5
+   uv run .claude/skills/weaviate/scripts/explore_collection.py "COLLECTION_NAME" --limit 5
    ```
 3. Display the results, including:
    - Total object count

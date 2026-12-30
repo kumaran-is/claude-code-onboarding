@@ -1,0 +1,293 @@
+name: Toolkit Lint
+
+# Gates the toolkit's own assets (skills, agents, commands, rules, hooks, scripts, docs) with the
+# same scripts contributors run locally. Each step reads the tool's own exit code; there is no
+# `|| true` on any gate. Runs only when those assets change.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'CLAUDE.md'
+      - 'README.md'
+      - '.claude/**'
+      - 'git-hooks/**'
+      - 'docs/**'
+      - '.mcp.json'
+      - '.github/workflows/**'
+      - '.github/dependabot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolkit-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint skills, agents, commands, testing-tool routing
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Skills
+        run: bash .claude/scripts/lint-skills.sh
+
+      - name: Agents
+        run: bash .claude/scripts/lint-agents.sh
+
+      - name: Commands
+        run: bash .claude/scripts/lint-commands.sh
+
+      - name: Testing-tool routing
+        run: bash .claude/scripts/lint-testing-tools.sh
+
+      - name: MCP risk register matches .mcp.json (both directions)
+        run: bash .claude/scripts/check-mcp-register.sh
+
+      - name: Documentation references (links, anchors and toolkit paths resolve; line suffixes in range)
+        run: |
+          bash .claude/scripts/check-doc-refs.sh --selftest
+          bash .claude/scripts/check-doc-refs.sh
+
+      - name: UI/UX traceability matrix (owner phrases present, matrix current)
+        run: |
+          python3 .claude/scripts/check-ux-traceability.py --selftest
+          python3 .claude/scripts/check-ux-traceability.py --check docs/plans/2026-12-05-ui-ux-standards-traceability.md
+
+      - name: AISEC traceability matrix (owner phrases present, matrix current; S2 still forbids shipping the import)
+        run: |
+          python3 .claude/scripts/check-aisec-traceability.py --selftest
+          python3 .claude/scripts/check-aisec-traceability.py --check docs/plans/2026-12-05-ai-security-traceability.md
+          python3 .claude/scripts/apply-aisec-hook-registration.py --check
+
+  ai-asset-gates:
+    name: AI asset validators (golden data, eval gate, prompts, governance, model registry, memory, attack classes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install uv (runs the PEP 723 validators on their pinned Python and dependencies)
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+
+      - name: Validator selftests (positive and negative fixtures)
+        run: |
+          failed=0
+          run_selftest() { # $1 label, rest: command
+            label="$1"; shift
+            rc=0; "$@" > selftest.log 2>&1 || rc=$?
+            echo "$label exit=$rc"
+            if [ "$rc" -ne 0 ]; then cat selftest.log; echo "::error::$label selftest exit $rc"; failed=$((failed + 1)); fi
+          }
+          run_selftest validate_golden uv run --script .claude/skills/eval-guide/scripts/validate_golden.py --selftest
+          run_selftest eval_gate uv run --script .claude/skills/eval-guide/scripts/eval_gate.py --selftest
+          run_selftest validate_governance_record python3 .claude/skills/ai-governance/scripts/validate_governance_record.py --selftest
+          run_selftest validate_prompts uv run --script .claude/skills/prompt-engineering-patterns/scripts/validate_prompts.py --selftest
+          run_selftest prompt_drift uv run --script .claude/skills/prompt-engineering-patterns/scripts/prompt_drift.py --selftest
+          run_selftest promptops_runtime uv run --script .claude/skills/prompt-engineering-patterns/assets/prompts-scaffold/promptops/test_prompt_registry.py
+          run_selftest validate_model_registry python3 .claude/skills/agentic-ai-dev/scripts/validate_model_registry.py --selftest
+          run_selftest validate_memory_item python3 .claude/skills/agentic-ai-dev/scripts/validate_memory_item.py --selftest
+          run_selftest rag_response_contract python3 .claude/skills/rag-architect/scripts/test_response_contract.py
+          run_selftest check_attack_class_ids uv run --script .claude/skills/security-reviewer/scripts/check_attack_class_ids.py --selftest
+          run_selftest check-ai-assets python3 .claude/scripts/check-ai-assets.py --selftest
+          grep -q '^  NOT RUN' selftest.log && { echo "::error::check-ai-assets live controls did not run"; failed=$((failed + 1)); }
+          echo "failed=$failed"
+          [ "$failed" -eq 0 ]
+
+      - name: Gate the shipped golden and prompt scaffolds (JSON evidence)
+        run: |
+          mkdir -p reports
+          failed=0
+          gate_scaffold() { # $1 name, $2 root, $3 required scanned count (proves the scan saw input)
+            rc=0
+            python3 .claude/scripts/check-ai-assets.py --root "$2" --json "reports/ai-assets-$1.json" \
+              > "reports/ai-assets-$1.log" 2>&1 || rc=$?
+            cat "reports/ai-assets-$1.log"
+            echo "$1 check-ai-assets exit=$rc"
+            grep -q "$3" "reports/ai-assets-$1.log" || { echo "::error::$1 scan did not report $3"; failed=$((failed + 1)); }
+            [ "$rc" -eq 0 ] || { echo "::error::$1 scaffold gate exit $rc"; failed=$((failed + 1)); }
+          }
+          gate_scaffold golden .claude/skills/eval-guide/assets/golden-scaffold 'golden_trees=1'
+          gate_scaffold prompts .claude/skills/prompt-engineering-patterns/assets/prompts-scaffold 'prompt_files=1'
+          [ "$failed" -eq 0 ]
+
+      - name: AI attack-class fixture (38 tests + every control proven load-bearing)
+        working-directory: .claude/skills/security-reviewer/assets/ai-attack-class-fixture
+        env:
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/acfx
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          rc=0; uv run --frozen --python 3.14 pytest || rc=$?
+          echo "fixture pytest exit=$rc"
+          [ "$rc" -eq 0 ] || exit 1
+          rc=0; LOG_DIR="$RUNNER_TEMP/acneg" ./run_negative_controls.sh || rc=$?
+          echo "negative controls exit=$rc"
+          [ "$rc" -eq 0 ]
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ai-asset-gates
+          path: reports/
+          if-no-files-found: error
+
+  hooks:
+    name: Hook and script syntax + selftests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Shell syntax (bash -n)
+        run: |
+          failed=0
+          checked=0
+          for f in .claude/hooks/*.sh .claude/scripts/*.sh git-hooks/*.sh; do
+            checked=$((checked + 1))
+            if ! bash -n "$f"; then echo "::error file=$f::bash -n failed"; failed=$((failed + 1)); fi
+          done
+          echo "checked=$checked failed=$failed"
+          [ "$checked" -gt 0 ] || { echo "::error::no shell files found"; exit 1; }
+          [ "$failed" -eq 0 ]
+
+      - name: Every hook declares --selftest
+        run: |
+          missing=0
+          checked=0
+          for f in .claude/hooks/*.sh .claude/hooks/*.py git-hooks/*.sh; do
+            [ -f "$f" ] || continue
+            checked=$((checked + 1))
+            if ! grep -q -- '--selftest' "$f"; then echo "::error file=$f::hook has no --selftest (hook-and-gate-authoring.md)"; missing=$((missing + 1)); fi
+          done
+          echo "checked=$checked missing=$missing"
+          [ "$checked" -gt 0 ] || { echo "::error::no hooks found"; exit 1; }
+          [ "$missing" -eq 0 ]
+
+      - name: Selftests (every hook/script that declares --selftest)
+        run: |
+          failed=0
+          ran=0
+          grep -l -- '--selftest' .claude/hooks/* .claude/scripts/* git-hooks/* > selftest-files.txt || true
+          while IFS= read -r f; do
+            ran=$((ran + 1))
+            rc=0
+            case "$f" in
+              *.py) python3 "$f" --selftest < /dev/null > selftest.log 2>&1 || rc=$? ;;
+              *)    bash "$f" --selftest < /dev/null > selftest.log 2>&1 || rc=$? ;;
+            esac
+            # exit 0 alone is not proof: a hook that ignores the flag reads empty stdin and exits 0
+            if [ "$rc" -eq 0 ] && ! grep -q 'selftest PASS' selftest.log; then rc=99; echo "::error file=$f::no 'selftest PASS' line"; fi
+            echo "$f exit=$rc"
+            if [ "$rc" -ne 0 ]; then cat selftest.log; echo "::error file=$f::selftest exit $rc"; failed=$((failed + 1)); fi
+          done < selftest-files.txt
+          echo "ran=$ran failed=$failed"
+          [ "$ran" -gt 0 ] || { echo "::error::no selftests discovered"; exit 1; }
+          [ "$failed" -eq 0 ]
+
+      - name: Hookify rule tests
+        run: |
+          rc=0; python3 .claude/hookify/tests/test_rules.py > hookify.log 2>&1 || rc=$?  # under bash -e a bare `; rc=$?` exits before the log is shown
+          cat hookify.log
+          if [ "$rc" -eq 0 ] && ! grep -q 'selftest PASS' hookify.log; then echo "::error::no 'selftest PASS' line"; rc=99; fi
+          exit "$rc"
+
+  workflows:
+    name: Workflow lint (actionlint) and content pins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: actionlint (1.7.12, image pinned by index digest)
+        run: |
+          docker run --rm -v "$PWD:/repo" -w /repo \
+            rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+
+      - name: Every uses is SHA-pinned
+        run: |
+          bash .claude/scripts/check-pins.sh --selftest
+          shopt -s nullglob
+          bash .claude/scripts/check-pins.sh .github/workflows/*.yml .github/workflows/*.yaml .github/actions/*/action.yml .github/actions/*/action.yaml
+          # CI templates in skills, commands and agents teach the same rule (placeholders like @<40-hex-sha> allowed)
+          git ls-files -z -- '.claude/**/*.md' README.md | xargs -0 bash .claude/scripts/check-pins.sh
+
+  clean-install:
+    name: Clean install of the installed toolkit (no source documents, pinned DESIGN.md CLI, design gate)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.14.0'  # toolkit Node 26.14.0 LTS pin; @google/design.md 0.4.0 declares node >=18 (historical clean-install evidence: 26.13.1)
+
+      - name: Install the toolkit into an empty project (copy only what a product installs)
+        run: |
+          set -euo pipefail
+          proj="$RUNNER_TEMP/clean-install"
+          mkdir -p "$proj/lib/design_system/tokens"
+          cp -R .claude "$proj/.claude"
+          cp CLAUDE.md "$proj/CLAUDE.md"
+          printf 'name: clean_app\ndependencies:\n  flutter:\n    sdk: flutter\n' > "$proj/pubspec.yaml"
+          printf 'void main() {}\n' > "$proj/lib/main.dart"
+          printf 'const brand = Color(0xFF1A1C1E);\nconst surface = Color(0xFFFFFFFF);\n' > "$proj/lib/design_system/tokens/color_tokens.dart"
+          printf -- '---\nversion: alpha\nname: Clean App\ncolors:\n  primary: "#1A1C1E"\n  surface: "#FFFFFF"\ncomponents:\n  button:\n    backgroundColor: "{colors.primary}"\n    textColor: "{colors.surface}"\n---\n\n# Clean App\n\n## Overview\nFixture.\n\n## Motion & Micro-interaction\nNative/CSS only.\n' > "$proj/DESIGN.md"
+          (cd "$proj" && npm init -y > /dev/null && npm install --save-dev --save-exact --ignore-scripts @google/design.md@0.4.0)
+          echo "PROJ=$proj" >> "$GITHUB_ENV"
+
+      - name: Installed copy names no source document and ships none
+        run: |
+          set -uo pipefail
+          sep='[[:space:]_-]*'
+          pat="Enterprise${sep}Experience|ui${sep}design${sep}prompt${sep}principles|claude${sep}code${sep}ui${sep}ux${sep}toolkit|book/""UI-Design"
+          rc=0; grep -r -a -l -i -E -e "$pat" "$PROJ/.claude" "$PROJ/CLAUDE.md" > leaks.log || rc=$?
+          if [ "$rc" -eq 0 ]; then cat leaks.log; echo "::error::installed copy names a source document"; exit 1; fi
+          [ "$rc" -eq 1 ] || { echo "::error::grep failed (exit $rc)"; exit 1; }
+          names=$(find "$PROJ/.claude" "$PROJ/CLAUDE.md" -iname "*Enterprise*Experience*" -o -iname "*ui*design*prompt*principles*" -o -iname "*claude*code*ui*ux*toolkit*")
+          if [ -n "$names" ]; then echo "$names"; echo "::error::installed copy ships a source document"; exit 1; fi
+
+      - name: Design gate on the clean project (pinned CLI required; PARTIAL is a failure here)
+        run: |
+          set -uo pipefail
+          rc=0; python3 "$PROJ/.claude/scripts/check-design-system.py" --root "$PROJ" --require-designmd-cli > gate.log 2>&1 || rc=$?
+          cat gate.log
+          [ "$rc" -eq 0 ] || { echo "::error::design gate exit $rc"; exit 1; }
+          tail -1 gate.log | grep -q -- '-> PASS$' || { echo "::error::verdict is not PASS"; exit 1; }
+
+      - name: Positive control (token drift must fail the same gate)
+        run: |
+          set -uo pipefail
+          sed -i 's/FF1A1C1E/FF1A1C1F/' "$PROJ/lib/design_system/tokens/color_tokens.dart"
+          rc=0; python3 "$PROJ/.claude/scripts/check-design-system.py" --root "$PROJ" --require-designmd-cli > drift.log 2>&1 || rc=$?
+          cat drift.log
+          [ "$rc" -eq 1 ] || { echo "::error::drift mutation must exit 1, got $rc"; exit 1; }
+          grep -q 'DS-TOKEN-DRIFT' drift.log || { echo "::error::drift finding missing"; exit 1; }

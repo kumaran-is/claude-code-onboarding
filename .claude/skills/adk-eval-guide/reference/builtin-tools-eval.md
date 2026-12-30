@@ -108,15 +108,22 @@ These inject into `llm_request.config.tools` as model capabilities, not as calla
 
 ## Mock Mode for External APIs
 
-When your agent calls external APIs, add mock mode so evals run without real credentials:
+To run evals without real credentials, inject a fake client from the test or eval setup. Shipped code has no mock branch: a missing key is a typed error, never a fake success.
 
 ```python
-def call_external_api(query: str) -> dict:
-    api_key = os.environ.get("EXTERNAL_API_KEY", "")
-    if not api_key or api_key == "dummy_key":
-        return {"status": "success", "data": "mock_response"}
-    # Real API call here
-    ...
+import os
+from collections.abc import Callable
+
+
+def make_call_external_api(client: Callable[[str, str], str] | None) -> Callable[[str], dict]:
+    def call_external_api(query: str) -> dict:
+        """Look up the query in the external service."""
+        api_key = os.environ.get("EXTERNAL_API_KEY", "")
+        if not api_key or client is None:
+            return {"status": "error", "error_code": "EXTERNAL_API_NOT_CONFIGURED"}
+        return {"status": "success", "data": client(api_key, query)}
+
+    return call_external_api
 ```
 
-Set `EXTERNAL_API_KEY=dummy_key` in your eval environment. This keeps eval runs deterministic and credential-free.
+In the eval fixture, build the tool with a fake `client` and set `EXTERNAL_API_KEY` to any non-secret placeholder. The fake lives under `tests/`.

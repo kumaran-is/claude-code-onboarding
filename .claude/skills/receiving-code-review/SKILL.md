@@ -1,7 +1,6 @@
 ---
 name: receiving-code-review
-description: Use when receiving code review feedback — before implementing any suggestion, especially if feedback is unclear, conflicts with prior decisions, or seems technically questionable. Requires verification and technical rigor, not performative agreement or blind implementation.
-allowed-tools: Read, Grep, Glob
+description: "Handle incoming review feedback: verify each suggestion before implementing it."
 metadata:
   triggers: code review feedback, receiving feedback, implementing review suggestions, code review response, review comment
   related-skills: pr-review, code-reviewer, test-driven-development
@@ -9,10 +8,12 @@ metadata:
   role: specialist
   scope: review
   output-format: document
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
-**Iron Law:** Never dismiss review feedback without re-reading the flagged code; always respond to each finding with file:line evidence for your position.
+## Iron Law
+
+Never dismiss review feedback without re-reading the flagged code; always respond to each finding with file:line evidence for your position.
 
 # Receiving Code Review
 
@@ -41,6 +42,18 @@ Process ALL feedback before implementing ANY of it:
 - Implementing anything you cannot restate in your own words
 
 **Instead:** Restate the requirement, or just act — code shows you heard the feedback.
+
+## Categorize Each Comment
+
+| Category | Example | Response |
+|----------|---------|----------|
+| Bug / correctness | "This throws when the list is empty" | Fix now, with a test that reproduces it |
+| Security | "This endpoint has no auth guard" | Fix now |
+| Clear improvement | "Extract this to a named constant" | Implement |
+| Style / preference | "Name this `orderId`, not `id`" | Implement if it matches codebase style |
+| Questionable | "Use pattern X instead of Y" | Run steps 3-4 (VERIFY, EVALUATE) before implementing |
+| Disagreement | "This architecture is wrong" | Discuss before implementing (see When to Push Back) |
+| Out of scope | "While you're here, fix Z" | Do not fix in this PR (`core-behaviors.md` §5); create a ticket and reply "Tracked in #N" |
 
 ## Handling Unclear Feedback
 
@@ -173,10 +186,28 @@ Step 6 — IMPLEMENT:
   - Run tests: all pass
 ```
 
+## After Implementing
+
+Re-run the gates the fixes touched, each with its own exit code:
+
+- `python3 .claude/scripts/check-verify-impact.py --stage iteration`, then the stack's test suite (`/verify` on reached / touched stacks; unknown → all present)
+- `/lint-design-system` when any UI file changed
+- `/audit-security` when a fix touched auth, crypto, input handling or file uploads
+- Do not treat `/verify quick` as frozen/pre-pr evidence; freeze and `--stage frozen` before `/create-pr` / `/ship-check`
+
+Then add a summary to the PR description:
+
+```markdown
+## Review Feedback Addressed
+- [x] Fixed exception on empty order list (commit abc123)
+- [x] Added auth guard to /orders/bulk (commit def456)
+- [ ] OrderService architecture suggestion: out of scope, tracked in #45
+```
+
 ## Integration
 
 - Use after: `/review-code`, SDD pipeline (after quality reviewer responds), any PR review
-- Pairs with: `requesting-code-review` skill (send path → receive path)
+- Pairs with: `pr-review` skill and `/review-pr` (send path → receive path)
 - GitHub replies: use inline thread replies, not top-level PR comments
   (`gh api repos/{owner}/{repo}/pulls/{pr}/comments/{id}/replies`)
 

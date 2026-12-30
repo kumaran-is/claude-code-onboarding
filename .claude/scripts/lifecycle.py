@@ -1,0 +1,584 @@
+#!/usr/bin/env python3
+"""Deterministic Git, claim and merge-gate steps of the `/next` issue lifecycle.
+
+  lifecycle.py preflight                    repo state, integration branch and saved run, as JSON
+  lifecycle.py sync                         move a clean checkout to the latest origin/<integration branch>
+  lifecycle.py start <issue> <slug>         sync, claim the issue, branch from the synchronized base
+  lifecycle.py phase <name> [--plan FILE]   record where the run is: planned, plan-approved, implementing, pr-open
+  lifecycle.py scope <text>                 record an authorized multi-issue scope ("wave 3"); "" clears it
+  lifecycle.py merge-gates <pr> <sha>       check every gate for that commit; print the merge command (never merges)
+  lifecycle.py finish <pr>                  after a merge (by anyone): sync, delete the branch, release the claim
+  lifecycle.py release <issue>              drop this checkout's claim on an abandoned issue
+  lifecycle.py recover <issue>              take over a claim left by another session (a human approves this command)
+  lifecycle.py --selftest
+
+The merge itself is `gh pr merge ... --match-head-commit <sha>`, run as its own command so that Claude Code
+prompts a person (settings `ask` rule); a headless run cannot answer. Fail-closed: REFUSED on stderr, exit 3.
+
+Config (optional) `.claude/lifecycle.json`: integration_branch, merge_method (squash|merge),
+require_security_signoff. Defaults: develop when origin has it else origin's default branch, squash, false.
+State: <git-dir>/claude-state/lifecycle.json (per checkout). Claim: refs/claims/issue-<N> on origin.
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+CONFIG = ".claude/lifecycle.json"
+GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+PHASES = ("claimed", "planned", "plan-approved", "implementing", "pr-open")
+PR_FIELDS = "number,state,headRefOid,headRefName,baseRefName,isDraft,mergeable,statusCheckRollup,mergeCommit,closingIssuesReferences"
+
+
+class Refused(Exception):
+    pass
+
+
+def need(cond: object, why: str) -> None:
+    if not cond:
+        raise Refused(why)
+
+
+def run(root: Path, *cmd: str, ok: tuple[int, ...] = (0,), timeout: int = 120) -> str:
+    try:
+        done = subprocess.run(list(cmd), cwd=root, capture_output=True, text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Refused(f"cannot run {cmd[0]}: {type(exc).__name__}") from exc
+    need(done.returncode in ok, f"{' '.join(cmd[:3])} failed: {done.stderr.strip()[:300]}")
+    return done.stdout.strip()
+
+
+def config(root: Path) -> dict:
+    path = root / CONFIG
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Refused(f"{CONFIG} is not readable JSON") from exc
+    need(isinstance(data, dict), f"{CONFIG} is not an object")
+    return data
+
+
+def has_origin(root: Path) -> bool:
+    return "origin" in run(root, "git", "remote").split()
+
+
+def integration_branch(root: Path, settings: dict | None = None) -> str:
+    name = (config(root) if settings is None else settings).get("integration_branch")
+    if name:
+        need(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", str(name)), f"invalid integration_branch in {CONFIG}")
+        return str(name)
+    if run(root, "git", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/develop", ok=(0, 1)):
+        return "develop"
+    head = run(root, "git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", ok=(0, 1))
+    return head.removeprefix("origin/") or "main"
+
+
+def trusted_config(root: Path, base: str) -> dict:
+    """The gate settings committed on the merge target: a PR cannot relax the gates that judge it."""
+    run(root, "git", "fetch", "--quiet", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
+    text = run(root, "git", "show", f"origin/{base}:{CONFIG}", ok=(0, 128))
+    try:
+        data = json.loads(text or "{}")
+    except ValueError as exc:
+        raise Refused(f"{CONFIG} on {base} is not readable JSON") from exc
+    need(isinstance(data, dict), f"{CONFIG} on {base} is not an object")
+    return data
+
+
+def state_file(root: Path) -> Path:
+    git_dir = Path(run(root, "git", "rev-parse", "--git-dir"))
+    return (git_dir if git_dir.is_absolute() else root / git_dir) / "claude-state" / "lifecycle.json"
+
+
+def load(root: Path) -> dict:
+    path = state_file(root)
+    if not path.is_file():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:  # a corrupt record is never "free"
+        raise Refused(f"{path} is corrupt; inspect it before continuing") from exc
+
+
+def save(root: Path, state: dict) -> None:
+    path = state_file(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def session() -> str:
+    return os.environ.get("CLAUDE_CODE_SESSION_ID") or "terminal"
+
+
+def owned_by_other(state: dict) -> bool:
+    return bool(state.get("issue")) and state.get("session") != session()
+
+
+def uncommitted(root: Path) -> list[str]:
+    """Work a branch switch must not carry or lose. Plans and sign-off documents travel with the checkout."""
+    text = run(root, "git", "status", "--porcelain", "-z", "--no-renames", "-uall")
+    entries = [e for e in text.split("\0") if e]
+    # run() strips the output, so the first entry may have lost the leading blank of its two status columns
+    names = [e[3:] if len(e) > 2 and e[2] == " " else e[2:] for e in entries]
+    return [n for n in names if not re.match(r"docs/(plans|approvals)/", n)]
+
+
+def plan_digest(root: Path, plan: str) -> str:
+    path = root / plan
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
+
+
+def preflight(root: Path) -> dict:
+    base = integration_branch(root)
+    state = load(root)
+    git_dir = state_file(root).parent.parent
+    busy = [n for n in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "rebase-merge", "rebase-apply") if (git_dir / n).exists()]
+    counts = "0\t0"
+    if run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}", ok=(0, 1)) and \
+            run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/heads/{base}", ok=(0, 1)):
+        counts = run(root, "git", "rev-list", "--left-right", "--count", f"{base}...origin/{base}")
+    ahead, behind = counts.split()
+    report = {"integration_branch": base, "branch": run(root, "git", "branch", "--show-current") or "(detached)",
+              "uncommitted": uncommitted(root)[:20], "operation_in_progress": busy,
+              "base_ahead_of_origin": int(ahead), "base_behind_origin": int(behind), "run": state or None,
+              "owned_by_another_session": owned_by_other(state)}
+    if state.get("plan_digest"):
+        report["plan_approval_current"] = plan_digest(root, state.get("plan", "")) == state["plan_digest"]
+    return report
+
+
+def sync(root: Path) -> str:
+    """Put a clean checkout on the latest origin/<base>; never over local-only commits or uncommitted work."""
+    base = integration_branch(root)
+    need(has_origin(root), "no origin remote: there is no trusted baseline to synchronize with")
+    other = uncommitted(root)
+    need(not other, f"uncommitted work in the checkout, nothing was moved: {other[:5]}")
+    remote = f"refs/remotes/origin/{base}"
+    run(root, "git", "fetch", "--quiet", "origin", f"+refs/heads/{base}:{remote}")
+    if not run(root, "git", "branch", "--show-current"):
+        need(run(root, "git", "for-each-ref", "--contains", "HEAD", "--count=1"),
+             "the detached HEAD has commits that are on no branch; give them a branch first")
+    local = run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/heads/{base}", ok=(0, 1))
+    if local:
+        ahead = run(root, "git", "rev-list", "--count", f"{remote}..refs/heads/{base}")
+        need(ahead == "0", f"local {base} has {ahead} commit(s) that are not on origin/{base}; nothing was checked out")
+    run(root, "git", "switch", "--quiet", *([base] if local else ["-c", base, "--no-track", remote]))
+    run(root, "git", "merge", "--ff-only", "--quiet", remote)
+    head = run(root, "git", "rev-parse", "HEAD")
+    need(head == run(root, "git", "rev-parse", remote), f"{base} is not at origin/{base} after the update")
+    return head
+
+
+def claim_ref(issue: int) -> str:
+    return f"refs/claims/issue-{issue}"
+
+
+def remote_claim(root: Path, issue: int) -> str:
+    line = run(root, "git", "ls-remote", "origin", claim_ref(issue))
+    return line.split()[0] if line else ""
+
+
+def claim(root: Path, issue: int, expected: str = "") -> str:
+    """Create (or, with `expected`, replace) the claim ref atomically: the server refuses if it changed."""
+    ref = claim_ref(issue)
+    tree = run(root, "git", "hash-object", "-w", "-t", "tree", os.devnull)
+    sha = run(root, "git", "commit-tree", tree, "-m", f"claim issue {issue} by {session()} at {time.time_ns()}")
+    done = subprocess.run(["git", "push", "--quiet", f"--force-with-lease={ref}:{expected}", "origin", f"{sha}:{ref}"],
+                          cwd=root, capture_output=True, text=True, timeout=120, check=False)
+    need(done.returncode == 0, f"issue #{issue} could not be claimed (another execution holds {ref}, or the push "
+                               f"failed): {done.stderr.strip()[:200]}")
+    return sha
+
+
+def unclaim(root: Path, issue: int, sha: str) -> None:
+    if sha and remote_claim(root, issue) == sha:
+        run(root, "git", "push", "--quiet", f"--force-with-lease={claim_ref(issue)}:{sha}", "origin", f":{claim_ref(issue)}")
+
+
+def held(root: Path, state: dict) -> None:
+    need(remote_claim(root, state["issue"]) == state.get("claim"),
+         f"the claim on #{state['issue']} was taken over or removed on origin; stop and tell the user")
+
+
+def start(root: Path, issue: int, slug: str) -> str:
+    state = load(root)
+    need(not owned_by_other(state), f"another session is working on #{state.get('issue')} in this checkout "
+                                    f"(since {state.get('since')}); resume it there or `recover {state.get('issue')}`")
+    if state.get("issue") == issue:
+        held(root, state)
+        run(root, "git", "switch", "--quiet", state["branch"])
+        return f"RESUME #{issue} on {state['branch']} at phase {state.get('phase')}"
+    need(not state.get("issue"), f"#{state.get('issue')} is unfinished (phase {state.get('phase')}); finish or release it")
+    need(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", slug), "slug must be lower-case words joined by '-'")
+    head = sync(root)
+    branch = f"feature/{issue}-{slug}"
+    need(not run(root, "git", "branch", "--list", branch), f"branch {branch} already exists; check what is on it first")
+    sha = claim(root, issue)
+    try:
+        run(root, "git", "switch", "--quiet", "-c", branch)
+    except Refused:
+        unclaim(root, issue, sha)
+        raise
+    save(root, {**{k: v for k, v in state.items() if k == "scope"}, "issue": issue, "branch": branch, "claim": sha,
+                "base_sha": head, "session": session(), "phase": "claimed",
+                "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    return f"STARTED #{issue} on {branch} from {head[:12]}"
+
+
+def set_phase(root: Path, name: str, plan: str = "") -> str:
+    need(name in PHASES, f"phase must be one of {', '.join(PHASES)}")
+    state = load(root)
+    need(state.get("issue") and not owned_by_other(state), "this session has no run in this checkout")
+    held(root, state)
+    state["phase"] = name
+    if plan:
+        need((root / plan).is_file(), f"no plan file at {plan}")
+        state["plan"] = plan
+    if name == "plan-approved":  # a resume hint, not proof of approval: a changed plan must be approved again
+        need(state.get("plan"), "record the plan first: phase planned --plan <file>")
+        state["plan_digest"] = plan_digest(root, state["plan"])
+    save(root, state)
+    return f"#{state['issue']} {name}"
+
+
+def release(root: Path, issue: int) -> str:
+    state = load(root)
+    need(state.get("issue") == issue and not owned_by_other(state), f"this session does not hold #{issue}")
+    unclaim(root, issue, state.get("claim", ""))
+    save(root, {k: v for k, v in state.items() if k == "scope"})
+    return f"released #{issue}"
+
+
+def recover(root: Path, issue: int) -> str:
+    state = load(root)
+    need(not state.get("issue") or state["issue"] == issue, f"this checkout holds #{state.get('issue')}, not #{issue}")
+    branch = state.get("branch") or run(root, "git", "branch", "--show-current")
+    need(branch.startswith(f"feature/{issue}-"), f"switch to the feature/{issue}-... branch first. If none exists, the "
+                                                 f"claim is abandoned: git push origin :{claim_ref(issue)}")
+    sha = claim(root, issue, remote_claim(root, issue))
+    save(root, {**state, "issue": issue, "branch": branch, "claim": sha, "session": session(),
+                "phase": state.get("phase", "claimed")})
+    return f"recovered #{issue} on {branch}"
+
+
+def pr_view(root: Path, number: int) -> dict:
+    text = run(root, "gh", "pr", "view", str(number), "--json", PR_FIELDS)
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise Refused("gh pr view returned no JSON") from exc
+
+
+def github_gates(pr: dict) -> list[str]:
+    bad = []
+    if pr.get("isDraft"):
+        bad.append("the PR is a draft")
+    if pr.get("mergeable") != "MERGEABLE":
+        bad.append(f"GitHub reports mergeable={pr.get('mergeable')}")
+    for check in pr.get("statusCheckRollup") or []:
+        result = check.get("conclusion") or check.get("state") or check.get("status") or "UNKNOWN"
+        if result not in GREEN:
+            bad.append(f"check {check.get('name') or check.get('context')} is {result}")
+    return bad
+
+
+def evidence(root: Path) -> list[tuple[str, str, str]]:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import review_state  # noqa: PLC0415 - a missing helper refuses through the caller
+
+    return [("verify pre-pr", *review_state.stamp_check(root, "verify", ("pre-pr",))),
+            ("review", *review_state.review_check(root)),
+            ("lessons review", *review_state.stamp_check(root, "lessons"))]
+
+
+def merge_gates(root: Path, number: int, sha: str, proof=evidence) -> str:
+    pr = pr_view(root, number)
+    settings = trusted_config(root, pr["baseRefName"])
+    base = integration_branch(root, settings)
+    need(pr["state"] == "OPEN", f"PR #{number} is {pr['state']}; use `finish {number}` for a merged PR")
+    need(pr["baseRefName"] == base, f"PR #{number} targets {pr['baseRefName']}, not {base}")
+    head = pr["headRefOid"]
+    need(len(sha) >= 12 and head.startswith(sha),
+         f"reviewed commit {sha or '(none)'} is not the PR head {head[:12]}: review and approve the current head")
+    state = load(root)
+    if state.get("issue") and state.get("branch") == pr["headRefName"]:
+        held(root, state)
+    bad = github_gates(pr)
+    here = run(root, "git", "rev-parse", "HEAD")
+    if here != head:
+        bad.append(f"the checkout is at {here[:12]}, not the PR head, so its evidence cannot be read")
+    else:
+        if uncommitted(root):
+            bad.append(f"uncommitted work: {uncommitted(root)[:5]}")
+        bad += [f"{label} evidence is {state}: {why}" for label, state, why in proof(root) if state != "VALID"]
+        if settings.get("require_security_signoff"):
+            short = run(root, "git", "rev-parse", "--short", "HEAD")
+            if not list((root / "docs/approvals").glob(f"security-*-{short}.md")):
+                bad.append(f"no security sign-off: a person saves docs/approvals/security-YYYY-MM-DD-{short}.md")
+    need(not bad, "merge gates not met:\n  - " + "\n  - ".join(bad))
+    method = settings.get("merge_method", "squash")
+    need(method in ("squash", "merge"), f"merge_method in {CONFIG} must be squash or merge")
+    note = "" if pr.get("statusCheckRollup") else "\nNOTE: GitHub ran no checks on this PR; the local evidence is the only verification."
+    harness = run(root, "git", "diff", "--name-only", f"origin/{base}...HEAD", "--", ".claude", ".github", "CLAUDE.md", ".mcp.json")
+    if harness:
+        note += f"\nNOTE: this PR changes the harness itself; review these first: {' '.join(harness.split()[:8])}"
+    return (f"GATES PASS for PR #{number} at {head}{note}\n"
+            f"Run this as its own command so a person approves it:\n"
+            f"gh pr merge {number} --{method} --match-head-commit {head}")
+
+
+def finish(root: Path, number: int) -> str:
+    pr = pr_view(root, number)
+    need(pr["state"] == "MERGED" and pr.get("mergeCommit"), f"PR #{number} is {pr['state']}, not merged; nothing was changed")
+    need(pr["baseRefName"] == integration_branch(root), f"PR #{number} was merged into {pr['baseRefName']}")
+    state = load(root)
+    mine = state.get("branch") == pr["headRefName"]
+    need(not (mine and owned_by_other(state)), "another session owns this run")
+    if state.get("issue") and not mine:
+        return (f"PR #{number} is merged. The checkout was left alone: #{state['issue']} is in progress on "
+                f"{state.get('branch')}")
+    sync(root)
+    run(root, "git", "merge-base", "--is-ancestor", pr["mergeCommit"]["oid"], "HEAD")
+    lines = [f"PR #{number} is merged and {pr['baseRefName']} is synchronized"]
+    branch = pr["headRefName"]
+    tip = run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", ok=(0, 1))
+    if tip == pr["headRefOid"]:  # every local commit went through the PR (also true after a squash)
+        run(root, "git", "branch", "--quiet", "-D", branch)
+        lines.append(f"local branch {branch} deleted")
+    elif tip:
+        lines.append(f"local branch {branch} KEPT: it has commits that are not in the merged PR")
+    if mine:
+        unclaim(root, state["issue"], state.get("claim", ""))
+        save(root, {k: v for k, v in state.items() if k == "scope"})
+        lines.append(f"claim on #{state['issue']} released")
+    closes = [r["number"] for r in pr.get("closingIssuesReferences") or []]
+    lines.append(f"issues this PR closes: {closes or 'none'}")
+    if load(root).get("scope"):
+        lines.append(f"authorized scope '{load(root)['scope']}': select the next issue and stop at its plan")
+    return "\n".join(lines)
+
+
+def main(argv: list[str], root: Path) -> int:
+    try:
+        cmd, args = (argv[0] if argv else ""), argv[1:]
+        if cmd == "preflight" and not args:
+            print(json.dumps(preflight(root), indent=2))
+        elif cmd == "sync" and not args:
+            need(not load(root).get("issue"), "an issue run is open in this checkout; resume, finish or release it")
+            print(f"synchronized at {sync(root)[:12]}")
+        elif cmd == "start" and len(args) == 2 and args[0].isdigit():
+            print(start(root, int(args[0]), args[1]))
+        elif cmd == "phase" and (len(args) == 1 or (len(args) == 3 and args[1] == "--plan")):
+            print(set_phase(root, args[0], args[2] if len(args) == 3 else ""))
+        elif cmd == "scope" and len(args) == 1:
+            save(root, {**load(root), "scope": args[0]})
+            print(f"scope: {args[0] or '(single issue)'}")
+        elif cmd == "merge-gates" and len(args) == 2 and args[0].isdigit():
+            print(merge_gates(root, int(args[0]), args[1]))
+        elif cmd == "finish" and len(args) == 1 and args[0].isdigit():
+            print(finish(root, int(args[0])))
+        elif cmd in ("release", "recover") and len(args) == 1 and args[0].isdigit():
+            print((release if cmd == "release" else recover)(root, int(args[0])))
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    except Refused as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 3
+    return 0
+
+
+FAKE_GH = """#!/usr/bin/env python3
+import sys
+from pathlib import Path
+box = Path(__file__).resolve().parent.parent
+if sys.argv[1:3] == ["pr", "view"]:
+    print((box / "pr.json").read_text())
+else:
+    with (box / "other-gh-calls.log").open("a") as log:
+        log.write(" ".join(sys.argv[1:]) + "\\n")
+    sys.exit(1)
+"""
+
+
+def selftest() -> int:
+    box = Path(tempfile.mkdtemp(prefix="lifecycle-selftest-"))
+    fail = 0
+    saved = dict(os.environ)
+    os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                      GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t", CLAUDE_CODE_SESSION_ID="one")
+
+    def git(where: Path, *args: str) -> str:
+        return run(where, "git", *args)
+
+    def commit(where: Path, name: str, text: str = "x") -> str:
+        (where / name).write_text(text, encoding="utf-8")
+        git(where, "add", name)
+        git(where, "commit", "-qm", name)
+        return git(where, "rev-parse", "HEAD")
+
+    def call(where: Path, *args: str) -> tuple[int, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(list(args), where)
+        return code, out.getvalue() + err.getvalue()
+
+    def check(label: str, got: tuple[int, str], code: int, needle: str = "") -> None:
+        nonlocal fail
+        ok = got[0] == code and needle in got[1]
+        fail += not ok
+        print(f"  {'ok  ' if ok else 'FAIL'} {label}" + ("" if ok else f": {got}"))
+
+    def true(label: str, cond: bool) -> None:
+        check(label, (0 if cond else 1, ""), 0)
+
+    try:
+        origin, one, two = box / "origin.git", box / "one", box / "two"
+        git(box, "init", "-q", "--bare", "-b", "develop", str(origin))
+        git(box, "clone", "-q", str(origin), str(one))
+        git(one, "switch", "-q", "-c", "develop")
+        commit(one, "base.txt")
+        git(one, "push", "-q", "origin", "develop")
+        git(box, "clone", "-q", str(origin), str(two))
+        upstream = commit(two, "upstream.txt")
+        git(two, "push", "-q", "origin", "develop")
+
+        (one / "base.txt").write_text("mine", encoding="utf-8")
+        check("sync refuses uncommitted work", call(one, "sync"), 3, "base.txt")
+        true("uncommitted work is untouched", (one / "base.txt").read_text() == "mine")
+        git(one, "checkout", "-q", "--", "base.txt")
+        local = commit(one, "local.txt")
+        check("sync refuses local-only commits", call(one, "sync"), 3, "not on origin/develop")
+        true("the local commit is untouched", git(one, "rev-parse", "HEAD") == local)
+        git(one, "reset", "-q", "--hard", "HEAD~1")
+        check("sync fast-forwards to the trusted base", call(one, "sync"), 0, upstream[:12])
+
+        check("start branches from the synchronized base", call(one, "start", "7", "add-thing"), 0, "STARTED #7")
+        true("branch name and base", git(one, "branch", "--show-current") == "feature/7-add-thing"
+             and git(one, "rev-parse", "HEAD") == upstream)
+        check("another clone cannot claim the same issue", call(two, "start", "7", "add-thing"), 3, "could not be claimed")
+        true("the refused clone stays on the base", git(two, "branch", "--show-current") == "develop")
+        os.environ["CLAUDE_CODE_SESSION_ID"] = "two"
+        check("another session cannot take the checkout", call(one, "start", "8", "other"), 3, "another session")
+        check("another session cannot record phases", call(one, "phase", "implementing"), 3, "no run")
+        os.environ["CLAUDE_CODE_SESSION_ID"] = "one"
+        check("the same session resumes", call(one, "start", "7", "add-thing"), 0, "RESUME #7")
+        check("a second issue waits for the first", call(one, "start", "8", "other"), 3, "unfinished")
+
+        (one / "docs/plans").mkdir(parents=True)
+        (one / "docs/plans/7.md").write_text("plan", encoding="utf-8")
+        check("approval needs a recorded plan", call(one, "phase", "plan-approved"), 3, "record the plan")
+        call(one, "phase", "planned", "--plan", "docs/plans/7.md")
+        call(one, "phase", "plan-approved")
+        check("approval is current", call(one, "preflight"), 0, '"plan_approval_current": true')
+        (one / "docs/plans/7.md").write_text("changed plan", encoding="utf-8")
+        check("a changed plan needs approval again", call(one, "preflight"), 0, '"plan_approval_current": false')
+        os.environ["CLAUDE_CODE_SESSION_ID"] = "two"
+        git(one, "switch", "-q", "develop")
+        saved_state = load(one)
+        state_file(one).unlink()
+        check("recover refuses outside the issue's branch", call(one, "recover", "7"), 3, "feature/7-")
+        save(one, saved_state)
+        git(one, "switch", "-q", "feature/7-add-thing")
+        check("a new session recovers an interrupted run", call(one, "recover", "7"), 0, "recovered #7")
+        check("and resumes it", call(one, "start", "7", "add-thing"), 0, "RESUME #7")
+
+        mine = load(one)
+        git(two, "push", "-q", "--force", "origin", "HEAD:refs/claims/issue-7")
+        check("a taken-over claim stops resume", call(one, "start", "7", "add-thing"), 3, "taken over")
+        check("a taken-over claim stops phases", call(one, "phase", "implementing"), 3, "taken over")
+        git(one, "push", "-q", "--force", "origin", f"{mine['claim']}:refs/claims/issue-7")
+
+        git(one, "add", "docs/plans/7.md")
+        head = commit(one, "feature.txt")
+        git(one, "push", "-q", "origin", "feature/7-add-thing")
+        (box / "bin").mkdir()
+        (box / "bin/gh").write_text(FAKE_GH, encoding="utf-8")
+        (box / "bin/gh").chmod(0o755)
+        os.environ["PATH"] = f"{box / 'bin'}{os.pathsep}{os.environ['PATH']}"
+        pr = {"number": 3, "state": "OPEN", "headRefOid": head, "headRefName": "feature/7-add-thing", "baseRefName": "develop",
+              "isDraft": False, "mergeable": "MERGEABLE", "statusCheckRollup": [{"name": "ci", "conclusion": "SUCCESS"}],
+              "mergeCommit": None, "closingIssuesReferences": [{"number": 7}]}
+
+        def view(**change) -> None:
+            (box / "pr.json").write_text(json.dumps({**pr, **change}), encoding="utf-8")
+
+        def gates(sha: str, proof) -> tuple[int, str]:
+            try:
+                return 0, merge_gates(one, 3, sha, proof)
+            except Refused as exc:
+                return 3, str(exc)
+
+        valid = lambda _root: [("review", "VALID", "")]  # noqa: E731
+        view()
+        check("gates pass and print the SHA-bound command", gates(head, valid), 0, f"--squash --match-head-commit {head}")
+        check("an unreviewed commit is refused", gates("0" * 40, valid), 3, "is not the PR head")
+        check("a missing approval SHA is refused", gates("", valid), 3, "(none)")
+        check("missing evidence is refused", gates(head, lambda _r: [("review", "MISSING", "none")]), 3, "review evidence is MISSING")
+        check("real evidence reader refuses an unreviewed tree", call(one, "merge-gates", "3", head), 3, "evidence is")
+        view(statusCheckRollup=[{"name": "ci", "conclusion": "FAILURE"}])
+        check("a failing check is refused", gates(head, valid), 3, "check ci is FAILURE")
+        view(headRefOid=upstream)
+        check("a moved head is refused", gates(head, valid), 3, "is not the PR head")
+        view()
+        (two / ".claude").mkdir(exist_ok=True)
+        (two / CONFIG).write_text('{"require_security_signoff": true}', encoding="utf-8")
+        git(two, "add", CONFIG)
+        git(two, "commit", "-qm", "require sign-off")
+        git(two, "push", "-q", "origin", "develop")
+        check("the merge target's gate settings apply, not the PR's", gates(head, valid), 3, "no security sign-off")
+        git(two, "rm", "-q", CONFIG)
+        git(two, "commit", "-qm", "drop requirement")
+        git(two, "push", "-q", "origin", "develop")
+        check("finish refuses an unmerged PR", call(one, "finish", "3"), 3, "not merged")
+        true("merge-gates and finish never merged", not (box / "other-gh-calls.log").exists())
+
+        # a person squash-merges outside this session
+        git(two, "fetch", "-q", "origin")
+        git(two, "merge", "-q", "--squash", "origin/feature/7-add-thing")
+        git(two, "commit", "-qm", "squash #3")
+        git(two, "push", "-q", "origin", "develop")
+        merged = git(two, "rev-parse", "HEAD")
+        call(one, "scope", "wave 1")
+        view(state="MERGED", mergeCommit={"oid": merged})
+        check("finish reconciles an external merge", call(one, "finish", "3"), 0, "claim on #7 released")
+        true("base synchronized and branch removed", git(one, "rev-parse", "HEAD") == merged
+             and not git(one, "branch", "--list", "feature/7-add-thing"))
+        true("claim removed from origin", not git(one, "ls-remote", "origin", "refs/claims/issue-7"))
+        git(one, "switch", "-q", "--detach")
+        orphan = commit(one, "orphan.txt")
+        check("sync refuses to abandon detached commits", call(one, "sync"), 3, "no branch")
+        true("the detached commit is still checked out", git(one, "rev-parse", "HEAD") == orphan)
+        git(one, "switch", "-q", "develop")
+        check("finish is idempotent and keeps the authorized scope", call(one, "finish", "3"), 0, "authorized scope 'wave 1'")
+        check("the next issue starts from the new base", call(one, "start", "8", "next-thing"), 0, merged[:12])
+        check("repeating finish leaves the next run's checkout alone", call(one, "finish", "3"), 0, "left alone")
+        true("still on the next branch", git(one, "branch", "--show-current") == "feature/8-next-thing")
+        check("release drops the claim", call(one, "release", "8"), 0, "released #8")
+        true("claim removed after release", not git(one, "ls-remote", "origin", "refs/claims/issue-8"))
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+        shutil.rmtree(box, ignore_errors=True)
+    print("selftest PASS" if fail == 0 else "selftest FAIL")
+    return 1 if fail else 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--selftest"]:
+        raise SystemExit(selftest())
+    raise SystemExit(main(sys.argv[1:], Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()))

@@ -11,139 +11,203 @@ All patterns share the same container model: build a Docker image, deploy to Clo
 
 ---
 
-## Python FastAPI (python:3.14-slim)
+## Python FastAPI (python:3.14.10-slim-trixie)
+
+Validated 2026-11-23 on CPython 3.14.10 with fastapi 0.165.0, pydantic 2.14.4, structlog 26.1.0: 5 pytest cases pass (valid message acked 204; invalid JSON payload and invalid base64 answered 400; processor exception answered 500; storage `finalized` handled, other event types ignored, missing `ce-*` headers 422), `mypy --strict` and ruff clean. Control: making the invalid-payload branch return 204 failed 2 tests.
 
 ### Pub/Sub Push Handler
 
+Pub/Sub treats 102, 200, 201, 202 and 204 as an acknowledgement and any other status as a negative acknowledgement, then redelivers (Pub/Sub push docs). Every failure therefore returns non-2xx, and the subscription needs a dead-letter topic with `max_delivery_attempts` so a poison message stops retrying.
+
 ```python
-# main.py
+# src/push_handler/main.py
+"""Pub/Sub push endpoint: 2xx acks the message, any other status makes Pub/Sub redeliver it."""
+
 import base64
-import json
-import logging
-import os
-from fastapi import FastAPI, Request, HTTPException
-from pydantic import BaseModel
+import binascii
+from collections.abc import Awaitable, Callable
+from datetime import datetime
 
-logger = logging.getLogger(__name__)
-app = FastAPI()
+import structlog
+from fastapi import FastAPI, HTTPException, Response, status
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-class PubSubMessage(BaseModel):
-    data: str      # base64-encoded payload
-    messageId: str
-    publishTime: str
+logger = structlog.get_logger(__name__)
 
-class PubSubEnvelope(BaseModel):
-    message: PubSubMessage
+
+class PushMessage(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    data: str = ""  # base64; absent when the message has only attributes
+    attributes: dict[str, str] = Field(default_factory=dict)
+    message_id: str = Field(alias="messageId")
+    publish_time: datetime = Field(alias="publishTime")
+
+
+class PushEnvelope(BaseModel):
+    message: PushMessage
     subscription: str
+    delivery_attempt: int | None = Field(default=None, alias="deliveryAttempt")
 
-@app.post("/")
-async def handle_pubsub(envelope: PubSubEnvelope) -> dict:
-    try:
-        payload = json.loads(base64.b64decode(envelope.message.data).decode("utf-8"))
-        logger.info("Received message", extra={"messageId": envelope.message.messageId, "payload": payload})
-        # TODO: process payload
+
+class OrderEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order_id: str
+    amount_cents: int = Field(ge=0)
+
+
+Processor = Callable[[OrderEvent, str], Awaitable[None]]
+
+
+def create_app(process: Processor) -> FastAPI:
+    app = FastAPI(title="push-handler")
+
+    @app.post("/pubsub/orders", status_code=status.HTTP_204_NO_CONTENT)
+    async def receive(envelope: PushEnvelope) -> Response:
+        msg = envelope.message
+        log = logger.bind(message_id=msg.message_id, delivery_attempt=envelope.delivery_attempt)
+        try:
+            event = OrderEvent.model_validate_json(base64.b64decode(msg.data, validate=True))
+        except (binascii.Error, ValidationError) as exc:
+            # Non-2xx: Pub/Sub redelivers until the dead-letter policy moves it aside.
+            log.warning("pubsub_payload_invalid", error_type=type(exc).__name__)
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid payload") from exc
+        # The processor must be idempotent on message_id: push delivery is at-least-once.
+        await process(event, msg.message_id)
+        log.info("pubsub_message_processed", order_id=event.order_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.get("/health/live")
+    async def live() -> dict[str, str]:
         return {"status": "ok"}
-    except Exception as e:
-        logger.error("Failed to process Pub/Sub message", exc_info=e)
-        # Return 500 so Cloud Run retries (do NOT return 200 on failure)
-        raise HTTPException(status_code=500, detail="Processing failed")
 
-@app.get("/health")
-async def health() -> dict:
-    return {"status": "ok"}
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8080)), workers=1)
+    return app
 ```
 
-### Cloud Storage Trigger Handler
+Delivery is at-least-once: the injected `process` must be idempotent on `message_id` (`python-dev/reference/reliability-idempotency-retries-outbox.md`). Push requests authenticate with an OIDC token from the subscription's service account: deploy with `--no-allow-unauthenticated` and grant that account `roles/run.invoker`.
+
+### Cloud Storage Trigger Handler (Eventarc)
 
 ```python
-@app.post("/storage")
-async def handle_storage(request: Request) -> dict:
-    event = await request.json()
-    bucket = event.get("bucket")
-    name = event.get("name")
-    event_type = event.get("eventType")
-    logger.info("Storage event", extra={"bucket": bucket, "name": name, "eventType": event_type})
-    # TODO: process file event
-    return {"status": "ok"}
+# src/push_handler/storage.py
+"""Eventarc Cloud Storage trigger: binary-mode CloudEvent (ce-* headers, object metadata body)."""
+
+from collections.abc import Awaitable, Callable
+from typing import Annotated
+
+import structlog
+from fastapi import APIRouter, Header, Response, status
+from pydantic import BaseModel
+
+logger = structlog.get_logger(__name__)
+
+
+class StorageObject(BaseModel):
+    bucket: str
+    name: str
+    generation: str
+
+
+ObjectHandler = Callable[[StorageObject], Awaitable[None]]
+
+
+def storage_router(handle: ObjectHandler) -> APIRouter:
+    router = APIRouter()
+
+    @router.post("/events/storage", status_code=status.HTTP_204_NO_CONTENT)
+    async def on_object(
+        obj: StorageObject,
+        ce_type: Annotated[str, Header()],
+        ce_id: Annotated[str, Header()],
+    ) -> Response:
+        if ce_type != "google.cloud.storage.object.v1.finalized":
+            logger.info("storage_event_ignored", ce_type=ce_type, ce_id=ce_id)
+            return Response(status_code=status.HTTP_204_NO_CONTENT)
+        # (bucket, name, generation) identifies one object version: use it as the idempotency key.
+        await handle(obj)
+        logger.info("storage_event_processed", ce_id=ce_id, bucket=obj.bucket)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    return router
 ```
 
 ### Dockerfile Reference
 
-Use `python:3.14-slim` base — see `docker` skill `reference/dockerfiles.md` for the full Python multi-stage template.
-Port binding: `CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]`
+Use the Python multi-stage template in the `docker` skill `reference/dockerfiles.md` (uv 0.13.9, `python:3.14.10-slim-trixie@sha256:...`, built and run hardened). Start the factory with exec-form `CMD ["uvicorn", "push_handler.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--timeout-graceful-shutdown", "8"]`; when the factory takes arguments (as `create_app(process)` does here), expose a zero-argument wrapper that wires the real processor. Cloud Run sends SIGTERM 10 seconds before SIGKILL (container contract), so the graceful timeout stays below 10.
 
 ---
 
-## NestJS / Fastify (node:24-alpine)
+## NestJS / Fastify (Node 26)
 
 ### Pub/Sub Push Handler
 
 ```typescript
 // src/pubsub/pubsub.controller.ts
-import { Controller, Post, Get, Body, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { Body, Controller, HttpCode, Logger, Post } from '@nestjs/common';
+import { z } from 'zod';
+import { PubSubMessageService } from './pubsub-message.service.js';
 
-interface PubSubMessage {
-  data: string;        // base64-encoded
-  messageId: string;
-  publishTime: string;
-}
+// Push envelope, validated at the boundary by the global StandardSchemaValidationPipe (malformed -> 400).
+const pubSubEnvelopeSchema = z.object({
+  message: z.object({
+    data: z.base64(),
+    messageId: z.string().min(1),
+    publishTime: z.string().min(1),
+    attributes: z.record(z.string(), z.string()).optional(),
+  }),
+  subscription: z.string().min(1),
+});
+type PubSubEnvelope = z.infer<typeof pubSubEnvelopeSchema>;
 
-interface PubSubEnvelope {
-  message: PubSubMessage;
-  subscription: string;
-}
-
-@Controller()
+@Controller('pubsub')
 export class PubSubController {
   private readonly logger = new Logger(PubSubController.name);
 
-  @Post()
-  async handlePubSub(@Body() envelope: PubSubEnvelope): Promise<{ status: string }> {
-    try {
-      const payload = JSON.parse(Buffer.from(envelope.message.data, 'base64').toString('utf-8'));
-      this.logger.log({ messageId: envelope.message.messageId, payload });
-      // TODO: delegate to service
-      return { status: 'ok' };
-    } catch (error) {
-      this.logger.error('Failed to process Pub/Sub message', error);
-      throw new HttpException('Processing failed', HttpStatus.INTERNAL_SERVER_ERROR);
-    }
-  }
+  constructor(private readonly messages: PubSubMessageService) {}
 
-  @Get('/health')
-  health(): { status: string } {
-    return { status: 'ok' };
+  // The 204 below acknowledges the message. A thrown error becomes a 5xx and Pub/Sub redelivers it (configure a
+  // dead-letter topic so a poison message cannot retry forever), so handle() must be idempotent per messageId.
+  @Post()
+  @HttpCode(204)
+  async handlePush(@Body({ schema: pubSubEnvelopeSchema }) envelope: PubSubEnvelope): Promise<void> {
+    const { messageId, data } = envelope.message;
+    this.logger.log('pubsub message received', { messageId, subscription: envelope.subscription }); // never the payload
+    await this.messages.handle(messageId, Buffer.from(data, 'base64').toString('utf8'));
   }
 }
 ```
+
+`PubSubMessageService.handle(messageId, json)` parses its payload with its own Zod schema, does the work idempotently and
+throws on failure (logged once by the global exception filter). Authenticate the push: deploy with `--no-allow-unauthenticated` and create
+the subscription with `--push-auth-service-account` set to an identity that holds `roles/run.invoker`, so Cloud Run rejects
+every caller except Pub/Sub. Health checks follow the `nestjs-api` production baseline (§7).
 
 ### Bootstrap for Cloud Run
 
 ```typescript
-// src/main.ts
+// src/main.ts: Cloud Run sets PORT; it is validated by the env schema like every other setting.
+import 'reflect-metadata';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { FastifyAdapter, NestFastifyApplication } from '@nestjs/platform-fastify';
-import { AppModule } from './app.module';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { AppModule } from './app.module.js';
+import type { Env } from './config/env.js';
 
-async function bootstrap() {
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter());
-  const port = parseInt(process.env.PORT ?? '8080', 10);
-  await app.listen(port, '0.0.0.0');
-}
-bootstrap();
+const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter());
+app.enableShutdownHooks(); // SIGTERM from Cloud Run runs onModuleDestroy/onApplicationShutdown, then exits
+await app.listen(app.get<ConfigService<Env, true>>(ConfigService).get('PORT', { infer: true }), '0.0.0.0');
 ```
+
+The full bootstrap (structured logger, body limit, failure exit code) is `nestjs-api` › `nestjs-production-baseline.md` §4.
 
 ### Dockerfile Reference
 
-Use `node:24-alpine` base — see `docker` skill `reference/dockerfiles.md` for the full NestJS multi-stage template.
+Use the digest-pinned `node:26.13.1-alpine3.23@sha256:<index digest>` base — see `docker` skill `reference/dockerfiles.md` for the full NestJS multi-stage template.
 
 ---
 
-## Spring Boot WebFlux (eclipse-temurin:21-jre-alpine)
+## Spring Boot 4.2 WebFlux (eclipse-temurin:25-jre)
 
 ### Pub/Sub Push Handler
 
@@ -153,7 +217,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
 import java.util.Base64;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -161,10 +226,17 @@ import org.slf4j.LoggerFactory;
 public class PubSubController {
 
     private static final Logger log = LoggerFactory.getLogger(PubSubController.class);
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
+    private final OrderMessageHandler handler;
 
-    public PubSubController(ObjectMapper objectMapper) {
+    public PubSubController(JsonMapper objectMapper, OrderMessageHandler handler) {
         this.objectMapper = objectMapper;
+        this.handler = handler;
+    }
+
+    // Your processing bean: idempotent per messageId; signals an error when the work was not done.
+    public interface OrderMessageHandler {
+        Mono<Void> handle(String messageId, JsonNode payload);
     }
 
     record PubSubMessage(String data, String messageId, String publishTime) {}
@@ -172,18 +244,14 @@ public class PubSubController {
 
     @PostMapping("/")
     public Mono<ResponseEntity<Void>> handlePubSub(@RequestBody PubSubEnvelope envelope) {
-        return Mono.fromCallable(() -> {
-            byte[] decoded = Base64.getDecoder().decode(envelope.message().data());
-            var payload = objectMapper.readTree(decoded);
-            log.info("Received message messageId={} payload={}", envelope.message().messageId(), payload);
-            // TODO: delegate to service
-            return ResponseEntity.<Void>ok().build();
-        })
-        .onErrorResume(e -> {
-            log.error("Failed to process Pub/Sub message messageId={}", envelope.message().messageId(), e);
-            // Return 500 so Pub/Sub retries
-            return Mono.just(ResponseEntity.<Void>internalServerError().build());
-        });
+        String messageId = envelope.message().messageId();
+        return Mono.fromCallable(() -> objectMapper.readTree(Base64.getDecoder().decode(envelope.message().data())))
+            .flatMap(payload -> handler.handle(messageId, payload)) // never log the payload
+            .thenReturn(ResponseEntity.noContent().<Void>build())    // ack only after the work succeeded
+            .onErrorResume(e -> {
+                log.error("Failed to process Pub/Sub message messageId={}", messageId, e);
+                return Mono.just(ResponseEntity.internalServerError().<Void>build()); // redelivered
+            });
     }
 
     @GetMapping("/health")
@@ -197,11 +265,11 @@ public class PubSubController {
 
 ### Dockerfile Reference
 
-Use `eclipse-temurin:21-jre-alpine` runtime stage — see `docker` skill `reference/dockerfiles.md` for the full Java multi-stage template.
+Use `eclipse-temurin:25-jre` runtime stage — see `docker` skill `reference/dockerfiles.md` for the full Java multi-stage template.
 
 ---
 
-## TypeScript / Fastify (node:24-alpine)
+## TypeScript / Fastify (Node 26)
 
 ### Pub/Sub Push Handler
 
@@ -209,6 +277,8 @@ Use `eclipse-temurin:21-jre-alpine` runtime stage — see `docker` skill `refere
 // src/index.ts
 import Fastify from 'fastify';
 import { z } from 'zod';
+// Your processing: idempotent per messageId, rejects when the work was not done.
+import { handleOrder } from './handle-order.js';
 
 const PubSubMessageSchema = z.object({
   data: z.string(),           // base64-encoded
@@ -229,13 +299,19 @@ app.post('/', async (request, reply) => {
     request.log.error({ errors: result.error.issues }, 'Invalid Pub/Sub envelope');
     return reply.code(400).send({ error: 'Invalid envelope' });
   }
+  const { messageId, data } = result.data.message;
+  let payload: unknown;
   try {
-    const payload = JSON.parse(Buffer.from(result.data.message.data, 'base64').toString('utf-8'));
-    request.log.info({ messageId: result.data.message.messageId, payload });
-    // TODO: process payload
-    return reply.code(200).send({ status: 'ok' });
+    payload = JSON.parse(Buffer.from(data, 'base64').toString('utf-8'));
+  } catch {
+    request.log.warn({ messageId }, 'Pub/Sub payload is not JSON'); // the parse error quotes the payload
+    return reply.code(400).send({ error: 'Invalid payload' });
+  }
+  try {
+    await handleOrder(messageId, payload); // never log the payload
+    return reply.code(204).send(); // ack only after the work succeeded
   } catch (err) {
-    request.log.error(err, 'Failed to process Pub/Sub message');
+    request.log.error({ err, messageId }, 'Failed to process Pub/Sub message');
     return reply.code(500).send({ error: 'Processing failed' });
   }
 });
@@ -253,7 +329,7 @@ app.listen({ port, host: '0.0.0.0' }).catch((err) => {
 
 ### Dockerfile Reference
 
-Use `node:24-alpine` base — see `docker` skill `reference/dockerfiles.md` for the Node/TypeScript multi-stage template.
+Use the digest-pinned `node:26.13.1-alpine3.23@sha256:<index digest>` base — see `docker` skill `reference/dockerfiles.md` for the Node/TypeScript multi-stage template.
 
 ---
 
@@ -261,12 +337,12 @@ Use `node:24-alpine` base — see `docker` skill `reference/dockerfiles.md` for 
 
 | Scenario | HTTP Status | Effect |
 |----------|------------|--------|
-| Success | 200–299 | Message acknowledged, not retried |
-| Transient error | 500 | Message retried by Pub/Sub (up to retry policy limit) |
-| Poison pill / bad payload | 200 | Acknowledge to prevent infinite retry loop |
-| Invalid schema | 400 | GCP does NOT retry 4xx — message is dropped |
+| Processed (or deliberately discarded, with a log line saying so) | 102, 200, 201, 202, 204 | Acknowledged, not redelivered |
+| Processing error | 500 | Redelivered |
+| Invalid envelope or payload | 400 | Redelivered like any other non-ack; 4xx does not drop it |
 
-> Return 500 for processing errors you want retried. Return 200 for messages you explicitly want to discard.
+> Only those five codes acknowledge. A poison message is stopped by the subscription's dead-letter topic
+> (`--dead-letter-topic` with `--max-delivery-attempts`), which keeps it for inspection, not by returning success.
 
 ---
 
@@ -286,7 +362,11 @@ FUNCTION_URL=$(gcloud run services describe my-function --region us-central1 --f
 gcloud pubsub subscriptions create my-sub \
   --topic my-topic \
   --push-endpoint "$FUNCTION_URL/" \
-  --push-auth-service-account my-sa@$PROJECT_ID.iam.gserviceaccount.com
+  --push-auth-service-account my-sa@$PROJECT_ID.iam.gserviceaccount.com \
+  --dead-letter-topic my-topic-dlq \
+  --max-delivery-attempts 5
+# The topic my-topic-dlq must exist, with its own subscription; the Pub/Sub service agent needs
+# roles/pubsub.publisher on it and roles/pubsub.subscriber on my-sub.
 ```
 
 > For production, use the GitHub Actions workflow in `SKILL.md` — not `gcloud run deploy --source`.

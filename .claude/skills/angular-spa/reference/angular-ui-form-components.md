@@ -1,7 +1,11 @@
 # Angular UI Form Components
 
-Reusable Angular 21+ form components using daisyUI 5.5.5 + TailwindCSS 4.x.
+Reusable Angular 22+ form components using daisyUI 5.8.2 + Tailwind CSS 4.3.5.
 All components use standalone, OnPush, and signal-based APIs.
+
+> **Scope:** the form examples use typed reactive forms (`FormBuilder`, `ReactiveFormsModule`) and are for existing
+> reactive-forms code. New forms use Signal Forms (`@angular/forms/signals`, stable in v22) with `[formField]`:
+> `angular/references/signal-forms.md`.
 
 ---
 
@@ -11,22 +15,22 @@ All components use standalone, OnPush, and signal-based APIs.
 
 | Data Type | Component | daisyUI Class |
 |-----------|-----------|---------------|
-| Short text (<100 chars) | `input[type=text/email/password/url]` | `input input-bordered` |
-| Long text (>100 chars) | `textarea` | `textarea textarea-bordered` |
-| Numeric (integer/decimal) | `input[type=number]` | `input input-bordered` |
-| Currency | Composite: prefix `$` + `input[type=number]` | `input input-bordered` with `join` wrapper |
-| Date | `input[type=date]` | `input input-bordered` |
-| Time | `input[type=time]` | `input input-bordered` |
+| Short text (<100 chars) | `input[type=text/email/password/url]` | `input` |
+| Long text (>100 chars) | `textarea` | `textarea` |
+| Numeric (integer/decimal) | `input[type=number]` | `input` |
+| Currency | Composite: prefix `$` + `input[type=number]` | `input` with `join` wrapper |
+| Date | `input[type=date]` | `input` |
+| Time | `input[type=time]` | `input` |
 | Boolean (single toggle) | `input[type=checkbox]` | `checkbox` or `toggle` |
-| Single choice, 2–7 options | Radio group | `radio` inside `form-control` |
-| Single choice, 8–15 options | `select` | `select select-bordered` |
-| Single choice, >15 options | Autocomplete / combobox | `input input-bordered` + dropdown |
+| Single choice, 2–7 options | Radio group | `radio` inside `fieldset` |
+| Single choice, 8–15 options | `select` | `select` |
+| Single choice, >15 options | Autocomplete / combobox | `input` + dropdown |
 | Multiple choice, ≤8 options | Checkbox group | `checkbox` per option |
-| Multiple choice, >8 options | `select[multiple]` | `select select-bordered h-auto` |
-| File / media upload | `input[type=file]` | `file-input file-input-bordered` |
-| Structured (address, phone) | Composite inputs | Multiple `input input-bordered` in grid |
-| Credit card | Composite: number + expiry + CVV | `join` wrapper with `input input-bordered` |
-| Search | `input[type=search]` | `input input-bordered` with search icon |
+| Multiple choice, >8 options | `select[multiple]` | `select h-auto` |
+| File / media upload | `input[type=file]` | `file-input` |
+| Structured (address, phone) | Composite inputs | Multiple `input` in grid |
+| Credit card | Composite: number + expiry + CVV | `join` wrapper with `input` |
+| Search | `input[type=search]` | `input` with search icon |
 | Range / slider | `input[type=range]` | `range range-primary` |
 | Color | `input[type=color]` | Native color picker |
 
@@ -61,20 +65,16 @@ This prevents "angry forms" (showing errors before the user finishes typing) whi
 | **On Blur** | Standard data-entry forms (recommended default) | `fb.group({...}, { updateOn: 'blur' })` |
 | **On Change** | Real-time constraint enforcement (password strength) | `fb.group({...}, { updateOn: 'change' })` |
 | **Debounced** | Async validation (username availability check) | `updateOn: 'change'` + `debounceTime(300)` on `valueChanges` |
-| **Progressive** | Complex long forms where UX research matters | Start with blur; add `.valueChanges` listener after first error per field |
+| **Progressive** | Complex long forms where UX research matters | Default `updateOn: 'change'`; show a field's error only once it is `touched` |
 
 ### Progressive Enhancement Implementation
 
+No subscription is needed: validators already run on every change, so gate only the *display* on `touched`. Never call `updateValueAndValidity()` inside that control's own `valueChanges`: it emits again and recurses until the stack overflows.
+
 ```typescript
-// After the form group is touched (first submit attempt):
-// switch individual fields to live validation
-setupProgressiveValidation(): void {
-  Object.keys(this.form.controls).forEach(key => {
-    const ctrl = this.form.get(key)!;
-    ctrl.valueChanges.subscribe(() => {
-      if (ctrl.touched) ctrl.updateValueAndValidity();
-    });
-  });
+protected hasError(field: string): boolean {
+  const control = this.form.get(field);
+  return !!control && control.invalid && control.touched; // silent until first blur, then live
 }
 ```
 
@@ -103,54 +103,53 @@ setupProgressiveValidation(): void {
 
 ## Section D: Multi-Step Wizard Pattern
 
-Angular 21 signals-based wizard. Each step is a standalone component; the wizard orchestrates navigation and validates step-by-step.
+Angular 22 signals-based wizard. Each step is a standalone component; the wizard orchestrates navigation and validates step-by-step.
 
 ```typescript
 import {
-  Component, ChangeDetectionStrategy, signal, computed, inject
+  Component, signal, computed, inject
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 // Step 1 component
 @Component({
   selector: 'app-wizard-step-personal',
-  standalone: true,
   imports: [ReactiveFormsModule],
   template: `
     <div class="space-y-4">
       <h3 class="text-lg font-semibold">Personal Information</h3>
       <div [formGroup]="form" class="space-y-4">
-        <div class="form-control">
+        <div class="fieldset">
           <label class="label" for="firstName">
-            <span class="label-text">First Name <span class="text-error" aria-hidden="true">*</span></span>
+            <span>First Name <span class="text-error" aria-hidden="true">*</span></span>
           </label>
           <input id="firstName" type="text" formControlName="firstName"
-            class="input input-bordered"
+            class="input"
             [class.input-error]="hasError('firstName')"
             [attr.aria-invalid]="hasError('firstName')"
             [attr.aria-describedby]="hasError('firstName') ? 'firstName-error' : null"
             aria-required="true" />
           @if (hasError('firstName')) {
             <label class="label">
-              <span id="firstName-error" class="label-text-alt text-error" role="alert">
+              <span id="firstName-error" class="label text-error" role="alert">
                 {{ getError('firstName') }}
               </span>
             </label>
           }
         </div>
-        <div class="form-control">
+        <div class="fieldset">
           <label class="label" for="lastName">
-            <span class="label-text">Last Name <span class="text-error" aria-hidden="true">*</span></span>
+            <span>Last Name <span class="text-error" aria-hidden="true">*</span></span>
           </label>
           <input id="lastName" type="text" formControlName="lastName"
-            class="input input-bordered"
+            class="input"
             [class.input-error]="hasError('lastName')"
             [attr.aria-invalid]="hasError('lastName')"
             [attr.aria-describedby]="hasError('lastName') ? 'lastName-error' : null"
             aria-required="true" />
           @if (hasError('lastName')) {
             <label class="label">
-              <span id="lastName-error" class="label-text-alt text-error" role="alert">
+              <span id="lastName-error" class="label text-error" role="alert">
                 {{ getError('lastName') }}
               </span>
             </label>
@@ -159,7 +158,6 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
       </div>
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class WizardStepPersonalComponent {
   private readonly fb = inject(FormBuilder);
@@ -186,25 +184,24 @@ export class WizardStepPersonalComponent {
 // Step 2 component (contact)
 @Component({
   selector: 'app-wizard-step-contact',
-  standalone: true,
   imports: [ReactiveFormsModule],
   template: `
     <div class="space-y-4">
       <h3 class="text-lg font-semibold">Contact Details</h3>
       <div [formGroup]="form">
-        <div class="form-control">
+        <div class="fieldset">
           <label class="label" for="email">
-            <span class="label-text">Email <span class="text-error" aria-hidden="true">*</span></span>
+            <span>Email <span class="text-error" aria-hidden="true">*</span></span>
           </label>
           <input id="email" type="email" formControlName="email"
-            class="input input-bordered"
+            class="input"
             [class.input-error]="hasError('email')"
             [attr.aria-invalid]="hasError('email')"
             [attr.aria-describedby]="hasError('email') ? 'email-error' : null"
             aria-required="true" />
           @if (hasError('email')) {
             <label class="label">
-              <span id="email-error" class="label-text-alt text-error" role="alert">
+              <span id="email-error" class="label text-error" role="alert">
                 {{ getError('email') }}
               </span>
             </label>
@@ -213,7 +210,6 @@ export class WizardStepPersonalComponent {
       </div>
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class WizardStepContactComponent {
   private readonly fb = inject(FormBuilder);
@@ -239,7 +235,6 @@ export class WizardStepContactComponent {
 // Step 3 — Review (read-only summary, no form)
 @Component({
   selector: 'app-wizard-step-review',
-  standalone: true,
   template: `
     <div class="space-y-4">
       <h3 class="text-lg font-semibold">Review Your Information</h3>
@@ -253,7 +248,6 @@ export class WizardStepContactComponent {
       </div>
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class WizardStepReviewComponent {
   summaryEntries = input<{ label: string; value: string }[]>([]);
@@ -262,7 +256,6 @@ export class WizardStepReviewComponent {
 // Wizard orchestrator
 @Component({
   selector: 'app-multi-step-wizard',
-  standalone: true,
   imports: [
     WizardStepPersonalComponent,
     WizardStepContactComponent,
@@ -319,7 +312,6 @@ export class WizardStepReviewComponent {
       </div>
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class MultiStepWizardComponent {
   // ---- State signals ----
@@ -423,11 +415,11 @@ protected onSubmit(): void {
   [attr.aria-invalid]="hasError('email')"
   [attr.aria-describedby]="hasError('email') ? 'email-error' : null"
   aria-required="true"
-  class="input input-bordered" />
+  class="input" />
 
 <!-- role="alert" triggers immediate screen reader announcement -->
 @if (hasError('email')) {
-  <span id="email-error" class="label-text-alt text-error" role="alert">
+  <span id="email-error" class="label text-error" role="alert">
     Email must include @ symbol (e.g., name@example.com)
   </span>
 }
@@ -444,7 +436,7 @@ Two patterns depending on file destination:
 | **Direct multipart POST** | Files ≤ 10 MB, backend stores or processes the file |
 | **GCS presigned URL** | Files > 10 MB, or you want to bypass server bandwidth — backend issues URL, client uploads directly to GCS |
 
-See `docs/workflows/file-uploads.md` for backend presigned URL endpoint implementations (NestJS, FastAPI, Spring Boot).
+Backend presigned-URL + confirm endpoints: FastAPI `python-dev/reference/fastapi-auth-security.md` §12, NestJS `nestjs-api/reference/nestjs-rest-upload-errors.md` §5, Spring `java-spring-api/reference/spring-boot-rest-service-guide.md` (Direct-to-Storage Uploads); bucket CORS and IAM in `gcp-cloud-run/SKILL.md`.
 
 ---
 
@@ -452,7 +444,7 @@ See `docs/workflows/file-uploads.md` for backend presigned URL endpoint implemen
 
 ```typescript
 import {
-  Component, ChangeDetectionStrategy, signal, computed, inject
+  Component, signal, computed, inject
 } from '@angular/core';
 import { HttpClient, HttpEventType, HttpErrorResponse } from '@angular/common/http';
 
@@ -464,12 +456,11 @@ const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
 @Component({
   selector: 'app-file-upload',
-  standalone: true,
   template: `
-    <div class="form-control w-full space-y-3">
+    <div class="fieldset w-full space-y-3">
       <label class="label" for="file-input">
-        <span class="label-text font-medium">Upload File</span>
-        <span class="label-text-alt text-base-content/60">JPEG, PNG, WebP, PDF — max 10 MB</span>
+        <span class="font-medium">Upload File</span>
+        <span class="label text-base-content/60">JPEG, PNG, WebP, PDF — max 10 MB</span>
       </label>
 
       <!-- File picker -->
@@ -477,7 +468,7 @@ const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
         id="file-input"
         type="file"
         accept=".jpg,.jpeg,.png,.webp,.pdf"
-        class="file-input file-input-bordered w-full"
+        class="file-input w-full"
         [class.file-input-error]="state() === 'error'"
         [disabled]="state() === 'uploading'"
         (change)="onFileSelected($event)"
@@ -540,7 +531,6 @@ const MAX_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
       </button>
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class FileUploadComponent {
   private readonly http = inject(HttpClient);
@@ -596,7 +586,7 @@ export class FileUploadComponent {
     this.progress.set(0);
 
     this.http.post<{ url: string }>('/api/upload', form, {
-      reportProgress: true,
+      reportUploadProgress: true,
       observe: 'events'
     }).subscribe({
       next: (event) => {
@@ -623,35 +613,35 @@ export class FileUploadComponent {
 ```
 Flow:
 1. Client requests presigned URL from your backend  POST /api/upload/presigned-url
-2. Backend generates GCS signed URL with 15-min expiry, returns { uploadUrl, objectKey }
-3. Client PUTs file directly to GCS using uploadUrl  (no backend bandwidth used)
+2. Backend generates GCS signed URL with 15-min expiry, returns { uploadUrl, uploadHeaders, objectKey }
+3. Client PUTs file to GCS using uploadUrl + uploadHeaders  (no backend bandwidth used)
 4. Client notifies backend of completion             POST /api/upload/confirm
 ```
 
 ```typescript
 import {
-  Component, ChangeDetectionStrategy, signal, computed, inject
+  Component, signal, computed, inject
 } from '@angular/core';
-import { HttpClient, HttpEventType, HttpErrorResponse, HttpRequest } from '@angular/common/http';
+import { HttpClient, HttpEventType, HttpErrorResponse, HttpHeaders, HttpRequest } from '@angular/common/http';
 
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4'];
-const MAX_SIZE_BYTES = 500 * 1024 * 1024; // 500 MB
+const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_SIZE_BYTES = 100 * 1024 * 1024; // 100 MB — keep in step with the server limit
 
 interface PresignedUrlResponse {
   uploadUrl: string;   // GCS signed URL — PUT directly to this
+  uploadHeaders: Record<string, string>; // signed headers — send exactly these on the PUT
   objectKey: string;   // GCS object path — send back on confirm
   expiresAt: string;   // ISO timestamp — warn user if upload stalls
 }
 
 @Component({
   selector: 'app-gcs-upload',
-  standalone: true,
   template: `
     <div class="space-y-4">
       <input
         type="file"
-        accept=".jpg,.jpeg,.png,.webp,.mp4"
-        class="file-input file-input-bordered w-full"
+        accept=".jpg,.jpeg,.png,.webp"
+        class="file-input w-full"
         [disabled]="state() === 'uploading'"
         (change)="onFileSelected($event)"
       />
@@ -689,7 +679,6 @@ interface PresignedUrlResponse {
       </button>
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class GcsUploadComponent {
   private readonly http = inject(HttpClient);
@@ -723,7 +712,7 @@ export class GcsUploadComponent {
       return;
     }
     if (file.size > MAX_SIZE_BYTES) {
-      this.validationError.set(`File exceeds 500 MB limit.`);
+      this.validationError.set(`File exceeds 100 MB limit.`);
       return;
     }
     this.selectedFile.set(file);
@@ -742,12 +731,12 @@ export class GcsUploadComponent {
       contentType: file.type,
       size: file.size
     }).subscribe({
-      next: ({ uploadUrl, objectKey }) => {
+      next: ({ uploadUrl, uploadHeaders, objectKey }) => {
         this.state.set('uploading');
         // Step 2: PUT directly to GCS — no backend bandwidth used
         const req = new HttpRequest('PUT', uploadUrl, file, {
-          headers: { 'Content-Type': file.type },
-          reportProgress: true
+          headers: new HttpHeaders(uploadHeaders),
+          reportUploadProgress: true
         });
         this.http.request(req).subscribe({
           next: (event) => {
@@ -781,8 +770,11 @@ export class GcsUploadComponent {
 ```
 
 **Key rules:**
-- `reportProgress: true` + `observe: 'events'` on the `HttpRequest` enables `HttpEventType.UploadProgress`
-- For GCS PUT: set `Content-Type` header to match what was used when generating the signed URL — mismatch causes 403
+- `reportUploadProgress: true` (+ `observe: 'events'` on `HttpClient` calls) enables `HttpEventType.UploadProgress`.
+  `reportProgress` is deprecated in v22. The default v22 backend is `FetchBackend`, which cannot report
+  upload progress and **throws** when `reportUploadProgress` is set: an app with upload progress must
+  register `provideHttpClient(withXhr())` (browser only; XHR on the server is deprecated).
+- For GCS PUT: send exactly the `uploadHeaders` the server returned (content type and signed size range) — a missing or different header causes 403
 - Client-side type/size validation is UX only — the backend endpoint MUST also validate both before issuing a presigned URL
 - Never log or store the presigned URL — it is a credential valid for 15 minutes
 
@@ -795,49 +787,41 @@ export class GcsUploadComponent {
 ## Form Field Component
 
 ```typescript
-import { Component, ChangeDetectionStrategy, input, computed } from '@angular/core';
+import { Component, input } from '@angular/core';
 
 @Component({
   selector: 'app-form-field',
 
   template: `
-    <div class="form-control w-full">
+    <div class="fieldset w-full">
       <label class="label" [for]="inputId()">
-        <span class="label-text">
+        <span>
           {{ label() }}
           @if (required()) {
             <span class="text-error ml-1" aria-hidden="true">*</span>
           }
         </span>
         @if (labelAlt()) {
-          <span class="label-text-alt">{{ labelAlt() }}</span>
+          <span class="label">{{ labelAlt() }}</span>
         }
       </label>
       <ng-content></ng-content>
       @if (errorMessage()) {
-        <label class="label">
-          <span class="label-text-alt text-error" role="alert">{{ errorMessage() }}</span>
-        </label>
-      }
-      @if (hint() && !errorMessage()) {
-        <label class="label">
-          <span class="label-text-alt text-base-content/60">{{ hint() }}</span>
-        </label>
+        <p class="label text-error" role="alert" [id]="inputId() + '-error'">{{ errorMessage() }}</p>
+      } @else if (hint()) {
+        <p class="label text-base-content/60" [id]="inputId() + '-hint'">{{ hint() }}</p>
       }
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class FormFieldComponent {
+  /** Must equal the projected control's `id`; error and hint get `<id>-error` / `<id>-hint`. */
+  inputId = input.required<string>();
   label = input.required<string>();
   hint = input<string>('');
   labelAlt = input<string>('');
   required = input<boolean>(false);
   errorMessage = input<string | null>(null);
-
-  protected readonly inputId = computed(() =>
-    `field-${this.label().toLowerCase().replace(/\s+/g, '-')}-${Math.random().toString(36).slice(2, 9)}`
-  );
 }
 ```
 
@@ -845,7 +829,7 @@ export class FormFieldComponent {
 
 ```typescript
 import {
-  Component, ChangeDetectionStrategy, signal, inject
+  Component, signal, inject
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { FormFieldComponent } from './form-field.component';
@@ -856,19 +840,22 @@ import { FormFieldComponent } from './form-field.component';
   imports: [ReactiveFormsModule, FormFieldComponent],
   template: `
     <form [formGroup]="form" (ngSubmit)="onSubmit()" class="space-y-4">
-      <app-form-field label="Full Name" [required]="true" [errorMessage]="getError('name')">
-        <input type="text" formControlName="name"
-          class="input input-bordered w-full" [class.input-error]="hasError('name')" />
+      <app-form-field inputId="contact-name" label="Full Name" [required]="true" [errorMessage]="getError('name')">
+        <input type="text" id="contact-name" formControlName="name"
+          [attr.aria-describedby]="hasError('name') ? 'contact-name-error' : null"
+          class="input w-full" [class.input-error]="hasError('name')" />
       </app-form-field>
 
-      <app-form-field label="Email" [required]="true" [errorMessage]="getError('email')">
-        <input type="email" formControlName="email"
-          class="input input-bordered w-full" [class.input-error]="hasError('email')" />
+      <app-form-field inputId="contact-email" label="Email" [required]="true" [errorMessage]="getError('email')">
+        <input type="email" id="contact-email" formControlName="email"
+          [attr.aria-describedby]="hasError('email') ? 'contact-email-error' : null"
+          class="input w-full" [class.input-error]="hasError('email')" />
       </app-form-field>
 
-      <app-form-field label="Message" [required]="true" [errorMessage]="getError('message')" labelAlt="Max 500 chars">
-        <textarea formControlName="message"
-          class="textarea textarea-bordered w-full h-32" [class.textarea-error]="hasError('message')"></textarea>
+      <app-form-field inputId="contact-message" label="Message" [required]="true" [errorMessage]="getError('message')" labelAlt="Max 500 chars">
+        <textarea id="contact-message" formControlName="message"
+          [attr.aria-describedby]="hasError('message') ? 'contact-message-error' : null"
+          class="textarea w-full h-32" [class.textarea-error]="hasError('message')"></textarea>
       </app-form-field>
 
       <div class="flex justify-end gap-2 pt-4">
@@ -880,7 +867,6 @@ import { FormFieldComponent } from './form-field.component';
       </div>
     </form>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class ContactFormComponent {
   private readonly fb = inject(FormBuilder);

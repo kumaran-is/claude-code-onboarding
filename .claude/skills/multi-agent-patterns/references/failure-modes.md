@@ -1,5 +1,7 @@
 # Failure Modes and Mitigations
 
+Team and task tool names below apply only where the session offers them; otherwise use plain sub-agents and a written checklist.
+
 Common failure patterns in multi-agent systems with concrete mitigations. Load when debugging or designing resilience.
 
 ---

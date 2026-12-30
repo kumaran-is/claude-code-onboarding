@@ -31,15 +31,29 @@ service cloud.firestore {
 
     // User profiles — users can only read/write their own
     match /users/{userId} {
-      allow read, update, delete: if request.auth.uid == userId;
-      allow create: if request.auth.uid == userId;
+      allow read, delete: if request.auth.uid == userId;
+      // Allowlist client-writable fields: roles, plans and flags are written by the Admin SDK only
+      allow create: if request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['displayName', 'photoUrl']);
+      allow update: if request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoUrl']);
     }
 
     // User-owned collections — scoped by userId field
     match /orders/{orderId} {
       allow read: if isAuth() && isOwner();
-      allow create: if isAuth() && isCreatingOwned();
-      allow update: if isAuth() && isOwner();
+      // The ONLY create rule for this path: ownership and shape validation together
+      allow create: if isAuth()
+        && isCreatingOwned()
+        && request.resource.data.keys().hasAll(['userId', 'amount', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['userId', 'amount', 'status', 'createdAt', 'note'])
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.status == 'pending';
+      // Owner cannot be reassigned; amount and status are server-only
+      allow update: if isAuth() && isOwner()
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['note']);
       allow delete: if false; // Soft-delete only
     }
 
@@ -71,20 +85,27 @@ service cloud.firestore {
 | Missing `userId` check on user-owned data | IDOR vulnerability — users can access each other's records |
 | No default deny rule | New collections are open by default |
 | `allow delete: if true;` on user data | Malicious user can delete others' data |
+| `allow update` checks only `resource.data.userId` | The caller can rewrite `userId` (or a role, status or price field) to anything: owner check passes on the old document. Pin it: `request.resource.data.userId == resource.data.userId`, and allowlist editable fields with `request.resource.data.diff(resource.data).affectedKeys().hasOnly([...])` |
+| `allow read` used where `list` matters | `read` = `get` + `list`: a rule that is safe for one document id can expose a whole collection to a query. Rules are not filters: a query must carry the same constraint (`where('userId', '==', uid)`) or it is denied, and the rule must require it |
+| Server-only fields writable from clients | Counters, approvals, payment state and notification recipients belong to the Admin SDK (which bypasses rules); deny client writes to them with `!affectedKeys().hasAny([...])` |
+
+### Red-team the rules in the emulator (required for any rules change)
+
+Write one denial test per attack, run against the Firestore emulator with `@firebase/rules-unit-testing` (modular API: `initializeTestEnvironment`, `authenticatedContext`, `unauthenticatedContext`, `withSecurityRulesDisabled` for seeding, `assertFails` / `assertSucceeds`; source: firebase.google.com/docs/rules/unit-tests, checked 2026-11-24). Minimum set per user-owned collection:
+
+1. unauthenticated get, list and write → `assertFails`;
+2. user B gets, lists, updates and deletes user A's document → `assertFails`;
+3. user A updates their own document but changes `userId` (ownership transfer) or a server-only field → `assertFails`;
+4. user A creates a document with `userId` = B → `assertFails`;
+5. an unscoped `list` query on the collection → `assertFails`; the same query with `where('userId','==','alice')` → `assertSucceeds` (positive control: proves the rules load and the emulator is reachable).
+
+Seed with `withSecurityRulesDisabled`, clear data between tests (`clearFirestore()`), and use a `demo-` project id so nothing can reach production. A suite with only `assertSucceeds` proves nothing about access control.
 
 ### Validation Rules
 
-```javascript
-// Validate data shape on write
-match /orders/{orderId} {
-  allow create: if isAuth()
-    && isCreatingOwned()
-    && request.resource.data.keys().hasAll(['userId', 'amount', 'status', 'createdAt'])
-    && request.resource.data.amount is number
-    && request.resource.data.amount > 0
-    && request.resource.data.status == 'pending';
-}
-```
+Put shape validation inside the one `allow` rule for that operation and path, as the base template does. Never add a
+second, stricter `match` or `allow` beside a broader one: access is granted if **any** matching condition is true, so
+the stricter rule would validate nothing.
 
 ## Cloud Storage (GCS) — Signed URLs
 
@@ -118,6 +139,8 @@ export class StorageService {
       action: 'write',
       expires: Date.now() + 15 * 60 * 1000, // 15 minutes
       contentType,
+      // 10 MB cap enforced by Cloud Storage; the client must send this header on the PUT
+      extensionHeaders: { 'x-goog-content-length-range': '0,10485760' },
     });
     this.logger.log(`Upload URL generated for user ${userId}: ${objectPath}`);
     return url;
@@ -157,7 +180,10 @@ public class StorageService {
             .build();
         URL url = storage.signUrl(blobInfo, 15, TimeUnit.MINUTES,
             Storage.SignUrlOption.httpMethod(HttpMethod.PUT),
-            Storage.SignUrlOption.withV4Signature());
+            Storage.SignUrlOption.withV4Signature(),
+            // 10 MB cap enforced by Cloud Storage; the client must send both headers on the PUT
+            Storage.SignUrlOption.withExtHeaders(Map.of(
+                "Content-Type", contentType, "x-goog-content-length-range", "0,10485760")));
         log.info("Upload URL generated for user {}: {}", userId, objectPath);
         return url.toString();
     }
@@ -192,6 +218,8 @@ service firebase.storage {
 ## Checklist
 
 - [ ] Firestore rules enforce `request.auth.uid == resource.data.userId` on user-owned collections
+- [ ] Updates pin the owner field and allowlist editable fields (`affectedKeys().hasOnly`); server-only fields are not client-writable
+- [ ] Emulator red-team suite (5 denial cases above + 1 positive control) passes for every changed rule
 - [ ] Default deny rule exists (`allow read, write: if false;` on `/{document=**}`)
 - [ ] No blanket `allow read, write: if true;` rules in production
 - [ ] GCS buckets are NOT publicly accessible

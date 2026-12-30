@@ -14,7 +14,7 @@ Read first:
 - Use `uv` for Python project/dependency management.
 - Do not manually author `pyproject.toml` or `uv.lock`; let `uv` generate/update them.
 - Use this backend install set:
-  - `uv add fastapi 'uvicorn[standard]' weaviate-client weaviate-agents pydantic-settings sse-starlette python-dotenv`
+  - `uv add fastapi==0.165.0 'uvicorn[standard]==0.54.0' weaviate-client==4.24.1 weaviate-agents==1.9.1 pydantic-settings==2.16.3 sse-starlette==3.7.1 python-dotenv==1.2.4`
 - If `uv` not available, create a `requirements.txt` for pip installation
 - Depending on user request: consider combining this app with the Data Explorer.
   - If the user explicitly only wants chatbot, create this app independently
@@ -30,7 +30,7 @@ Project bootstrap:
 uv init chatbot
 cd chatbot
 uv venv
-uv add fastapi 'uvicorn[standard]' weaviate-client weaviate-agents pydantic-settings sse-starlette python-dotenv
+uv add fastapi==0.165.0 'uvicorn[standard]==0.54.0' weaviate-client==4.24.1 weaviate-agents==1.9.1 pydantic-settings==2.16.3 sse-starlette==3.7.1 python-dotenv==1.2.4
 ```
 
 ### Workflow Contract
@@ -75,6 +75,8 @@ Keep these boundaries:
 - FastAPI async app with lifespan.
 - Async Weaviate client initialized in lifespan and closed on shutdown.
 - Query Agent service layer (`ask` + `ask_stream`).
+- Authentication: `/chat` and `/chat/stream` require a verified principal (they read your data and are billed); rate-limit them. Only a loopback-only local demo may skip this, and it must say so.
+- Collections come from the server's `COLLECTIONS` allowlist, never from the request. Multi-tenant collections: scope the agent to the principal's tenant (`QueryAgentCollectionConfig(name=..., tenant=principal.tenant_id)`), never a tenant sent by the client.
 - For async FastAPI backends, use `AsyncQueryAgent` (not `QueryAgent`) so `await agent.ask(...)` and `async for ... in agent.ask_stream(...)` work correctly.
 - Endpoints:
   - `GET /health`

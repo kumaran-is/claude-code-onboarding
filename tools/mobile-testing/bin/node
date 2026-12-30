@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Toolkit-managed Node.js resolver for Mobile Next MCP and Mobilewright.
+# Reads the repo .nvmrc pin. Does not hardcode a username-specific absolute path.
+# Prepends the resolved Node bin dir to PATH so #!/usr/bin/env node children
+# (mobilecli, MCP helpers) do not pick up Hermes Node 22 from a GUI-launched host.
+set -euo pipefail
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)"
+NVMRC="$ROOT/.nvmrc"
+if [ ! -f "$NVMRC" ]; then
+  echo "toolkit node launcher: missing $NVMRC" >&2
+  exit 127
+fi
+WANTED="$(tr -d ' \t\r\n' < "$NVMRC")"
+if [ -z "$WANTED" ]; then
+  echo "toolkit node launcher: empty .nvmrc" >&2
+  exit 127
+fi
+
+candidates=()
+if [ -n "${NVM_DIR:-}" ]; then
+  candidates+=("$NVM_DIR/versions/node/v${WANTED}/bin/node")
+fi
+if [ -n "${HOME:-}" ]; then
+  candidates+=("${HOME}/.nvm/versions/node/v${WANTED}/bin/node")
+  candidates+=("${HOME}/.fnm/node-versions/v${WANTED}/installation/bin/node")
+  candidates+=("${HOME}/.volta/tools/image/node/${WANTED}/bin/node")
+  candidates+=("${HOME}/.asdf/installs/nodejs/${WANTED}/bin/node")
+  candidates+=("${HOME}/.local/share/mise/installs/node/${WANTED}/bin/node")
+fi
+
+NODE_BIN=""
+for c in "${candidates[@]}"; do
+  if [ -x "$c" ]; then
+    NODE_BIN="$c"
+    break
+  fi
+done
+
+if [ -z "$NODE_BIN" ] && command -v node >/dev/null 2>&1; then
+  PATH_NODE="$(command -v node)"
+  VER="$("$PATH_NODE" -p 'process.versions.node' 2>/dev/null || true)"
+  if [ "$VER" = "$WANTED" ]; then
+    NODE_BIN="$PATH_NODE"
+  fi
+fi
+
+if [ -z "$NODE_BIN" ]; then
+  echo "toolkit node launcher: Node.js ${WANTED} not found via nvm/fnm/volta/asdf/mise or PATH." >&2
+  echo "Install that version with the project version manager. Do not use Hermes Node 22 or Homebrew node for MCP." >&2
+  exit 127
+fi
+
+export PATH="$(dirname -- "$NODE_BIN"):${PATH:-/usr/bin:/bin:/usr/sbin:/sbin}"
+exec "$NODE_BIN" "$@"

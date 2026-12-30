@@ -7,14 +7,11 @@ Define data integrity rules and relationship patterns to prevent invalid data at
 ## Primary Keys
 
 ```sql
--- Auto-increment (simple, sequential)
-id INT AUTO_INCREMENT PRIMARY KEY
+-- Identity (simple, sequential)
+id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY
 
--- UUID (distributed systems, no sequential exposure)
-id CHAR(36) PRIMARY KEY DEFAULT (UUID())
-
--- BIGINT auto-increment (large scale)
-id BIGINT AUTO_INCREMENT PRIMARY KEY
+-- Time-ordered UUID (distributed systems; uuidv7() is built in from PostgreSQL 18)
+id uuid PRIMARY KEY DEFAULT uuidv7()
 
 -- Composite (junction tables)
 PRIMARY KEY (student_id, course_id)
@@ -24,10 +21,9 @@ PRIMARY KEY (student_id, course_id)
 
 | Strategy | Best For | Trade-off |
 |----------|----------|-----------|
-| INT AUTO_INCREMENT | Small-medium apps, single DB | Sequential, guessable |
-| BIGINT AUTO_INCREMENT | Large scale, single DB | 8 bytes vs 4 |
-| UUID | Distributed systems, microservices | Larger, random (index fragmentation) |
-| UUIDv7 | Distributed + sorted inserts | Newer standard, less tooling |
+| bigint identity | Single database | Sequential, guessable |
+| uuidv7() | Distributed systems, sorted inserts | 16 bytes; reveals creation time |
+| gen_random_uuid() (v4) | Ids that must not reveal time | Random inserts fragment the index |
 
 ---
 
@@ -60,7 +56,7 @@ FOREIGN KEY (customer_id) REFERENCES customers(id)
 
 ```sql
 -- Single column unique
-email VARCHAR(255) UNIQUE NOT NULL
+email text UNIQUE NOT NULL
 
 -- Composite unique (combination must be unique)
 UNIQUE (student_id, course_id)
@@ -70,6 +66,10 @@ CREATE UNIQUE INDEX idx_active_email ON users(email)
 WHERE is_active = true;
 ```
 
+Partitioned tables: a unique constraint or index must include the partition key (verified on PostgreSQL 16: `unique constraint on partitioned table must include all partitioning columns`),
+and a foreign key to a partitioned table must reference the full primary key including the partition key (a single-column FK failed with "no unique constraint matching given keys").
+Take the partition-key value from the loaded parent row; for replay/idempotency keys use a small side table instead of a unique index on the partitioned table.
+
 ### CHECK
 
 ```sql
@@ -78,7 +78,7 @@ price DECIMAL(10,2) CHECK (price >= 0)
 discount INT CHECK (discount BETWEEN 0 AND 100)
 
 -- Enum-like constraint
-status VARCHAR(20) CHECK (status IN ('active', 'inactive', 'suspended'))
+status text CHECK (status IN ('active', 'inactive', 'suspended'))
 
 -- Cross-column constraint
 CHECK (end_date > start_date)
@@ -88,24 +88,24 @@ CHECK (end_date > start_date)
 
 ```sql
 -- Required fields
-name VARCHAR(100) NOT NULL
-email VARCHAR(255) NOT NULL
+name text NOT NULL
+email text NOT NULL
 
 -- With default
 is_active BOOLEAN NOT NULL DEFAULT TRUE
-created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+created_at timestamptz NOT NULL DEFAULT now()
 ```
 
 ### DEFAULT
 
 ```sql
 -- Static defaults
-status VARCHAR(20) DEFAULT 'pending'
+status text DEFAULT 'pending'
 is_active BOOLEAN DEFAULT TRUE
 
 -- Dynamic defaults
-created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-id CHAR(36) DEFAULT (UUID())
+created_at timestamptz DEFAULT now()
+id uuid DEFAULT uuidv7()
 ```
 
 ---
@@ -138,7 +138,7 @@ Use a junction (join) table with composite primary key.
 CREATE TABLE enrollments (
   student_id INT REFERENCES students(id) ON DELETE CASCADE,
   course_id INT REFERENCES courses(id) ON DELETE CASCADE,
-  enrolled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  enrolled_at timestamptz DEFAULT now(),
   PRIMARY KEY (student_id, course_id)
 );
 ```
@@ -152,13 +152,13 @@ A table that references itself for hierarchical data.
 ```sql
 CREATE TABLE employees (
   id INT PRIMARY KEY,
-  name VARCHAR(100) NOT NULL,
+  name text NOT NULL,
   manager_id INT REFERENCES employees(id)
 );
 
 CREATE TABLE categories (
   id INT PRIMARY KEY,
-  name VARCHAR(100) NOT NULL,
+  name text NOT NULL,
   parent_id INT REFERENCES categories(id)
 );
 ```
@@ -184,7 +184,7 @@ CREATE TABLE comments (
 CREATE TABLE comments (
   id INT PRIMARY KEY,
   content TEXT NOT NULL,
-  commentable_type VARCHAR(50) NOT NULL,
+  commentable_type text NOT NULL,
   commentable_id INT NOT NULL
 );
 ```

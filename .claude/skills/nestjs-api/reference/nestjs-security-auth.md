@@ -1,6 +1,6 @@
 # NestJS Security — Authentication & Authorization
 
-Enterprise authentication patterns for NestJS 11.x with JWT, bcrypt, and rate limiting.
+Enterprise authentication patterns for NestJS 12.x with JWT, bcrypt, and rate limiting.
 
 ## Redirect URL Validation
 
@@ -18,9 +18,9 @@ export class SafeRedirectService {
   private readonly allowedHosts: Set<string>;
 
   constructor(private readonly config: ConfigService) {
-    // Load allowed redirect hosts from config
+    // Allowed redirect hosts: ALLOWED_REDIRECT_HOSTS: z.string().default('') in src/config/env.ts (empty = none allowed)
     this.allowedHosts = new Set(
-      this.config.get<string>('ALLOWED_REDIRECT_HOSTS', '')
+      this.config.getOrThrow<string>('ALLOWED_REDIRECT_HOSTS')
         .split(',')
         .filter(Boolean)
         .map((h) => h.trim().toLowerCase()),
@@ -32,9 +32,16 @@ export class SafeRedirectService {
    * Returns the URL if safe, throws if not.
    */
   validateRedirectUrl(redirectUrl: string): string {
-    // Allow relative paths (they stay on the same origin)
-    if (redirectUrl.startsWith('/') && !redirectUrl.startsWith('//')) {
-      return redirectUrl;
+    // Relative paths: resolve as a browser would, then require the same origin. A prefix check is not enough:
+    // `/\evil.com` and `/<tab>/evil.com` both resolve to another host.
+    if (redirectUrl.startsWith('/')) {
+      const base = 'https://base.invalid';
+      const resolved = new URL(redirectUrl, base);
+      // `/.//evil.com` keeps the origin but normalizes to a protocol-relative path.
+      if (resolved.origin !== base || resolved.pathname.startsWith('//')) {
+        throw new BadRequestException('Invalid redirect URL');
+      }
+      return `${resolved.pathname}${resolved.search}${resolved.hash}`;
     }
 
     try {
@@ -60,16 +67,18 @@ export class SafeRedirectService {
 ### Usage in Auth Controller
 
 ```typescript
+// LoginSchema = z.strictObject({ email: z.email(), password: z.string().min(1).max(256) })
+// LoginQuerySchema = z.strictObject({ redirect: z.string().max(2048).optional() })
 @Post('login')
 async login(
-  @Body() dto: LoginDto,
-  @Query('redirect') redirect?: string,
+  @Body({ schema: LoginSchema }) dto: Login,
+  @Query({ schema: LoginQuerySchema }) query: LoginQuery,
 ) {
   const tokens = await this.authService.login(dto);
 
   // Validate redirect URL if provided
-  const safeRedirect = redirect
-    ? this.safeRedirectService.validateRedirectUrl(redirect)
+  const safeRedirect = query.redirect
+    ? this.safeRedirectService.validateRedirectUrl(query.redirect)
     : '/dashboard';
 
   return { ...tokens, redirectTo: safeRedirect };
@@ -87,6 +96,15 @@ async login(
 
 ## JWT Security Best Practices
 
+**Verifying tokens from an identity provider (OIDC/JWKS)** — the default for APIs — is covered by the runtime-verified
+`TokenVerifier` + global `JwtAuthGuard` in `nestjs-production-baseline.md` (`jose` 6, pinned algorithms, issuer,
+audience, required `tenant_id`; negative tests for wrong key, audience, issuer, expiry and HS256). Use the
+passport strategy below only when this service issues its own RS256 tokens.
+
+**Fail closed on configuration.** `passport-jwt` passes `audience`/`issuer` to `jsonwebtoken`, which checks them only when
+the option is truthy (`jsonwebtoken` 9 `verify.js`: `if (options.audience)`). `configService.get('JWT_AUDIENCE')` returning
+`undefined` therefore disables the audience check silently. Read every verification input with `getOrThrow`.
+
 ### Installation
 
 ```bash
@@ -102,8 +120,8 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
-import { readFileSync } from 'fs';
-import { RedisService } from '@/common/redis/redis.service';
+import { readFileSync } from 'node:fs';
+import { RedisService } from '@/common/redis/redis.service.js';
 
 interface JwtPayload {
   sub: string;
@@ -123,13 +141,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: readFileSync(
-        configService.get<string>('JWT_PUBLIC_KEY_PATH'),
-        'utf8',
-      ),
-      algorithms: ['RS256'], // Use RS256 instead of HS256
-      audience: configService.get<string>('JWT_AUDIENCE'),
-      issuer: configService.get<string>('JWT_ISSUER'),
+      secretOrKey: readFileSync(configService.getOrThrow<string>('JWT_PUBLIC_KEY_PATH'), 'utf8'),
+      algorithms: ['RS256'], // pinned: never accept HS* with an asymmetric public key
+      // getOrThrow: an undefined audience/issuer would silently skip the check
+      audience: configService.getOrThrow<string>('JWT_AUDIENCE'),
+      issuer: configService.getOrThrow<string>('JWT_ISSUER'),
     });
   }
 
@@ -158,8 +174,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { readFileSync } from 'fs';
-import { RedisService } from '@/common/redis/redis.service';
+import { readFileSync } from 'node:fs';
+import { RedisService } from '@/common/redis/redis.service.js';
 
 @Injectable()
 export class TokenService {
@@ -173,13 +189,13 @@ export class TokenService {
     const payload = {
       sub: userId,
       email,
-      aud: this.configService.get<string>('JWT_AUDIENCE'),
-      iss: this.configService.get<string>('JWT_ISSUER'),
+      aud: this.configService.getOrThrow<string>('JWT_AUDIENCE'),
+      iss: this.configService.getOrThrow<string>('JWT_ISSUER'),
     };
 
     return this.jwtService.sign(payload, {
       privateKey: readFileSync(
-        this.configService.get<string>('JWT_PRIVATE_KEY_PATH'),
+        this.configService.getOrThrow<string>('JWT_PRIVATE_KEY_PATH'),
         'utf8',
       ),
       algorithm: 'RS256',
@@ -192,7 +208,7 @@ export class TokenService {
       { sub: userId },
       {
         privateKey: readFileSync(
-          this.configService.get<string>('JWT_PRIVATE_KEY_PATH'),
+          this.configService.getOrThrow<string>('JWT_PRIVATE_KEY_PATH'),
           'utf8',
         ),
         algorithm: 'RS256',
@@ -242,16 +258,17 @@ import { Throttle } from '@nestjs/throttler';
 
 @Controller('auth')
 export class AuthController {
-  // Stricter rate limiting: 5 requests per 15 minutes
-  @Throttle({ default: { limit: 5, ttl: 900000 } })
+  // Stricter rate limiting: 5 requests per 15 minutes. The key is the configured throttler name (`ip`,
+  // nestjs-rate-limiting.md): an unknown name such as `default` is silently ignored. Test that attempt 6 gets 429.
+  @Throttle({ ip: { limit: 5, ttl: 900000 } })
   @Post('login')
-  async login(@Body() loginDto: LoginDto) {
+  async login(@Body({ schema: LoginSchema }) loginDto: Login) {
     // Login logic
   }
 
-  @Throttle({ default: { limit: 3, ttl: 3600000 } }) // 3 per hour
+  @Throttle({ ip: { limit: 3, ttl: 3600000 } }) // 3 per hour
   @Post('forgot-password')
-  async forgotPassword(@Body() forgotPasswordDto: ForgotPasswordDto) {
+  async forgotPassword(@Body({ schema: ForgotPasswordSchema }) forgotPasswordDto: ForgotPassword) {
     // Forgot password logic
   }
 }
@@ -265,98 +282,45 @@ export class AuthController {
 npm install @nestjs/throttler
 ```
 
-### Multi-Tier Rate Limiting
+### Multi-Tier Rate Limiting and Custom Tracking
 
-```typescript
-// src/common/throttler/throttler.config.ts
-import { ThrottlerModuleOptions } from '@nestjs/throttler';
-import { ConfigService } from '@nestjs/config';
+Verified configuration (NestJS 12.6.0 + Fastify, `@nestjs/throttler` 6.8.0, 2026-11-24): see `nestjs-production-baseline.md`
+and `nestjs-rate-limiting.md`. Corrections to older guidance:
 
-export const getThrottlerConfig = (
-  configService: ConfigService,
-): ThrottlerModuleOptions => ({
-  throttlers: [
-    {
-      name: 'short',
-      ttl: 1000, // 1 second
-      limit: 10, // 10 requests per second
-    },
-    {
-      name: 'medium',
-      ttl: 60000, // 1 minute
-      limit: 100, // 100 requests per minute
-    },
-    {
-      name: 'long',
-      ttl: 3600000, // 1 hour
-      limit: 1000, // 1000 requests per hour
-    },
-  ],
-  storage: configService.get('REDIS_URL')
-    ? require('@nestjs/throttler-storage-redis').ThrottlerStorageRedisService
-    : undefined,
-});
-```
-
-### Custom Throttler Guard
-
-```typescript
-// src/common/throttler/custom-throttler.guard.ts
-import { Injectable, ExecutionContext } from '@nestjs/common';
-import { ThrottlerGuard, ThrottlerException } from '@nestjs/throttler';
-import { FastifyRequest } from 'fastify';
-
-@Injectable()
-export class CustomThrottlerGuard extends ThrottlerGuard {
-  // Override to use user ID instead of IP for authenticated routes
-  protected async getTracker(req: FastifyRequest): Promise<string> {
-    const user = req['user'];
-
-    // Use user ID for authenticated requests
-    if (user?.userId) {
-      return `user:${user.userId}`;
-    }
-
-    // Fall back to IP for unauthenticated requests
-    return req.ip || 'unknown';
-  }
-
-  // Custom error message
-  protected throwThrottlingException(context: ExecutionContext): void {
-    throw new ThrottlerException(
-      'Rate limit exceeded. Please try again later.',
-    );
-  }
-}
-```
+- The Redis storage package is `@nest-lab/throttler-storage-redis` (1.2.0). `@nestjs/throttler-storage-redis` does
+  **not exist** on npm (404) — installing an unregistered scoped name invites typosquatting. Pass an **instance**
+  (`new ThrottlerStorageRedisService(new Redis(url))`), not the class. On NestJS 12 its 1.2.0 release fails to install
+  (`ERESOLVE`: peers on Nest ≤ 11); see `nestjs-rate-limiting.md` for the interim options.
+- Customise the tracker with the `getTracker` option and the 429 text with `errorMessage`. Overriding
+  `throwThrottlingException(context): void` no longer compiles on v6 (`TS2416`; the base signature is
+  `(context, throttlerLimitDetail) => Promise<void>`).
+- A tracker that reads the principal only works if the auth guard ran first. Register the IP-keyed `ThrottlerGuard`
+  before authentication (rejects floods before signature verification) and a per-principal guard keyed on the
+  verified `sub` after it (`PrincipalThrottlerGuard` in `nestjs-rate-limiting.md`). Never key a pre-auth bucket on
+  the bearer token or its hash: the token is unverified there, so random tokens get fresh buckets.
 
 ### Per-Endpoint Configuration
 
 ```typescript
-// src/features/auth/controllers/auth.controller.ts
-import { Controller, Post, UseGuards } from '@nestjs/common';
-import { SkipThrottle, Throttle } from '@nestjs/throttler';
-import { CustomThrottlerGuard } from '@/common/throttler/custom-throttler.guard';
-
+// Throttler names come from ThrottlerModule options ('ip', 'principal'); @Throttle / @SkipThrottle apply by name.
 @Controller('auth')
-@UseGuards(CustomThrottlerGuard)
 export class AuthController {
-  // Very strict: 5 attempts per 15 minutes
-  @Throttle({ short: { limit: 5, ttl: 900000 } })
+  @Throttle({ ip: { limit: 5, ttl: 900_000 } }) // 5 attempts / 15 min
   @Post('login')
-  async login() {}
+  login(@Body({ schema: LoginSchema }) dto: Login): Promise<TokenPair> {
+    return this.auth.login(dto);
+  }
 
-  // Moderate: 3 attempts per hour
-  @Throttle({ medium: { limit: 3, ttl: 3600000 } })
-  @Post('forgot-password')
-  async forgotPassword() {}
-
-  // Skip throttling for health check
-  @SkipThrottle()
-  @Post('health')
-  async health() {}
+  @SkipThrottle({ ip: true, principal: true }) // bare @SkipThrottle() skips only a throttler named `default`
+  @Get('health')
+  health(): { status: 'ok' } {
+    return { status: 'ok' };
+  }
 }
 ```
+
+Throttle credential endpoints per account as well as per IP (key a second throttler on the normalised username) so a
+botnet cannot spread guesses across addresses.
 
 ---
 
@@ -402,7 +366,15 @@ export class WebhookController {
 
     switch (event.type) {
       case 'checkout.session.completed':
-        await this.handleCheckoutComplete(event.data.object);
+      case 'checkout.session.async_payment_succeeded': {
+        // Delayed methods (bank debits) complete as 'unpaid' and succeed later.
+        // handleCheckoutComplete must be idempotent: Stripe redelivers events.
+        const session = event.data.object;
+        if (session.payment_status !== 'unpaid') await this.handleCheckoutComplete(session);
+        break;
+      }
+      case 'checkout.session.async_payment_failed':
+        await this.handleCheckoutPaymentFailed(event.data.object); // do not fulfil; notify the customer
         break;
       case 'invoice.payment_failed':
         await this.handlePaymentFailed(event.data.object);
@@ -430,15 +402,15 @@ const app = await NestFactory.create<NestFastifyApplication>(
 ### Generic HMAC Verification (Non-Stripe Providers)
 
 ```typescript
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
-function verifyWebhookSignature(
-  payload: Buffer,
-  signature: string,
-  secret: string,
-): boolean {
-  const expected = createHmac('sha256', secret).update(payload).digest('hex');
-  return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+/** HMAC-SHA256 over the RAW body. Verified with unit tests (valid, short, non-hex, tampered, empty secret). */
+export function verifyWebhookSignature(rawBody: Buffer, signatureHex: string, secret: string): boolean {
+  if (secret === '') throw new Error('webhook secret must be configured');
+  const expected = createHmac('sha256', secret).update(rawBody).digest();
+  const received = /^[0-9a-f]+$/i.test(signatureHex) ? Buffer.from(signatureHex, 'hex') : Buffer.alloc(0);
+  // timingSafeEqual throws RangeError on unequal lengths: check first, or a malformed header becomes a 500
+  return received.length === expected.length && timingSafeEqual(received, expected);
 }
 ```
 

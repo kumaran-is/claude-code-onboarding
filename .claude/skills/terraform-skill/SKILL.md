@@ -1,7 +1,6 @@
 ---
 name: terraform-skill
-description: "Terraform/OpenTofu best practices, testing strategy, naming conventions, and CI/CD integration. Load BEFORE writing any Terraform module or environment config. Triggers: terraform test, terraform module, terraform naming, IaC best practices, terratest, terraform ci/cd, terraform version, for_each vs count, terraform structure, terraform conventions."
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
+description: "Terraform/OpenTofu: structure, naming, testing, CI. Load before writing IaC."
 metadata:
   triggers: ["terraform test", "terraform module", "terraform naming", "IaC best practices", "terratest", "terraform ci/cd", "terraform version", "for_each vs count", "terraform structure", "terraform conventions"]
   related-skills: [gcp-cloud-run, gcp-finops, docker, architecture-design, terraform-module-library]
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: infrastructure
   output-format: code
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # Terraform Skill
@@ -70,7 +69,7 @@ What do you need?
     |
     +-- Choosing module or environment structure?
         -> See § Code Structure Philosophy
-        -> See docs/workflows/cloud-run-terraform.md for GCP-specific layout
+        -> See terraform-module-library/references/gcp-modules.md for the GCP layout, state bootstrap and secrets
         -> See terraform-module-library skill for GCP module patterns
 ```
 
@@ -168,7 +167,7 @@ What Terraform version?
 | Static analysis | `tflint`, `terraform validate`, `tfsec` | Every commit | Free |
 | Unit (plan) | Native test (`command = plan`) | PR open/update | Free |
 | Integration | Native test (`command = apply`, mock provider) | PR merge to develop | Free |
-| E2E | Native test (`command = apply`, real provider) | Release branch only | ~$0.01–$1/run |
+| E2E | Native test (`command = apply`, real provider) | Release branch only | ~\$0.01–\$1/run |
 
 **Rule:** Run layers 1–2 on every PR. Layer 3 on merge to develop. Layer 4 on release branches only.
 
@@ -319,25 +318,25 @@ resource "google_artifact_registry_repository_iam_member" "readers" {
 
 | Component | Constraint | Example |
 |-----------|-----------|---------|
-| Terraform binary | Pin minor | `~> 1.9.0` |
-| `google` provider | Pin minor | `~> 6.0` |
-| `google-beta` provider | Pin minor | `~> 6.0` |
+| Terraform binary | Pin minor | `~> 1.17.0` |
+| `google` provider | Pin major, floor at tested minor (8.12.0 latest at review) | `~> 8.12` |
+| `google-beta` provider | Same as `google` | `~> 8.12` |
 | Internal modules | Pin exact | `= 1.2.3` |
 | Registry modules | Pin minor | `~> 2.1` |
 
 ```hcl
 # versions.tf
 terraform {
-  required_version = "~> 1.9.0"
+  required_version = "~> 1.17.0"
 
   required_providers {
     google = {
       source  = "hashicorp/google"
-      version = "~> 6.0"
+      version = "~> 8.12"
     }
     google-beta = {
       source  = "hashicorp/google-beta"
-      version = "~> 6.0"
+      version = "~> 8.12"
     }
   }
 }
@@ -380,7 +379,8 @@ Key jobs: `validate` (fmt + tflint + tfsec), `test` (native terraform test with 
 
 - **GCP Infrastructure provisioning**: Dispatch `terraform-specialist` agent
 - **GCP module patterns (Cloud Run, Cloud SQL, VPC, WIF)**: Load `terraform-module-library` skill
-- **Provisioning workflow**: `docs/workflows/cloud-run-terraform.md`
-- **Module development workflow**: `docs/workflows/terraform-module-development.md`
+- **GCP modules, state bootstrap, secret values**: `terraform-module-library/references/gcp-modules.md`
+- **Terraform CI/CD (plan on PR, apply on merge)**: `reference/cicd-github-actions.md`
 - **Security scanning post-apply**: Dispatch `security-reviewer` agent
-- **CI/CD application pipeline**: `docs/workflows/deployment-ci-cd.md`
+- **CI/CD application pipeline**: `deployment-ci-cd` skill (`.claude/skills/deployment-ci-cd/SKILL.md`)
+- **Env/infra SSOT** (`.env.example` vs compose vs Terraform vs dart-define, plus local/staging/prod *example* key drift): `python3 .claude/scripts/check-infra-env-ssot.py --root .` — do not inline `check_env_parity.py` in a new Makefile target when the aggregate exists. No Terraform in the repo → that arm is skipped, not FAIL.

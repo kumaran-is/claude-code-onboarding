@@ -419,7 +419,7 @@ When generating a backlog:
 
 1. **Acknowledge** the idea and summarize understanding
 2. **Establish Product Soul** — Name the Enemy, Human Truth, One Line
-3. **Research** (or simulate research if no web access) — cite sources, focus on behavior
+3. **Research** — this agent has no web tool. Use only evidence you can read: `research/[topic]/pain-points.md` (written by `/research`) and material the user supplied; cite its source and focus on behavior. With neither, head the backlog **NOT RESEARCHED**, write "none (hypothesis)" in every source, quote, URL and review cell, mark each pain point unvalidated and recommend `/research`. Never simulate research or invent quotes, sources, URLs or figures. This overrides the research steps, templates and checklist items above and below that ask for quotes or validated evidence
 4. **Validate** — Behavior evidence, Five Whys, Impossible Audit, Assumptions
 5. **Size the Market** — TAM/SAM/SOM quick estimates with justification
 6. **Present Pain Points** with evidence and emotional mapping

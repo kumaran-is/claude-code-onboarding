@@ -4,12 +4,13 @@
 
 ## Cloud Trace
 
-Always-on distributed tracing via `otel_to_cloud=True` in the FastAPI app. Tracks every agent invocation through LLM calls and tool executions with latency analysis and error visibility.
+Distributed tracing via `get_fast_api_app(..., trace_to_cloud=True)` (or `otel_to_cloud=True`, experimental) in the FastAPI app. Tracks every agent invocation through LLM calls and tool executions with latency analysis and error visibility.
 
 ```python
 # Scaffolded projects — pre-configured. Manual projects — add this:
-from google.adk.telemetry import setup_telemetry
-setup_telemetry(otel_to_cloud=True)
+from google.adk.cli.fast_api import get_fast_api_app
+
+app = get_fast_api_app(agents_dir="./agents", web=False, trace_to_cloud=True)
 ```
 
 View traces: **Cloud Console > Trace > Trace explorer**
@@ -17,11 +18,14 @@ View traces: **Cloud Console > Trace > Trace explorer**
 ### Span Hierarchy
 
 ```
-invocation
-  └── agent_run
-        ├── call_llm
-        └── execute_tool
+invoke_workflow <root>
+  └── invoke_agent <agent>
+        ├── generate_content <model>
+        ├── execute_tool <tool>
+        └── generate_content <model>
 ```
+
+Captured on `google-adk==2.15.0` with an in-memory exporter (fixture model, not live). **2.15.1 re-run: NOT TESTED.** Since 2.13 the default is the OTel GenAI semantic conventions 1.44 schema: the old `call_llm` span is gone, so dashboards and alerts keyed on it go silent after the upgrade. `ADK_TELEMETRY_SCHEMA_VERSION_OPT_IN=otel_semconv_1_36` restores the legacy schema temporarily; migrate queries instead.
 
 No additional configuration required. Works in local dev (`make playground`) and all deployed environments.
 
@@ -29,7 +33,7 @@ No additional configuration required. Works in local dev (`make playground`) and
 
 All provisioned automatically by `deployment/terraform/telemetry.tf`:
 
-- **Cloud Logging bucket** — 10-year retention, analytics enabled, dedicated to GenAI telemetry
+- **Cloud Logging bucket** — analytics enabled, dedicated to GenAI telemetry. Read the retention in `telemetry.tf` (template defaults have been very long) and set it to your written retention decision: this bucket can hold user content
 - **Log sinks** — Route GenAI inference logs and feedback logs to the telemetry bucket
 - **Linked dataset** — Cloud Logging bucket linked to BigQuery for SQL access
 - **GCS logs bucket** — Stores completions as NDJSON
@@ -45,7 +49,7 @@ Set automatically by Terraform on the deployed service:
 | Variable | Purpose |
 |----------|---------|
 | `LOGS_BUCKET_NAME` | GCS bucket for completions and logs. Required to enable prompt-response logging |
-| `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` | Controls logging state and content capture (`NO_CONTENT`, `true`, or `false`) |
+| `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT` | Content capture mode; `NO_CONTENT` in deployed environments (lock with the two ADK variables in `SKILL.md` "Content capture") |
 | `BQ_ANALYTICS_DATASET_ID` | BigQuery dataset for telemetry |
 | `BQ_ANALYTICS_CONNECTION_ID` | BigQuery connection for GCS access |
 | `GENAI_TELEMETRY_PATH` | Optional: override upload path within bucket (default: `completions`) |
@@ -63,7 +67,7 @@ export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT="NO_CONTENT"
 
 ### Disable in Deployed Environments
 
-Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false` in `deployment/terraform/service.tf` and re-apply Terraform.
+Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=NO_CONTENT` in `deployment/terraform/service.tf` and re-apply Terraform.
 
 ## BigQuery Dataset Naming Convention
 

@@ -1,8 +1,9 @@
 ---
 description: Ask questions and get generated answers with sources (Query Agent ask mode)
 argument-hint: query [question] collections [Collection1,Collection2]
-allowed-tools: Bash(uv:*), AskUserQuestion, Skill
 disable-model-invocation: true
+allowed-tools:
+  - Bash(uv run .claude/skills/weaviate/scripts/ask.py *)
 ---
 
 # Ask Weaviate (Query Agent Ask Mode)
@@ -25,7 +26,7 @@ When necessary, use AskUserQuestion to make entering arguments easier.
    - Use AskUserQuestion to prompt user to select
 3. Run the Query Agent ask script:
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/skills/weaviate/scripts/ask.py --query "USER_QUERY" --collections "COLLECTION_1,COLLECTION_2"
+   uv run .claude/skills/weaviate/scripts/ask.py --query "USER_QUERY" --collections "COLLECTION_1,COLLECTION_2"
    ```
 4. Display generated answer with sources
 

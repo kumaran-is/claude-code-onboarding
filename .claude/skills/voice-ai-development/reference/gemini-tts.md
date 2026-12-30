@@ -1,29 +1,29 @@
 # Gemini TTS — Text-to-Speech Models
 
-> Models: `gemini-2.5-pro-tts-preview` (high fidelity), `gemini-2.5-flash-tts-preview` (fast/cheap)
-> SDK: `google-genai` (Python) — NEVER `google-generativeai` (deprecated)
+> OPTIONAL provider extension. Model ids and voice names come from settings (`TTS_MODEL_QUALITY`, `TTS_MODEL_FAST`, `TTS_VOICE`), never literals in code: pick them from the provider's models page and prebuilt-voice list, probe each id on every backend you deploy to (`gemini-api-dev`). SDK: `google-genai` — NEVER `google-generativeai` (deprecated). Signatures checked against `google-genai` 3.6.1; the snippets below were not executed against the live API, except section 5 (`save_as_wav`, `save_as_mp3`), which was executed on Python 3.14.10 with ffmpeg 8.1.1: WAV header round-trip, MP3 encode, empty input rejected, missing ffmpeg raises `FileNotFoundError` (4 tests).
+>
+> Logging in these snippets uses stdlib `logging` with an `error_type` field; in a service use the toolkit's structlog `log_exception` (`deployment-ci-cd/reference/python-observability.md` section 2). Never log the text being synthesized, audio, file names or exception messages.
 
 ## Overview
 
 Gemini TTS converts text to high-quality speech with natural language style control. Features:
 - **Style via natural language**: "whispered mysterious tone", "enthusiastic Australian accent"
 - **Multi-speaker**: named speakers for podcast/dialogue generation
-- **70+ languages**: mid-sentence language switching supported
+- **Many languages**: mid-sentence language switching (check the docs' supported-language list for yours)
 - **Output**: raw PCM bytes (convertible to WAV/MP3)
 
 ---
 
 ## 1. Model Selection Guide
 
-| Scenario | Model | Reason |
-|----------|-------|--------|
-| Production audiobook | `gemini-2.5-pro-tts-preview` | Highest naturalness, prosody fidelity |
-| Podcast / interview dialogue | `gemini-2.5-pro-tts-preview` | Multi-speaker quality critical |
-| Real-time assistant reply | `gemini-2.5-flash-tts-preview` | Lower latency, cost-efficient |
-| E-learning narration | `gemini-2.5-flash-tts-preview` | Good quality at scale |
-| Video voiceover (draft) | `gemini-2.5-flash-tts-preview` | Fast iteration |
-| Video voiceover (final) | `gemini-2.5-pro-tts-preview` | Production quality |
-| Notification / short text | `gemini-2.5-flash-tts-preview` | Overkill to use pro for short phrases |
+| Scenario | Setting | Reason |
+|----------|---------|--------|
+| Production audiobook / final voiceover | `TTS_MODEL_QUALITY` | Highest naturalness, prosody fidelity |
+| Podcast / interview dialogue | `TTS_MODEL_QUALITY` | Multi-speaker quality critical |
+| Real-time assistant reply | `TTS_MODEL_FAST` | Lower latency and cost |
+| E-learning narration, drafts, notifications | `TTS_MODEL_FAST` | Good quality at scale |
+
+Which provider model fills each tier is a configuration decision recorded with an eval run, not a code change (`deployment-ci-cd/reference/llmops-release-and-rollout.md`).
 
 ---
 
@@ -33,19 +33,18 @@ Gemini TTS converts text to high-quality speech with natural language style cont
 import logging
 import wave
 import io
-from google import genai
 from google.genai import types
 
 logger = logging.getLogger(__name__)
-client = genai.Client()
+client = make_genai_client(settings)  # gemini-provider-setup.md: auth matrix, no ambient key
 
 
 def synthesize_speech(
     text: str,
     *,
     style_prompt: str = "",
-    model: str = "gemini-2.5-flash-tts-preview",
-    voice_name: str = "Aoede",
+    model: str,
+    voice_name: str,
 ) -> bytes:
     """
     Synthesize speech from text.
@@ -59,14 +58,14 @@ def synthesize_speech(
                         "enthusiastic Australian accent"
                         "slow and deliberate, as if explaining to a child"
         model: TTS model ID.
-        voice_name: Preset voice (Aoede, Lyra, Orion).
+        voice_name: Prebuilt voice name from settings (provider's voice list).
 
     Returns:
         Raw PCM audio bytes (16-bit, 24kHz, mono).
 
     Raises:
         ValueError: If text is empty.
-        google.api_core.exceptions.GoogleAPIError: On API failure.
+        google.genai.errors.APIError: On API failure (branch on exc.code).
     """
     if not text or not text.strip():
         logger.error("synthesize_speech called with empty text")
@@ -96,10 +95,13 @@ def synthesize_speech(
             ),
         )
     except Exception as exc:
-        logger.error("TTS synthesis failed", exc_info=exc, extra={"model": model})
+        logger.error("TTS synthesis failed", extra={"error_type": type(exc).__name__, "model": model})
         raise
 
-    audio_data = response.candidates[0].content.parts[0].inline_data.data
+    # A blocked or empty response has no candidate/part: treat it as an error, not silence
+    candidate = response.candidates[0] if response.candidates else None
+    parts = candidate.content.parts if candidate and candidate.content else None
+    audio_data = parts[0].inline_data.data if parts and parts[0].inline_data else None
     if not audio_data:
         logger.error("TTS returned empty audio data", extra={"model": model})
         raise RuntimeError("TTS API returned empty audio — content may have been blocked")
@@ -114,16 +116,17 @@ def synthesize_speech(
 
 ```python
 import logging
-from google import genai
 from google.genai import types
 
 logger = logging.getLogger(__name__)
-client = genai.Client()
+client = make_genai_client(settings)  # gemini-provider-setup.md: auth matrix, no ambient key
 
 
 def synthesize_dialogue(
     turns: list[dict[str, str]],
-    model: str = "gemini-2.5-pro-tts-preview",
+    *,
+    model: str,
+    voices: tuple[str, str],
 ) -> bytes:
     """
     Synthesize a multi-speaker dialogue.
@@ -132,7 +135,8 @@ def synthesize_dialogue(
         turns: List of {"speaker": "Host", "text": "Welcome to the show!"}.
                Each unique speaker name gets a consistent voice.
                Maximum 2 named speakers per request.
-        model: TTS model (pro recommended for podcasts).
+        model: settings.TTS_MODEL_QUALITY recommended for podcasts.
+        voices: two prebuilt voice names from settings.
 
     Returns:
         Raw PCM bytes of the complete dialogue.
@@ -157,11 +161,8 @@ def synthesize_dialogue(
         f'{turn["speaker"]}: {turn["text"]}' for turn in turns
     )
 
-    # Assign voices: first speaker gets Aoede, second gets Orion
-    voice_assignments = {
-        unique_speakers[0]: "Aoede",
-        unique_speakers[1]: "Orion" if len(unique_speakers) > 1 else "Aoede",
-    }
+    # Assign voices from configuration, one per speaker
+    voice_assignments = dict(zip(unique_speakers, voices, strict=False))
     multi_speaker_config = types.MultiSpeakerVoiceConfig(
         speaker_voice_configs=[
             types.SpeakerVoiceConfig(
@@ -191,10 +192,13 @@ def synthesize_dialogue(
             ),
         )
     except Exception as exc:
-        logger.error("Multi-speaker TTS failed", exc_info=exc)
+        logger.error("Multi-speaker TTS failed", extra={"error_type": type(exc).__name__})
         raise
 
-    audio_data = response.candidates[0].content.parts[0].inline_data.data
+    # A blocked or empty response has no candidate/part: treat it as an error, not silence
+    candidate = response.candidates[0] if response.candidates else None
+    parts = candidate.content.parts if candidate and candidate.content else None
+    audio_data = parts[0].inline_data.data if parts and parts[0].inline_data else None
     if not audio_data:
         logger.error("Multi-speaker TTS returned empty audio")
         raise RuntimeError("Multi-speaker TTS returned empty audio — content may have been blocked")
@@ -209,23 +213,23 @@ def synthesize_dialogue(
 
 ```python
 import logging
-from google import genai
 from google.genai import types
 
 logger = logging.getLogger(__name__)
-client = genai.Client()
+client = make_genai_client(settings)  # gemini-provider-setup.md: auth matrix, no ambient key
 
 
 def synthesize_multilingual(
     text: str,
-    model: str = "gemini-2.5-flash-tts-preview",
-    voice_name: str = "Lyra",
+    *,
+    model: str,
+    voice_name: str,
 ) -> bytes:
     """
     Synthesize text that switches languages mid-sentence.
 
     Gemini TTS auto-detects language switches — no explicit markup needed.
-    Supports 70+ languages. Simply write the text naturally.
+    Check the supported-language list in the docs. Write the text naturally.
 
     Example text:
         "Welcome to our service. Bienvenido a nuestro servicio.
@@ -255,10 +259,13 @@ def synthesize_multilingual(
             ),
         )
     except Exception as exc:
-        logger.error("Multilingual TTS failed", exc_info=exc)
+        logger.error("Multilingual TTS failed", extra={"error_type": type(exc).__name__})
         raise
 
-    audio_data = response.candidates[0].content.parts[0].inline_data.data
+    # A blocked or empty response has no candidate/part: treat it as an error, not silence
+    candidate = response.candidates[0] if response.candidates else None
+    parts = candidate.content.parts if candidate and candidate.content else None
+    audio_data = parts[0].inline_data.data if parts and parts[0].inline_data else None
     if not audio_data:
         raise RuntimeError("Multilingual TTS returned empty audio")
 
@@ -270,9 +277,9 @@ def synthesize_multilingual(
 ## 5. Save Audio to File (WAV / MP3)
 
 ```python
-import wave
-import io
 import logging
+import subprocess
+import wave
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -306,40 +313,36 @@ def save_as_wav(audio_bytes: bytes, output_path: str | Path) -> Path:
             wav_file.setframerate(SAMPLE_RATE)
             wav_file.writeframes(audio_bytes)
     except Exception as exc:
-        logger.error("Failed to save WAV file", exc_info=exc, extra={"path": str(output_path)})
+        logger.error("Failed to save WAV file", extra={"error_type": type(exc).__name__})
         raise
 
-    logger.info("WAV file saved", extra={"path": str(output_path), "bytes": len(audio_bytes)})
+    logger.info("WAV file saved", extra={"bytes": len(audio_bytes)})
     return output_path
 
 
-def save_as_mp3(audio_bytes: bytes, output_path: str | Path) -> Path:
+def save_as_mp3(audio_bytes: bytes, output_path: str | Path, *, timeout_s: float = 60.0) -> Path:
     """
-    Convert and save raw PCM bytes as MP3 using pydub.
+    Encode raw PCM (s16le, 24 kHz, mono) to MP3 with the ffmpeg CLI.
 
-    Requires: uv add pydub && brew install ffmpeg (macOS) or apt install ffmpeg (Linux)
+    Not pydub: pydub 0.25.1 imports the stdlib `audioop` module, which Python 3.13 removed,
+    so `import pydub` fails on 3.14. Requires an ffmpeg binary in the image (apt/brew).
     """
-    try:
-        from pydub import AudioSegment
-    except ImportError as exc:
-        logger.error("pydub not installed — run: uv add pydub", exc_info=exc)
-        raise ImportError("pydub required for MP3 export. Run: uv add pydub") from exc
-
+    if not audio_bytes:
+        raise ValueError("audio_bytes must not be empty")
     output_path = Path(output_path)
-
+    cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "s16le", "-ar", str(SAMPLE_RATE), "-ac", str(CHANNELS), "-i", "pipe:0",
+        "-codec:a", "libmp3lame", "-q:a", "4", str(output_path),
+    ]
     try:
-        audio_segment = AudioSegment(
-            data=audio_bytes,
-            sample_width=SAMPLE_WIDTH,
-            frame_rate=SAMPLE_RATE,
-            channels=CHANNELS,
-        )
-        audio_segment.export(str(output_path), format="mp3")
-    except Exception as exc:
-        logger.error("Failed to save MP3 file", exc_info=exc, extra={"path": str(output_path)})
+        # argv list, no shell; bounded runtime; stderr captured, never logged verbatim
+        subprocess.run(cmd, input=audio_bytes, check=True, capture_output=True, timeout=timeout_s)
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        logger.error("Failed to encode MP3", extra={"error_type": type(exc).__name__})
         raise
 
-    logger.info("MP3 file saved", extra={"path": str(output_path)})
+    logger.info("MP3 file saved", extra={"bytes": output_path.stat().st_size})
     return output_path
 ```
 
@@ -352,46 +355,38 @@ import logging
 from contextlib import asynccontextmanager
 from io import BytesIO
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, field_validator
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+from .deps import CurrentUser                  # verified-token dependency (python-dev fastapi-auth-security.md)
+from .rate_limit import build_limiter, rate_limit, user_key   # python-dev fastapi-rate-limiting.md §1
+from .settings import settings  # TTS_MODEL_FAST, TTS_MODEL_QUALITY, TTS_ALLOWED_VOICES
 
 logger = logging.getLogger(__name__)
 
 
 class TTSRequest(BaseModel):
-    text: str
-    model: str = "gemini-2.5-flash-tts-preview"
-    voice: str = "Aoede"
-    style: str = ""
-
-    @field_validator("text")
-    @classmethod
-    def text_not_empty(cls, v: str) -> str:
-        if not v or not v.strip():
-            raise ValueError("text must not be empty")
-        return v
-
-    @field_validator("model")
-    @classmethod
-    def valid_model(cls, v: str) -> str:
-        allowed = {"gemini-2.5-pro-tts-preview", "gemini-2.5-flash-tts-preview"}
-        if v not in allowed:
-            raise ValueError(f"model must be one of {allowed}")
-        return v
+    # Callers pick a TIER and a voice from the configured allowlist; never a raw model id.
+    text: str = Field(min_length=1, max_length=5_000)   # bounds cost per request
+    tier: Literal["fast", "quality"] = "fast"
+    voice: str
+    style: str = Field(default="", max_length=200)
 
     @field_validator("voice")
     @classmethod
     def valid_voice(cls, v: str) -> str:
-        allowed = {"Aoede", "Lyra", "Orion"}
-        if v not in allowed:
-            raise ValueError(f"voice must be one of {allowed}")
+        if v not in settings.TTS_ALLOWED_VOICES:        # configured list, not hard-coded names
+            raise ValueError("voice is not allowed")
         return v
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("TTS API server starting")
+    app.state.rate_limiter = build_limiter(settings.RATE_LIMIT_STORAGE_URI)
     yield
     logger.info("TTS API server shutting down")
 
@@ -399,36 +394,38 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 
-@app.post("/tts", response_class=StreamingResponse)
-async def text_to_speech(request: TTSRequest) -> StreamingResponse:
+@app.post("/tts", response_class=StreamingResponse,   # every call is billed
+          dependencies=[Depends(rate_limit("30/minute", scope="tts", key=user_key))])
+async def text_to_speech(request: TTSRequest, user: CurrentUser) -> StreamingResponse:
     """
     Synthesize speech from text.
 
-    Returns WAV audio bytes as a streaming response.
+    Returns WAV audio (the model returns raw PCM; wrap it in a WAV header).
+    Authenticated and rate-limited per user (app.state.rate_limiter is set in lifespan).
     """
     import asyncio
-    from .synthesize import synthesize_speech  # import your synthesis function
+    from .synthesize import pcm_to_wav, synthesize_speech  # your synthesis helpers
 
+    model = settings.TTS_MODEL_QUALITY if request.tier == "quality" else settings.TTS_MODEL_FAST
     try:
-        # Run blocking synthesis in thread pool to avoid blocking event loop
-        audio_bytes = await asyncio.get_event_loop().run_in_executor(
-            None,
-            lambda: synthesize_speech(
-                request.text,
-                style_prompt=request.style,
-                model=request.model,
-                voice_name=request.voice,
-            ),
+        # synthesize_speech is blocking: run it off the event loop
+        pcm = await asyncio.to_thread(
+            synthesize_speech,
+            request.text,
+            style_prompt=request.style,
+            model=model,
+            voice_name=request.voice,
         )
+        audio_bytes = pcm_to_wav(pcm)   # same wave-module logic as save_as_wav, into BytesIO
     except ValueError as exc:
-        logger.warning("TTS validation error", extra={"error": str(exc)})
-        raise HTTPException(status_code=422, detail=str(exc))
+        logger.warning("TTS validation error", extra={"error_type": type(exc).__name__})
+        raise HTTPException(status_code=422, detail="Invalid speech request") from exc
     except RuntimeError as exc:
-        logger.error("TTS synthesis error", exc_info=exc)
-        raise HTTPException(status_code=502, detail="Speech synthesis failed")
+        logger.error("TTS synthesis error", extra={"error_type": type(exc).__name__})
+        raise HTTPException(status_code=502, detail="Speech synthesis failed") from exc
     except Exception as exc:
-        logger.error("Unexpected TTS error", exc_info=exc)
-        raise HTTPException(status_code=500, detail="Internal server error")
+        logger.error("Unexpected TTS error", extra={"error_type": type(exc).__name__})
+        raise HTTPException(status_code=500, detail="Internal server error") from exc
 
     return StreamingResponse(
         BytesIO(audio_bytes),
@@ -441,22 +438,22 @@ async def text_to_speech(request: TTSRequest) -> StreamingResponse:
 
 ## 7. Streaming TTS for Lower Latency
 
-For long texts, stream chunks as they arrive rather than waiting for full synthesis:
+For long texts, stream chunks as they arrive rather than waiting for full synthesis. Confirm on the models page that your TTS model supports streamed output before relying on this (not verified here):
 
 ```python
 import logging
-from google import genai
 from google.genai import types
 from typing import AsyncIterator
 
 logger = logging.getLogger(__name__)
-client = genai.Client()
+client = make_genai_client(settings)  # gemini-provider-setup.md: auth matrix, no ambient key
 
 
 async def stream_tts(
     text: str,
-    model: str = "gemini-2.5-flash-tts-preview",
-    voice_name: str = "Aoede",
+    *,
+    model: str,
+    voice_name: str,
 ) -> AsyncIterator[bytes]:
     """
     Stream TTS audio chunks as they arrive for lower time-to-first-audio.
@@ -490,7 +487,7 @@ async def stream_tts(
                     yield part.inline_data.data
 
     except Exception as exc:
-        logger.error("Streaming TTS failed", exc_info=exc, extra={"model": model})
+        logger.error("Streaming TTS failed", extra={"error_type": type(exc).__name__, "model": model})
         raise
 ```
 
@@ -501,16 +498,19 @@ async def stream_tts(
 | Error | Cause | Handling |
 |-------|-------|----------|
 | `ValueError: text must not be empty` | Empty input | Validate before calling API |
-| `google.api_core.exceptions.ResourceExhausted` | Rate limit (429) | Exponential backoff, max 3 retries |
-| `google.api_core.exceptions.InvalidArgument` | Unsupported language or malformed request | Log + raise HTTPException 422 |
-| `google.api_core.exceptions.PermissionDenied` | Content policy block | Log blocked category (never log content), raise 422 |
+| `google.genai.errors.ClientError`, `exc.code == 429` | Quota / rate limit | Bounded backoff with jitter, then a fixed error to the caller |
+| `ClientError`, `exc.code == 400` | Unsupported language or malformed request | Log `error_type` + code, raise HTTPException 422 |
+| `ClientError`, `exc.code in (401, 403)` | Credentials / permission | No retry; alert |
+| Response with no audio part / a block reason | Content policy block | Log the block reason enum (never content), surface to the user |
 | `RuntimeError: empty audio` | API returned no audio bytes | Content likely blocked — surface to user |
-| `ImportError: pydub` | MP3 export without pydub installed | Install pydub + ffmpeg, or export as WAV |
+| `FileNotFoundError` from `save_as_mp3` | No ffmpeg binary in the image | Install ffmpeg in the image, or export as WAV |
 
 ```python
-from google.api_core import exceptions as google_exceptions
 import asyncio
 import logging
+import random
+
+from google.genai import errors
 
 logger = logging.getLogger(__name__)
 
@@ -525,20 +525,14 @@ async def synthesize_with_retry(text: str, **kwargs) -> bytes:
 
     for attempt in range(max_retries):
         try:
-            return await asyncio.get_event_loop().run_in_executor(
-                None, lambda: synthesize_speech(text, **kwargs)
-            )
-        except google_exceptions.ResourceExhausted as exc:
-            if attempt == max_retries - 1:
-                logger.error("TTS rate limit exceeded after %d retries", max_retries, exc_info=exc)
-                raise
-            logger.warning("TTS rate limited — retrying in %.1fs", delay)
-            await asyncio.sleep(delay)
-            delay *= 2
-        except google_exceptions.PermissionDenied as exc:
-            logger.error("TTS content policy block — content not synthesized", exc_info=exc)
-            raise RuntimeError("Content blocked by policy") from exc
-        except google_exceptions.Unauthenticated as exc:
-            logger.error("TTS auth failed — check GOOGLE_API_KEY", exc_info=exc)
-            raise
+            return await asyncio.to_thread(synthesize_speech, text, **kwargs)
+        except errors.APIError as exc:
+            if exc.code == 429 and attempt < max_retries - 1:
+                logger.warning("tts_rate_limited", extra={"attempt": attempt, "retry_in_s": delay})
+                await asyncio.sleep(delay + random.uniform(0, delay / 2))   # jitter
+                delay *= 2
+                continue
+            logger.error("tts_failed", extra={"error_type": type(exc).__name__, "code": exc.code})
+            raise   # 400/401/403/5xx and the last 429: no further retry
+    raise AssertionError("unreachable")
 ```

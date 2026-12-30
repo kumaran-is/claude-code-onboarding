@@ -1,0 +1,8 @@
+{
+  "name": "claude-code-onboarding-mobile-testing",
+  "private": true,
+  "description": "Do not add dependencies here. Independent lockfiles live in ./cli (@mobilewright/cli@1.0.0) and ./mcp (@mobilenext/mobile-mcp@1.0.21) so MCP's mobilewright@^0.0.73 cannot hoist over CLI 1.0.0.",
+  "engines": {
+    "node": ">=26.14.0"
+  }
+}

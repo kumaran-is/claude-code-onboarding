@@ -70,9 +70,9 @@ gcloud sql connect RECOVERY_INSTANCE --user=postgres
 # Step 4 — If validated, update app connection string to point to recovery instance
 # (Update Secret Manager secret or env var — do NOT hardcode connection strings)
 
-# Step 5 — After validation window, delete the original or promote recovery instance
-gcloud sql instances delete SOURCE_INSTANCE --quiet
-gcloud sql instances patch RECOVERY_INSTANCE --database-flags=""  # clear any test flags
+# Step 5 — Keep the source instance. Deleting it also removes its automated backups.
+# Decommissioning is a separate change that a person approves after the validation window,
+# with a verified final backup or export. Never script it and never pass --quiet.
 ```
 
 **Warning:** PITR clone is NOT the same as a promotion. The clone is a new instance — you must
@@ -80,10 +80,10 @@ redirect traffic manually. Test PITR quarterly; do not wait for an incident.
 
 ---
 
-## Multi-Region Cloud Run (Active-Passive)
+## Multi-Region Cloud Run
 
-Deploy to primary and DR region. Primary handles 100% of traffic; DR region is warm (min-instances=1).
-On failover, update Global Load Balancer to send traffic to DR region.
+Deploy the same service to two regions behind one global load balancer. The load balancer sends each request to the
+closest region, so both serve traffic (there is no idle standby): the data layer must accept calls from both.
 
 ```yaml
 # .github/workflows/deploy-multi-region.yml
@@ -100,18 +100,19 @@ jobs:
       id-token: write
       contents: read
     strategy:
+      max-parallel: 1          # one region at a time; a failed deploy stops the second
       matrix:
         include:
           - region: us-central1
             min_instances: 1
           - region: us-east1
-            min_instances: 1   # warm standby — set to 0 for cost savings if cold start is acceptable
+            min_instances: 1   # service health needs at least 1 instance per region
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Authenticate to GCP
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.WIF_PROVIDER }}
           service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
@@ -122,14 +123,19 @@ jobs:
             --region ${{ matrix.region }} \
             --image ${{ vars.IMAGE }} \
             --min-instances ${{ matrix.min_instances }} \
-            --no-traffic  # traffic controlled by Global LB, not Cloud Run traffic splits
+            --readiness-probe httpGet.path=/health
 ```
+
+The new revision takes the region's traffic once it is ready. Do not add `--no-traffic` unless a later step runs
+`gcloud run services update-traffic`; without it the release never serves.
 
 ---
 
 ## Global Load Balancer for Failover
 
-Routes traffic to primary region; automatically fails over to secondary if health checks fail.
+Serverless NEGs do not support health checks, so a backend service over them takes no `health_checks`. Failover away
+from a bad region comes from Cloud Run service health (the readiness probe above) and from outlier detection, which
+reacts to real 5xx responses ([serverless NEG concepts](https://docs.cloud.google.com/load-balancing/docs/negs/serverless-neg-concepts)).
 
 ```hcl
 resource "google_compute_backend_service" "api_backend" {
@@ -138,38 +144,23 @@ resource "google_compute_backend_service" "api_backend" {
   protocol              = "HTTPS"
 
   backend {
-    group           = google_compute_region_network_endpoint_group.primary.id  # us-central1
-    capacity_scaler = 1.0   # receives 100% of traffic when healthy
+    group = google_compute_region_network_endpoint_group.primary.id # us-central1
   }
 
   backend {
-    group           = google_compute_region_network_endpoint_group.secondary.id  # us-east1
-    capacity_scaler = 0.0   # standby — GCP activates automatically on primary health failure
+    group = google_compute_region_network_endpoint_group.secondary.id # us-east1
   }
 
-  health_checks = [google_compute_health_check.api_health.id]
-
   outlier_detection {
-    consecutive_errors = 5
+    consecutive_errors           = 5
+    enforcing_consecutive_errors = 100
+    max_ejection_percent         = 50 # the default (10) is too low to eject one of two regions
     interval {
       seconds = 10
     }
     base_ejection_time {
       seconds = 30
     }
-  }
-}
-
-resource "google_compute_health_check" "api_health" {
-  name               = "api-health-check"
-  check_interval_sec = 10
-  timeout_sec        = 5
-  healthy_threshold  = 2
-  unhealthy_threshold = 3
-
-  https_health_check {
-    port         = 443
-    request_path = "/health"
   }
 }
 
@@ -243,8 +234,9 @@ Customize per service. Store in `docs/runbooks/<service>-dr.md`.
 
 ### Cloud Run Traffic Failover
 - If primary region is unhealthy and Global LB has not auto-failed over:
-  1. `gcloud compute backend-services update api-backend --global` — verify backend health
-  2. If manual failover needed: update `capacity_scaler` in Terraform and apply
+  1. Confirm which region is failing (request logs by region; call each service URL)
+  2. If manual failover is needed (production change, incident commander decides): remove that region's `backend`
+     block in Terraform and apply
 
 ### Communicate
 - Update status page within 15 minutes of incident start
@@ -263,6 +255,6 @@ Customize per service. Store in `docs/runbooks/<service>-dr.md`.
 | Test | Frequency | Procedure |
 |------|-----------|-----------|
 | PITR clone + data validation | Quarterly | Clone to test instance, verify row counts and recent data |
-| Cloud Run DR region smoke test | Monthly | Send 1% traffic to DR region, verify health check passes |
-| Global LB failover drill | Semi-annually | Manually disable primary backend, confirm traffic shifts to DR |
+| Cloud Run second-region smoke test | Monthly | Call the us-east1 service URL, verify `/health` and one read path |
+| Global LB failover drill | Semi-annually | In staging, remove the primary backend (or fail its readiness probe), confirm traffic shifts |
 | Runbook walkthrough | Annually | Tabletop exercise with on-call team |

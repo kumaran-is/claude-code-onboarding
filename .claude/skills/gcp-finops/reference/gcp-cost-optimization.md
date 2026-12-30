@@ -40,8 +40,9 @@ resource "google_compute_commitment" "api_commitment" {
 }
 ```
 
-**Warning:** CUD reservations are binding — you pay whether or not you use the capacity.
-Always dispatch `terraform-specialist` to apply; never create CUDs via GCP Console.
+**Warning:** CUD reservations are binding — you pay whether or not you use the capacity, and they cannot be cancelled.
+An agent may write the Terraform, run `terraform plan` and present the term and cost; **a person approves that spend
+before `terraform apply`** (never `-auto-approve`). Manage commitments in Terraform, not the GCP Console.
 
 ---
 

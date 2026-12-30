@@ -1,17 +1,17 @@
 # Angular UI Feedback & Utility Components
 
-Reusable Angular 21+ feedback and utility components using daisyUI 5.5.5 + TailwindCSS 4.x. All components use standalone, OnPush, and signal-based APIs.
+Reusable Angular 22+ feedback and utility components using daisyUI 5.8.2 + Tailwind CSS 4.3.5. All components use standalone, OnPush, and signal-based APIs.
 
 ## Toast Service & Component
 
 ```typescript
 // toast.service.ts
-import { Injectable, signal } from '@angular/core';
+import { Service, signal } from '@angular/core';
 
 export type ToastType = 'info' | 'success' | 'warning' | 'error';
 export interface Toast { id: string; type: ToastType; message: string; title?: string; }
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class ToastService {
   private readonly _toasts = signal<Toast[]>([]);
   readonly toasts = this._toasts.asReadonly();
@@ -33,7 +33,7 @@ export class ToastService {
 }
 
 // toast-container.component.ts
-import { Component, ChangeDetectionStrategy, inject } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { ToastService } from './toast.service';
 
 @Component({
@@ -57,110 +57,38 @@ import { ToastService } from './toast.service';
       }
     </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class ToastContainerComponent {
   protected readonly toastService = inject(ToastService);
 }
 ```
 
-## Theme Toggle Component
+## Theme Toggle
 
-```typescript
-import { Component, ChangeDetectionStrategy, signal, inject, PLATFORM_ID, afterNextRender } from '@angular/core';
-import { isPlatformBrowser } from '@angular/common';
+The theme service is canonical in [daisyui-v5-components.md](daisyui-v5-components.md#theme-system)
+(stored choice, else `prefers-color-scheme`; guarded `localStorage`; `data-theme` on `<html>`). Do not
+add a second service here. The toggle is a plain button bound to it:
 
-@Component({
-  selector: 'app-theme-toggle',
-  template: `
-    <label class="swap swap-rotate">
-      <input type="checkbox" class="theme-controller" value="dark"
-        [checked]="isDark()" (change)="onToggle($event)" aria-label="Toggle dark mode" />
-      <!-- sun icon svg class="swap-off h-8 w-8 fill-current" aria-hidden="true" -->
-      <!-- moon icon svg class="swap-on h-8 w-8 fill-current" aria-hidden="true" -->
-    </label>
-  `,
-  changeDetection: ChangeDetectionStrategy.OnPush
-})
-export class ThemeToggleComponent {
-  private readonly platformId = inject(PLATFORM_ID);
-  protected readonly isDark = signal(false);
-
-  constructor() {
-    afterNextRender(() => {
-      if (isPlatformBrowser(this.platformId)) {
-        const saved = localStorage.getItem('theme');
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        this.isDark.set(saved ? saved === 'dark' : prefersDark);
-      }
-    });
-  }
-
-  protected onToggle(event: Event): void {
-    const checked = (event.target as HTMLInputElement).checked;
-    this.isDark.set(checked);
-    if (isPlatformBrowser(this.platformId)) {
-      localStorage.setItem('theme', checked ? 'dark' : 'light');
-    }
-  }
-}
+```html
+<!-- shell template; theme = inject(Theme) -->
+<button type="button" class="btn btn-ghost btn-square min-h-11 min-w-11"
+        aria-label="Dark theme" [attr.aria-pressed]="theme.current() === 'dark'" (click)="theme.toggle()">
+  <svg aria-hidden="true" class="size-5 fill-current"><!-- sun/moon icon --></svg>
+</button>
 ```
 
-## Theme Service
-
-```typescript
-import { Injectable, signal, computed, inject, PLATFORM_ID, effect } from '@angular/core';
-import { DOCUMENT, isPlatformBrowser } from '@angular/common';
-
-export const DAISY_THEMES = [
-  { name: 'light', label: 'Light', isDark: false },
-  { name: 'dark', label: 'Dark', isDark: true },
-  { name: 'corporate', label: 'Corporate', isDark: false },
-  { name: 'business', label: 'Business', isDark: true },
-] as const;
-
-export type ThemeName = typeof DAISY_THEMES[number]['name'];
-
-@Injectable({ providedIn: 'root' })
-export class ThemeService {
-  private readonly document = inject(DOCUMENT);
-  private readonly platformId = inject(PLATFORM_ID);
-
-  readonly themes = DAISY_THEMES;
-  private readonly _current = signal<ThemeName>('light');
-  readonly currentTheme = this._current.asReadonly();
-  readonly isDarkMode = computed(() => this.themes.find(t => t.name === this._current())?.isDark ?? false);
-
-  constructor() {
-    if (isPlatformBrowser(this.platformId)) {
-      const saved = localStorage.getItem('theme') as ThemeName;
-      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      this._current.set(saved && this.themes.some(t => t.name === saved) ? saved : prefersDark ? 'dark' : 'light');
-    }
-    effect(() => {
-      const theme = this._current();
-      const isDark = this.themes.find(t => t.name === theme)?.isDark ?? false;
-      this.document.documentElement.setAttribute('data-theme', theme);
-      this.document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
-    });
-  }
-
-  setTheme(theme: ThemeName): void {
-    this._current.set(theme);
-    if (isPlatformBrowser(this.platformId)) localStorage.setItem('theme', theme);
-  }
-
-  toggleDarkMode(): void {
-    this.setTheme(this.isDarkMode() ? 'light' : 'dark');
-  }
-}
-```
+- One stable accessible name plus `aria-pressed` (state), not a label that flips between "Dark" and "Light".
+- Not daisyUI's `theme-controller` checkbox: it switches the theme in CSS only, so the service, the
+  stored choice and the rendered theme drift apart.
+- More than two themes: widen `ThemeName` and its `isThemeName` guard, and render a `<select>` or a
+  `menu` of buttons with `aria-pressed`; the service shape stays the same.
+- No `style.colorScheme` writes: each daisyUI theme already sets `color-scheme`.
 
 ## Confirm Dialog Service & Component
 
 ```typescript
 // confirm-dialog.service.ts
-import { Injectable, signal, computed } from '@angular/core';
+import { Service, signal, computed } from '@angular/core';
 
 export interface ConfirmDialogOptions {
   title: string; message: string;
@@ -168,7 +96,7 @@ export interface ConfirmDialogOptions {
   variant?: 'danger' | 'warning' | 'info';
 }
 
-@Injectable({ providedIn: 'root' })
+@Service()
 export class ConfirmDialogService {
   private readonly _state = signal<{
     isOpen: boolean; title: string; message: string;
@@ -193,7 +121,7 @@ export class ConfirmDialogService {
 }
 
 // confirm-dialog.component.ts
-import { Component, ChangeDetectionStrategy, inject, effect, viewChild, ElementRef } from '@angular/core';
+import { Component, inject, effect, viewChild, ElementRef } from '@angular/core';
 import { ConfirmDialogService } from './confirm-dialog.service';
 
 @Component({
@@ -219,7 +147,6 @@ import { ConfirmDialogService } from './confirm-dialog.service';
       <form method="dialog" class="modal-backdrop"><button>close</button></form>
     </dialog>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class ConfirmDialogComponent {
   protected readonly service = inject(ConfirmDialogService);
@@ -238,7 +165,7 @@ export class ConfirmDialogComponent {
 ## Error Boundary
 
 ```typescript
-import { Component, ChangeDetectionStrategy, input, signal, output } from '@angular/core';
+import { Component, input, signal, output } from '@angular/core';
 
 @Component({
   selector: 'app-error-boundary',
@@ -255,7 +182,6 @@ import { Component, ChangeDetectionStrategy, input, signal, output } from '@angu
       <ng-content></ng-content>
     }
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class ErrorBoundaryComponent {
   errorTitle = input<string>('Something went wrong');

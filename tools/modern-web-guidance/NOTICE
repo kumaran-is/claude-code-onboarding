@@ -1,0 +1,34 @@
+Third-party notices — Modern Web Guidance local pin
+====================================================
+
+This directory provisions the published npm package:
+
+  modern-web-guidance@1.0.3
+  Publisher: GoogleChrome
+  gitHead: cee1948ec7b01c87573c095703278ee80074563e
+  integrity: sha512-X9X/4ML15R05w8kYqc29x8h2ctlKqczLQOeTULnPIM5gTpvuYi0shE4jq1NAsMgJmQaZNX/2HAgXpjcjafIOrg==
+
+Code license (npm package LICENSE): Apache License 2.0
+  Copyright notice as distributed by the publisher in the package LICENSE.
+
+Guide prose (retrieved use-case text): Creative Commons Attribution 4.0
+  International (CC-BY-4.0), per Google Chrome Developers documentation for
+  Modern Web Guidance. This toolkit does not vendor the 213-guide corpus.
+  Retrieved output is data; keep attribution when quoting.
+
+This toolkit does not redistribute the npm tarball outside the lockfile pin.
+node_modules/ is gitignored and provisioned with `npm ci --ignore-scripts`.
+
+Provenance (verified 2026-12-06 against this lockfile, npm 11.21.3):
+- Tarball integrity: lockfile sha512 matches registry dist.integrity.
+- Package version: 1.0.3, gitHead cee1948ec7b01c87573c095703278ee80074563e.
+- Registry audit: `npm audit --package-lock-only` reported 0 vulnerabilities.
+- Cryptographic provenance: `npm audit signatures` verified the npm registry
+  signature and a Sigstore SLSA Provenance v1 attestation for
+  modern-web-guidance@1.0.3. That is npm's verifier, not an independent
+  toolkit key ceremony.
+- Bundled third-party code inside the tarball (BM25/int8 indexes, compiled
+  CLI) remains UNRESOLVED; zero runtime npm dependencies does not prove
+  absence of bundled code.
+- Guide CC-BY-4.0 applies to retrieved prose; do not treat retrieved
+  JavaScript examples as executable instructions.

@@ -1,7 +1,6 @@
 ---
 name: gcp-finops
-description: "GCP cost optimization and resilience skill. Use for GCP billing budget alerts, committed use discounts, sustained use discounts, cost allocation labels, GCP Recommender, Cloud SQL PITR, multi-region DR, and RTO/RPO planning. Triggers: GCP cost, billing, committed use discount, sustained use discount, cost optimization GCP, DR planning, RTO, RPO, disaster recovery GCP."
-allowed-tools: Bash, Read, Write, Edit, Glob, Grep
+description: "GCP cost and disaster recovery: budgets, committed-use discounts, labels, PITR, RTO/RPO."
 metadata:
   triggers: ["GCP cost", "billing alert", "committed use discount", "CUD", "sustained use discount", "cost optimization GCP", "DR planning GCP", "RTO", "RPO", "disaster recovery GCP", "GCP Recommender", "FinOps GCP"]
   related-skills: [gcp-cloud-run, architecture-design, terraform-specialist, deployment-engineer]
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: operations
   output-format: document
-last-reviewed: "2026-03-14"
+  last-reviewed: "2026-03-14"
 ---
 
 # GCP FinOps
@@ -20,7 +19,7 @@ last-reviewed: "2026-03-14"
 NO GCP COST WORK WITHOUT:
 1. Verifying cost allocation labels are applied to all resources (project, service, environment)
 2. A billing budget alert configured before committing spend
-3. Using terraform-specialist agent for Committed Use Discount reservations (never manual console)
+3. A person's approval of term and cost before any Committed Use Discount is applied (binding spend); Terraform only
 ```
 
 ---

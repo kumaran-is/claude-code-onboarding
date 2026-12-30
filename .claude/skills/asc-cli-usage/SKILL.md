@@ -1,7 +1,6 @@
 ---
 name: asc-cli-usage
-description: Guidance for using the asc CLI in App Store Connect automation (flags, output formats, pagination, auth, discovery, timeouts). Use when asked to run or design asc commands, interact with App Store Connect via CLI, set up authentication, configure environment variables, or understand asc output formats. Triggers: "asc command", "asc CLI", "App Store Connect CLI", "asc auth", "asc flags", "asc pagination", "asc output".
-allowed-tools: Bash, Read
+description: "How to run the App Store Connect `asc` CLI: auth, flags, output formats, pagination, timeouts. Use when designing or debugging any asc command. Load before the other asc-* skills."
 metadata:
   triggers: asc command, asc CLI, App Store Connect CLI, asc auth, asc flags, asc pagination, asc output, asc help, asc env vars
   related-skills: asc-id-resolver, asc-release-flow, asc-submission-health
@@ -9,7 +8,7 @@ metadata:
   role: specialist
   scope: deployment
   output-format: commands
-last-reviewed: "2026-03-15"
+  last-reviewed: "2026-03-15"
 ---
 
 # asc CLI Usage
@@ -31,6 +30,9 @@ Always use `--help` to discover current flags and subcommands. The asc CLI evolv
 - No interactive prompts; destructive operations require `--confirm`.
 - Use `--paginate` when the user wants all pages.
 
+## Human approval (canonical rule for all asc-* skills)
+`--confirm` only suppresses the CLI prompt; it is not approval. Before App Store submission, release or cancellation (`review submit`, `review submissions-submit|cancel`, `submit cancel`, `publish appstore --submit`, `versions release`), certificate revocation, profile or bundle ID deletion, and legal attestations (export compliance, content rights), show the exact command with its ID and version, then wait for the user's explicit "approved". Builds, lookups and TestFlight work run without it.
+
 ## Output formats
 - Default output is minified JSON.
 - Use `--output table` or `--output markdown` only for human-readable output.
@@ -50,4 +52,4 @@ Always use `--help` to discover current flags and subcommands. The asc CLI evolv
 | Source | How to Access | Purpose |
 |--------|--------------|---------|
 | asc CLI help | `asc --help`, `asc <command> --help` | Discover current flags, subcommands, and options |
-| asc subcommand help | `asc builds --help`, `asc submit --help` | Command-specific flags and usage |
+| asc subcommand help | `asc builds --help`, `asc review --help` | Command-specific flags and usage |

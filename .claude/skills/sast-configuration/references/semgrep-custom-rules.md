@@ -15,7 +15,7 @@ rules:
   # Java / Spring Boot Rules
   # ----------------------------
   - id: spring-sql-injection
-    patterns:
+    pattern-either:
       - pattern: $JDBC.query("..." + $VAR, ...)
       - pattern: $JDBC.execute("..." + $VAR)
     message: "Potential SQL injection: string concatenation in JDBC query. Use parameterized queries."
@@ -26,8 +26,11 @@ rules:
       owasp: A03:2021
 
   - id: spring-hardcoded-secret
-    pattern: |
-      @Value("${...}:$SECRET_LITERAL")
+    patterns:
+      - pattern: '@Value("$VALUE")'
+      - metavariable-regex:
+          metavariable: $VALUE
+          regex: (?i)^\$\{[^:}]*(secret|password|passwd|token|api[-_.]?key|credential)[^:}]*:[^}]+\}$
     message: "Hardcoded secret as @Value fallback. Use environment variables without defaults for secrets."
     severity: WARNING
     languages: [java]
@@ -56,9 +59,13 @@ rules:
       cwe: CWE-79
 
   - id: nestjs-missing-body-decorator
-    pattern: |
-      @Post(...)
-      async $METHOD($PARAM: $TYPE) { ... }
+    patterns:
+      - pattern: |
+          @Post(...)
+          async $METHOD($PARAM: $TYPE) { ... }
+      - pattern-not: |
+          @Post(...)
+          async $METHOD(@Body(...) $PARAM: $TYPE) { ... }
     message: "POST handler parameter may be missing @Body() DTO decorator with validation."
     severity: WARNING
     languages: [typescript]
@@ -66,8 +73,11 @@ rules:
       cwe: CWE-20
 
   - id: ts-hardcoded-aws-key
-    pattern: |
-      $VAR = "AKIA..."
+    patterns:
+      - pattern: '"$KEY"'
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^AKIA[0-9A-Z]{16}$
     message: "Hardcoded AWS access key detected. Use IAM roles or environment variables."
     severity: ERROR
     languages: [typescript, javascript]
@@ -78,7 +88,7 @@ rules:
   # Python / FastAPI Rules
   # ----------------------------
   - id: python-sql-format-string
-    patterns:
+    pattern-either:
       - pattern: $CURSOR.execute("..." % $VAR)
       - pattern: $CURSOR.execute(f"...{$VAR}...")
     message: "SQL injection via string formatting. Use parameterized queries: cursor.execute(query, (param,))"
@@ -88,7 +98,7 @@ rules:
       cwe: CWE-89
 
   - id: python-path-traversal
-    patterns:
+    pattern-either:
       - pattern: open($PATH + $USER_INPUT, ...)
       - pattern: open(f"...{$USER_INPUT}...", ...)
     message: "Path traversal: user input in file path. Use pathlib and validate against allowed base directory."
@@ -98,7 +108,7 @@ rules:
       cwe: CWE-22
 
   - id: python-command-injection
-    patterns:
+    pattern-either:
       - pattern: subprocess.call(..., shell=True)
       - pattern: subprocess.run(..., shell=True)
       - pattern: os.system($VAR)
@@ -112,7 +122,7 @@ rules:
   # Cross-Language Rules
   # ----------------------------
   - id: hardcoded-jwt-secret
-    patterns:
+    pattern-either:
       - pattern: SECRET_KEY = "..."
       - pattern: JWT_SECRET = "..."
       - pattern: secret = "..."

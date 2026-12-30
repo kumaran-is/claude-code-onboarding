@@ -21,9 +21,10 @@ Applies to a project whose devices have their own identity or receive firmware i
 project's approved threat model and policy first. This skill names the decisions and failure behaviour; the
 project chooses algorithms, lifetimes, limits and providers, records them, and tests them.
 
-The kit ships **guidance only**: no provisioning service, no OTA service, no test identities or images.
-Executable fixtures are planned for a later PR, so every case in `reference/negative-tests.md` is NOT RUN until
-the project implements and runs it.
+The kit ships no provisioning service, no OTA service and no real identities or images. The `esp32-firmware`
+scaffold adds two small **reference fixtures**: enrollment rejection cases (`provisioning/`, shared test key) and
+host tests of the update eligibility and trial decisions. They model decisions only, so every case in
+`reference/negative-tests.md` is NOT RUN until the project runs it against its own implementation.
 
 ## Who does what
 

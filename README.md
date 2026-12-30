@@ -36,7 +36,7 @@ This is a pre-configured Claude Code toolkit: skills, agents, slash commands, ho
 | **Frontend** | Angular 22.3.x, TypeScript 6.0.x, Tailwind CSS 4.3.5, React 19.3 + Vite 8 (optional), A2UI 1.0 |
 | **Mobile** | Flutter 3.50.x, Dart 3.14.2 |
 | **Data & infra** | PostgreSQL 18 + pgvector 0.8, Weaviate, Firebase, Docker |
-| **IoT (optional)** | Python 3.14 edge gateway, MQTT (Mosquitto 2.1.4), virtual device. ESP32 firmware is not included yet |
+| **IoT (optional)** | ESP32-S3 firmware (ESP-IDF 6.1.1), Python 3.14 edge gateway, MQTT (Mosquitto 2.1.4), virtual device |
 
 Clone it, install Claude Code, run `/next`.
 
@@ -239,7 +239,7 @@ Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt
 | `/new-project` | Route a description to the right scaffold |
 | `/startup-design` | Stitch → `DESIGN.md` → prototype (standalone or after AI-DLC Inception) |
 | `/setup-aidlc` | Plan and (after approval) install official AWS AI-DLC |
-| `/scaffold-iot` | Scaffold IoT projects: edge gateway, virtual device, MQTT broker ([`iot-edge` skill](.claude/skills/iot-edge/SKILL.md)) |
+| `/scaffold-iot` | Scaffold IoT projects: ESP32-S3 firmware, edge gateway, virtual device, MQTT broker ([`iot-edge` skill](.claude/skills/iot-edge/SKILL.md)) |
 | `/iot-doctor` | Read-only check for IoT technologies and missing tools |
 
 Catalog and stack routing: [`.claude/SKILLS_GUIDE.md`](.claude/SKILLS_GUIDE.md). Practice prompts: [hands-on exercises](docs/examples/hands-on-exercises.md).
@@ -293,6 +293,8 @@ python3 $S detect   --target ../my-project
 python3 $S scaffold --target ../my-project --profile edge-gateway --profile virtual-device --profile mqtt-infra          # dry run
 python3 $S scaffold --target ../my-project --profile edge-gateway --profile virtual-device --profile mqtt-infra --apply
 cd ../my-project && make iot-edge-test iot-sim-test iot-integration
+# ESP32-S3 firmware: add --profile esp32-firmware, then
+make iot-esp32-test iot-esp32-build iot-esp32-emulate
 ```
 
 | Profile | What you get |
@@ -300,12 +302,13 @@ cd ../my-project && make iot-edge-test iot-sim-test iot-integration
 | `edge-gateway` | MQTT collector with a SQLite journal that stores before it acknowledges |
 | `virtual-device` | Seeded simulator with nominal, missing-sensor, duplicate and reorder scenarios |
 | `mqtt-infra` | Loopback Mosquitto with passwords and per-device topic rules |
+| `esp32-firmware` | ESP32-S3 ESP-IDF starter with a simulated sensor: host tests, pinned-image build, QEMU run against the broker and gateway, optional ESP-EMU, hardware test record and enrollment fixtures |
 
 Needs [`uv`](https://docs.astral.sh/uv/) (Python 3.14) and, for the broker and integration test, Docker. Existing files are never overwritten: a differing file stops the run (`--keep-existing` keeps yours and adds the rest). If you already have a `Makefile`, add `include iot.mk` at its end.
 
-A passing run shows that the software works with a simulated device. It says nothing about firmware or physical hardware, and the local broker has no TLS.
+A passing run shows that the software works with a simulated or emulated device. It says nothing about physical hardware (radio, power, timing, sensors), and the local broker has no TLS. The first firmware build downloads the ESP-IDF image (several GB).
 
-For firmware work there are guidance skills (`iot-firmware`, `iot-hardware-sensors`, `iot-security`) and two agents (`firmware-engineer`, `firmware-reviewer`). There is no firmware scaffold yet.
+For firmware work there are also the `iot-firmware`, `iot-hardware-sensors` and `iot-security` skills and two agents (`firmware-engineer`, `firmware-reviewer`). Only ESP32-S3 with ESP-IDF has a scaffold.
 
 **People operate the hardware.** `.claude/hooks/pre-bash-hardware-guard.py` denies common flash, erase, eFuse, provisioning and OTA commands, and asks before ambiguous ones such as `make flash` or `pio test`. It reads command text only: it cannot see inside scripts, Python code, MCP tools or requests sent to a device over the network. It is not a sandbox. To add it to an existing project, copy the hook and its `PreToolUse` entry from `.claude/settings.json`; it needs `pre-bash-guard.py` beside it.
 

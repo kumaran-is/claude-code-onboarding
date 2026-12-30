@@ -22,7 +22,8 @@ broker and contract work (`iot-connectivity`), or ordinary web, mobile and backe
 journals, power budgets, calibration and signal analytics belong to `iot-hardware-sensors`; identity, OTA,
 secure boot and flash encryption to `iot-security`.
 
-This skill is guidance. **Runnable ESP32-S3 templates arrive in a later PR.** Until then there is no firmware
+**New ESP32-S3 / ESP-IDF firmware:** `/scaffold-iot` with the `esp32-firmware` profile (template:
+`assets/esp32-firmware/`; host tests, pinned-image build, QEMU, optional ESP-EMU). No other chip or framework has a
 scaffold: do not invent one and present it as part of the kit.
 
 ## Prerequisites

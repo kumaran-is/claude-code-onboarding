@@ -13,9 +13,9 @@ to no device or cloud service.
    - **Status:** `positive`, `ambiguous` (ask the user to confirm) or `none` (say this is not an IoT project and
      stop).
    - **Technologies** with their evidence files.
-   - **Tools:** `uv`, `docker`, `make` present or missing. For detected firmware also report whether `idf.py`,
+   - **Tools:** `uv`, `docker`, `make`, `cc` present or missing. For detected firmware also report whether `idf.py`,
      `esphome`, `pio`, `arduino-cli` or `west` is on PATH.
-   - **Support:** what has a scaffold profile today (edge gateway, virtual device, MQTT broker) and what is
+   - **Support:** what has a scaffold profile today (new ESP32-S3 / ESP-IDF firmware, edge gateway, virtual device, MQTT broker) and what is
      guidance only or not supported yet, per `.claude/skills/iot-testing/reference/capabilities.json`.
    - **Hardware guard:** `hardware_guard` from the same output. On `MISSING` in a project with firmware or hardware,
      warn that nothing blocks flash, erase or OTA commands, and name the `PreToolUse` entry to copy from the kit's

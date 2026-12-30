@@ -24,8 +24,13 @@ from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parents[2]
 SKIP = {".git", "node_modules", ".venv", "build", "dist", "target", ".dart_tool", "__pycache__",
-        ".pytest_cache", ".ruff_cache", ".mypy_cache", "secrets", ".claude"}
-PROFILES = ("edge-gateway", "virtual-device", "mqtt-infra")
+        ".pytest_cache", ".ruff_cache", ".mypy_cache", "secrets", ".claude",
+        # ESP-IDF output in the kit's own template: sdkconfig may hold the Wi-Fi password of whoever built there
+        "sdkconfig", "sdkconfig.old", "build-qemu", "managed_components", "dependencies.lock"}
+PROFILES = ("edge-gateway", "virtual-device", "mqtt-infra", "esp32-firmware")
+INTEGRATION = {"edge-gateway", "virtual-device", "mqtt-infra"}  # the host integration test needs these three
+# Added after the first release: an older iot.config.mk need not set it (make/iot-esp32.mk supplies the default).
+OPTIONAL = {"IOT_FIRMWARE_DIR"}
 # key: (make variable, default destination)
 DIRS = {
     "contracts": ("IOT_CONTRACTS_PATH", "contracts/iot"),
@@ -33,6 +38,7 @@ DIRS = {
     "sim": ("IOT_SIM_DIR", "sim/virtual-device"),
     "infra": ("IOT_INFRA_DIR", "infra/mqtt"),
     "tests": ("IOT_TESTS_DIR", "tests/iot-integration"),
+    "firmware": ("IOT_FIRMWARE_DIR", "firmware/esp32"),
 }
 DIR_RE = r"[a-z][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*"
 PREFIX_RE = r"[a-z][a-z0-9_-]{0,30}"
@@ -102,7 +108,7 @@ def detect(target: Path) -> dict:
         "status": status,
         "files_scanned": scanned,
         "technologies": found,
-        "tools": {tool: bool(shutil.which(tool)) for tool in ("uv", "docker", "make")},
+        "tools": {tool: bool(shutil.which(tool)) for tool in ("uv", "docker", "make", "cc")},
         "hardware_guard": "registered" if guarded else "MISSING",
     }
 
@@ -133,8 +139,13 @@ def sources(profiles: set[str], integration: bool) -> list[tuple[Path, str, str]
         plan += [(edge / "edge-gateway", "edge", ""), (edge / "make" / "iot-edge.mk", "", "make/iot-edge.mk")]
     if "virtual-device" in profiles:
         plan += [(test / "virtual-device", "sim", ""), (test / "make" / "iot-sim.mk", "", "make/iot-sim.mk")]
-    if profiles & {"edge-gateway", "virtual-device"}:
+    if profiles & {"edge-gateway", "virtual-device", "esp32-firmware"}:
         plan.append((link / "contracts", "contracts", ""))
+    if "esp32-firmware" in profiles:
+        firmware = SKILLS / "iot-firmware" / "assets"
+        plan += [(firmware / "esp32-firmware", "firmware", ""),
+                 (firmware / "make" / "iot-esp32.mk", "", "make/iot-esp32.mk"),
+                 (test / "hil", "firmware", "hil"), (test / "provisioning", "firmware", "provisioning")]
     if "mqtt-infra" in profiles:
         plan += [(link / "mqtt-infra", "infra", ""), (link / "make" / "iot-mqtt.mk", "", "make/iot-mqtt.mk")]
     if integration:
@@ -164,13 +175,13 @@ def read_config(target: Path) -> dict[str, str]:
         if exact.group(1) in values:  # Make keeps the first `?=`, so a second one would mislead
             raise ScaffoldError(f"{CONFIG} line {number}: {exact.group(1)} is set twice")
         values[exact.group(1)] = exact.group(2)
-    missing = sorted(known - set(values))
+    missing = sorted(known - set(values) - OPTIONAL)
     if missing:
         raise ScaffoldError(f"{CONFIG} does not set {', '.join(missing)}; add them or delete the file")
     return values
 
 
-def settings_for(target: Path, given: dict[str, str], prefix: str | None) -> dict[str, str]:
+def settings_for(target: Path, given: dict[str, str], prefix: str | None, firmware: bool) -> dict[str, str]:
     """Make variables: the project's existing config wins; a contradicting option is refused."""
     existing = read_config(target)
     unknown = sorted(set(given) - set(DIRS))
@@ -182,11 +193,14 @@ def settings_for(target: Path, given: dict[str, str], prefix: str | None) -> dic
     for variable, default, option, rule in wanted:
         if option and variable in existing and existing[variable] != option:
             raise ScaffoldError(f"{CONFIG} already sets {variable} = {existing[variable]}; edit it yourself to change it")
+        if option and existing and variable not in existing and option != default:
+            raise ScaffoldError(f"add `{variable} ?= {option}` to {CONFIG}, then run again without --dir for it")
         value = option or existing.get(variable, default)
         if not re.fullmatch(rule, value):
             raise ScaffoldError(f"{variable}: {value!r} does not match {rule}")
         values[variable] = value
-    folders = [values[variable] for variable, _ in DIRS.values()]
+    # A project without firmware must not collide with a firmware folder it never asked for.
+    folders = [values[variable] for variable, _ in DIRS.values() if firmware or variable not in OPTIONAL]
     for index, first in enumerate(folders):
         for second in folders[index + 1 :]:
             if f"{first}/".startswith(f"{second}/") or f"{second}/".startswith(f"{first}/"):
@@ -215,17 +229,19 @@ def build(target: Path, profiles: list[str], given: dict[str, str], prefix: str 
     bad = sorted(set(profiles) - set(PROFILES))
     if bad or not profiles:
         raise ScaffoldError(f"choose --profile from: {', '.join(PROFILES)}")
-    values = settings_for(target, given, prefix)
+    firmware = "esp32-firmware" in profiles or (target / "make" / "iot-esp32.mk").is_file()
+    values = settings_for(target, given, prefix, firmware)
     # Only the requested profiles are copied: files of installed ones are the user's to change or remove.
     # Installed profiles only decide whether the integration test now applies.
     requested = set(profiles)
     present = {
-        name for name, fragment in zip(PROFILES, ("iot-edge.mk", "iot-sim.mk", "iot-mqtt.mk"), strict=True)
+        name
+        for name, fragment in zip(PROFILES, ("iot-edge.mk", "iot-sim.mk", "iot-mqtt.mk", "iot-esp32.mk"), strict=True)
         if (target / "make" / fragment).is_file()
     }
     selected = requested | present
-    integration = selected == set(PROFILES) and (
-        requested == set(PROFILES) or not (target / "make" / "iot-integration.mk").is_file()
+    integration = INTEGRATION <= selected and (
+        INTEGRATION <= requested or not (target / "make" / "iot-integration.mk").is_file()
     )
 
     files: dict[str, tuple[bytes, bool, bool]] = {}  # rel -> (content, executable, seed)
@@ -234,8 +250,9 @@ def build(target: Path, profiles: list[str], given: dict[str, str], prefix: str 
         if asset.is_file():
             pairs = [(asset, f"{base}/{rel}" if base else rel)]
         else:
+            folder = f"{base}/{rel}" if rel else base
             pairs = [
-                (path, f"{base}/{path.relative_to(asset).as_posix()}")
+                (path, f"{folder}/{path.relative_to(asset).as_posix()}")
                 for path in sorted(asset.rglob("*"))
                 if path.is_file() and not SKIP.intersection(path.relative_to(asset).parts)
             ]
@@ -272,6 +289,9 @@ def build(target: Path, profiles: list[str], given: dict[str, str], prefix: str 
     wanted = list(GITIGNORE)
     if "mqtt-infra" in selected:
         wanted.append(f"{values['IOT_INFRA_DIR']}/secrets/")
+    if "esp32-firmware" in selected:  # here too: a project may keep its own .gitignore in the firmware folder
+        wanted += [f"{values['IOT_FIRMWARE_DIR']}/{name}"
+                   for name in ("sdkconfig", "sdkconfig.old", "build*/", "managed_components/")]
     missing = [line.encode() for line in wanted if line.encode() not in current.splitlines()]
     if missing:
         newline = b"\r\n" if b"\r\n" in current else b"\n"
@@ -498,6 +518,37 @@ def selftest() -> int:
         _, after = call("detect", "--target", str(guard))
         check("detect reports whether the hardware guard is registered",
               '"MISSING"' in before and '"MISSING"' in mention and '"registered"' in after)
+
+        node = base / "node"
+        code, _ = call("scaffold", "--target", str(node), "--profile", "esp32-firmware", "--apply")
+        check("the firmware profile brings the project, contract, hardware record and enrollment fixtures",
+              code == 0 and all((node / name).is_file() for name in (
+                  "firmware/esp32/main/app_main.c", "firmware/esp32/.gitignore", "firmware/esp32/hil/check_record.py",
+                  "firmware/esp32/provisioning/fixtures.json", "contracts/iot/telemetry.v1.schema.json",
+                  "make/iot-esp32.mk")) and not (node / "tests").exists())
+
+        older = base / "older"
+        call("scaffold", "--target", str(older), "--profile", "edge-gateway", "--apply")
+        old_config = older / "iot.config.mk"
+        old_config.write_text("".join(line for line in old_config.read_text().splitlines(keepends=True)
+                                      if "FIRMWARE" not in line))
+        add_firmware = ("scaffold", "--target", str(older), "--profile", "esp32-firmware")
+        refused, _ = call(*add_firmware, "--dir", "firmware=fw/node", "--apply")
+        added, _ = call(*add_firmware, "--apply")
+        check("an earlier config without the firmware folder still works, and a custom one must be recorded",
+              (refused, added) == (2, 0) and (older / "firmware/esp32/CMakeLists.txt").is_file())
+
+        check("firmware credentials are ignored from the root too",
+              "firmware/esp32/sdkconfig" in (node / ".gitignore").read_text().splitlines())
+
+        clash = base / "clash"
+        call("scaffold", "--target", str(clash), "--profile", "edge-gateway", "--dir", "edge=firmware", "--apply")
+        clash_config = clash / "iot.config.mk"
+        clash_config.write_text("".join(line for line in clash_config.read_text().splitlines(keepends=True)
+                                        if "FIRMWARE" not in line))
+        rerun, _ = call("scaffold", "--target", str(clash), "--profile", "edge-gateway", "--apply")
+        add, _ = call("scaffold", "--target", str(clash), "--profile", "esp32-firmware", "--apply")
+        check("an unused firmware default never blocks a project; a real clash is still refused", (rerun, add) == (0, 2))
 
         gnu = base / "gnu"
         gnu.mkdir()

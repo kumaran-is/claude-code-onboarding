@@ -221,8 +221,10 @@ Proven 2026-11-23 on Flutter 3.50.1: a clean sample app → format, analyze, cod
 
 The Python recipe covers the gateway and simulator code. Also run the targets the project has and capture each exit
 code: `full` and `pre-pr` run `make iot-edge-test`, `make iot-sim-test` and `make iot-integration` (needs Docker;
-without it BLOCKED, never PASS). Use `make -f iot.mk <target>` when the project kept its own Makefile. Firmware: run
-the project's build and host tests if it has them, otherwise NOT RUN. Physical hardware and hardware-in-the-loop are
+without it BLOCKED, never PASS). Use `make -f iot.mk <target>` when the project kept its own Makefile. Firmware from
+the kit (`make/iot-esp32.mk`): `make iot-esp32-test`, and in `full` and `pre-pr` also `make iot-esp32-build` and
+`make iot-esp32-emulate` (Docker; otherwise BLOCKED). Other firmware: run the project's build and host tests if it has
+them, otherwise NOT RUN. Physical hardware and hardware-in-the-loop are
 NOT RUN unless a person supplies a record for this exact board and firmware digest; simulation never substitutes.
 `/verify` never flashes, erases, provisions or updates a device.
 

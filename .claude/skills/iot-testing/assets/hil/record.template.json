@@ -1,0 +1,19 @@
+{
+  "record_version": 1,
+  "board": { "model": "", "revision": "", "serial_or_label": "" },
+  "firmware": { "source_revision": "", "image_sha256": "", "idf_version": "", "config": "" },
+  "fixture": "",
+  "operator": "",
+  "approved_by": "",
+  "date": "",
+  "cases": [
+    {
+      "id": "HIL-001",
+      "title": "Boot, read the sensor, deliver one reading to the gateway",
+      "limit": "",
+      "measured": "",
+      "result": "NOT RUN",
+      "note": ""
+    }
+  ]
+}

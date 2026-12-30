@@ -34,8 +34,9 @@ python3 .claude/skills/iot-edge/scripts/scaffold_iot.py scaffold --target <dir> 
 | `edge-gateway` | collector with SQLite journal, tests | `assets/edge-gateway/` |
 | `virtual-device` | seeded simulator, tests | `iot-testing` |
 | `mqtt-infra` | loopback Mosquitto with per-device rules | `iot-connectivity` |
+| `esp32-firmware` | ESP32-S3 ESP-IDF starter, hardware record and enrollment fixtures | `iot-firmware` |
 
-All three together also add a real-broker integration test. Needs `uv` (Python 3.14) and, for the broker,
+The three host profiles together also add a real-broker integration test. Needs `uv` (Python 3.14) and, for the broker,
 Docker. Folders and the topic prefix are set with `--dir key=path` and `--topic-prefix`, recorded in
 `iot.config.mk`. The first test run creates `uv.lock`; commit it.
 

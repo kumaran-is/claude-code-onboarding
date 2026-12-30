@@ -1,0 +1,5 @@
+build*/
+managed_components/
+# generated, and may hold Wi-Fi and broker credentials
+sdkconfig
+sdkconfig.old

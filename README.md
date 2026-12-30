@@ -108,7 +108,7 @@ mkdir -p "$dest"
 [ -f your-project/.git/hooks/pre-commit ] && cp your-project/.git/hooks/pre-commit "$dest/"
 
 mkdir -p your-project/.claude
-for d in skills agents commands hooks rules scripts; do
+for d in skills agents commands hooks rules scripts hookify; do
   mkdir -p "your-project/.claude/$d"
   cp -Rn "claude-code-onboarding/.claude/$d/." "your-project/.claude/$d/"
 done
@@ -116,6 +116,7 @@ chmod +x your-project/.claude/hooks/*.sh
 for f in SKILLS_GUIDE.md context-canaries.tsv security-patterns.yaml claude-security-guidance.md mcp-allowlist.txt; do
   cp -n "claude-code-onboarding/.claude/$f" your-project/.claude/
 done
+cp -n claude-code-onboarding/.claude/hookify.*.local.md your-project/.claude/
 mkdir -p your-project/docs/plans && cp -n claude-code-onboarding/docs/plans/TEMPLATE.md your-project/docs/plans/
 [ -f your-project/.claude/settings.json ] || cp claude-code-onboarding/.claude/settings.json your-project/.claude/
 ```
@@ -142,6 +143,18 @@ chmod +x your-project/.git/hooks/pre-commit
 ```
 
 Then trim unused skills/agents/commands. Preview security hook and permission merges with `python3 .claude/scripts/apply-aisec-hook-registration.py --dry-run`; a human applies them (`--apply`). This kit's committed `.claude/settings.json` does not set `permissions.defaultMode` (your own mode, for example `auto`, applies), ships secret `Read` denies, and has an empty `allow` list. Project-level `auto` and `bypassPermissions` do not take effect on Claude Code ≥ 2.1.257. Do not set `bypassPermissions` or `enableAllProjectMcpServers: true`. Put extra personal allow rules in `.claude/settings.local.json` (gitignored); the installer never writes that file or `~/.claude`.
+
+#### Upgrade, roll back, uninstall
+
+The copy above never overwrites a file, so running it again only adds new ones. To upgrade: back up as above, commit your project, then list what differs and take each change you want, keeping your own edits:
+
+```bash
+diff -rq claude-code-onboarding/.claude your-project/.claude | grep -v '^Only in your-project'
+git diff --no-index your-project/.claude/<file> claude-code-onboarding/.claude/<file>
+python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root your-project --dry-run   # new hook registrations
+```
+
+Roll back with `git revert` of the upgrade commit (or restore the backup folder). Uninstall by restoring the backed-up `.claude/`, `CLAUDE.md`, `.mcp.json` and `pre-commit`, or deleting the ones the kit added. Release notes: `CHANGELOG.md`.
 
 ### Set up your editor
 
@@ -225,7 +238,7 @@ flowchart LR
 | **Review** | `/review-code` dispatches independent reviewers. The implementer is not the approver. |
 | **Ship** | `/ship-check` is a **readiness** report. It does not merge. `/create-pr` prints `gh pr create`; you run it. You save the Security Lock and you merge. |
 
-Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt-in exact flag, explicit scope required — until the live GitHub PR/CI path is validated. It asks for one plan approval, pushes verified feature branches, hands you the PR command and never merges. Natural language never enables `--auto`. Neither `/next` nor `/aidlc` starts the other.
+Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt-in exact flag, explicit scope required — until the live GitHub PR/CI path is validated. It asks for one plan approval and opens a PR only with current verification, review and lessons evidence. A person merges, unless the target branch's `.claude/lifecycle.json` sets `"auto_merge": "enabled"` (default: disabled); then `lifecycle.py auto-merge` merges ordinary, fully reviewed changes and leaves the rest to you. That evidence is local, not server-side enforcement: keep branch protection on. Qualified merge is fixture-tested, not yet live-validated. Natural language never enables `--auto`. Neither `/next` nor `/aidlc` starts the other.
 
 ## Key commands
 
@@ -363,7 +376,7 @@ Do not inventory every file here — counts rot. Use [`.claude/SKILLS_GUIDE.md`]
 - Update lockfiles with the package manager in Bash (`npm install`, `uv lock`, `flutter pub get`). Hooks block Claude from **Write/Edit** of those files so they are not hand-edited; they do not block legitimate package-manager updates.
 - Install the git secrets hook after clone (`git-hooks/pre-commit-secrets.sh`). Never `--no-verify` around it.
 - `/verify` and `/ship-check` require executed evidence. Independent review is required before READY.
-- `/next --auto` never merges or self-approves, and stops for production, credentials and protected files.
+- `/next --auto` merges only with the owner's merged `auto_merge` opt-in and never self-approves; it stops for production, credentials and protected files.
 - Do **not** use `--dangerously-skip-permissions` on real projects, CI, or shared machines.
 
 Details and checklist: [docs/security.md](docs/security.md).

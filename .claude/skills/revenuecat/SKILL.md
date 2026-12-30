@@ -15,6 +15,8 @@ metadata:
 
 **NO ENTITLEMENT CHECK WITHOUT REVENUECAT SDK — never roll your own subscription validation; always delegate to RevenueCat's server-side receipt verification**
 
+Offer and paywall UX (provider neutral): `design-system/reference/offer-and-paywall-patterns.md`.
+
 # RevenueCat In-App Subscription Skill
 
 ## MCP Server

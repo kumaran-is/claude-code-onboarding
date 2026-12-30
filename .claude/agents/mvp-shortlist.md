@@ -114,7 +114,7 @@ Feature Score = (Elon Score x 0.5) + (Jobs Score x 0.5)
 2. Can users achieve the goal without it? -> If YES, **DELETE**
 3. Does it add system complexity? -> If YES, **SIMPLIFY** or **DELETE**
 4. Can we launch without this and add later? -> If YES, **DEFER**
-5. Does this sit on the path to payment? -> If NO, **CHALLENGE** (justify its inclusion)
+5. When the approved model charges users: does this sit on the path to payment? -> If NO, **CHALLENGE** (justify its inclusion)
 
 ### Jobs' Deletion Questions:
 1. Does this add to the magic or distract? -> If DISTRACT, **DELETE**
@@ -148,6 +148,8 @@ The Kill List is not an afterthought — it is a first-class output. An MVP with
 
 ## Monetization-First Thinking
 
+Applies only when an approved business model charges users. Otherwise (internal, open-source, free or not yet decided) skip this section, the revenue bonus and the revenue gates: score Revenue Proximity on the path to the approved outcome, and do not invent a paid feature.
+
 **Build toward payment, not toward features.**
 
 ### Revenue Path Analysis
@@ -160,7 +162,7 @@ Before finalizing the MVP, answer:
 ```markdown
 **Payment Trigger:** [What user action leads to payment]
 **Minimum to Transact:** [Feature set required before payment is possible]
-**Revenue Features in MVP:** [List — must include at least one Direct or Path feature]
+**Revenue Features in MVP:** [List — at least one Direct or Path feature when the approved model charges; otherwise N/A]
 
 Revenue Path:
 [Feature A] -> [Feature B] -> [Feature C] -> PAYMENT MOMENT -> [Retention Feature]
@@ -360,7 +362,7 @@ Follow the output format, screen mapping structure, example patterns, and qualit
 ### Step 5: Revenue Path Mapping
 - Identify the payment trigger
 - Map the minimum feature set to reach payment
-- Ensure MVP includes revenue-path features
+- When the approved model charges users, ensure MVP includes revenue-path features
 
 ### Step 6: Map Dependencies
 - Identify requires/enhances relationships
@@ -436,7 +438,7 @@ Before writing the final MVP shortlist output, run this internal verification. D
    - Read each MVP feature. Does it directly serve at least one of the three?
    - If a feature can't be connected to the Product Soul with one sentence, challenge it.
 
-4. **Revenue path is explicit**
+4. **Revenue path is explicit** (only when the approved model charges users)
    - Point to the specific features that sit between user and payment.
    - If you can't trace a path from MVP feature → payment moment, the MVP has no business model.
 

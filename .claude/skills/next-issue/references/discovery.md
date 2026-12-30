@@ -100,4 +100,8 @@ If every adapter is empty after resume: report `NONE` and stop. Do not invent wo
 2. GitHub `blocked` label / project Status `Blocked`.
 3. An open linked `[DECISION]` issue mentioned in comments.
 
-Any one of those with an **open** target keeps the item out of the Todo pool.
+Any one of those with an **open** target keeps the item out of the Todo pool. So does an `on-hold` or `release-hold` label: only a person removes it.
+
+## After a merge (yours or anyone's)
+
+Run `python3 .claude/skills/next-issue/scripts/reconcile-blockers.py --target <integration branch>` (dry run), check the list, then add `--apply`. It releases an issue only when every declared blocker was closed by a PR of this repository merged into that branch. GitHub records that link only for PRs into the default branch; where the integration branch is another one, the script keeps the issue and a person releases it. Where a Project board is configured, move the merged item to its Done status and each released item to its Todo status, using the mapping above; report anything you lack permission to change. A closed issue is not proof of delivery.

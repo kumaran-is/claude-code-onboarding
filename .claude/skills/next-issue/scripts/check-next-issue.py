@@ -261,6 +261,10 @@ def active_wave(items: list[dict[str, Any]], explicit: int | None) -> int | None
     return waves[0] if waves else None
 
 
+# a label that keeps an item out of selection until a person removes it
+HOLD_LABELS = frozenset({"blocked", "on-hold", "release-hold"})
+
+
 def pick_next(
     items: list[dict[str, Any]],
     invoker: str,
@@ -296,7 +300,7 @@ def pick_next(
             continue
         if is_epic(i):
             continue
-        if i["blocked_by_open"] or "blocked" in {str(x).casefold() for x in i["labels"]}:
+        if i["blocked_by_open"] or HOLD_LABELS & {str(x).casefold() for x in i["labels"]}:
             continue
         if not include_assigned_to_others and assigned_to_other(i, invoker):
             continue

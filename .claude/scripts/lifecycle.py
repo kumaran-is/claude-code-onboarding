@@ -7,6 +7,7 @@
   lifecycle.py phase <name> [--plan FILE]   record where the run is: planned, plan-approved, implementing, pr-open
   lifecycle.py scope <text>                 record an authorized multi-issue scope ("wave 3"); "" clears it
   lifecycle.py merge-gates <pr> <sha>       check every gate for that commit; print the merge command (never merges)
+  lifecycle.py auto-merge <pr> <sha>        `/next --auto` only, and only when the target branch opts in: qualify and merge
   lifecycle.py finish <pr>                  after a merge (by anyone): sync, delete the branch, release the claim
   lifecycle.py release <issue>              drop this checkout's claim on an abandoned issue
   lifecycle.py recover <issue>              take over a claim left by another session (a human approves this command)
@@ -16,7 +17,10 @@ The merge itself is `gh pr merge ... --match-head-commit <sha>`, run as its own 
 prompts a person (settings `ask` rule); a headless run cannot answer. Fail-closed: REFUSED on stderr, exit 3.
 
 Config (optional) `.claude/lifecycle.json`: integration_branch, merge_method (squash|merge),
-require_security_signoff. Defaults: develop when origin has it else origin's default branch, squash, false.
+require_security_signoff, auto_merge ("enabled"; anything else is disabled), auto_merge_checks (required CI check names; [] = no CI), auto_merge_paths (trees that may merge
+on their own; default in merge_policy.py). Defaults: develop when origin has it else origin's default branch, squash,
+false, disabled. auto-merge reads them from the target branch on origin, so only a merged change turns it on. Its
+evidence is local and written by this user's own processes: it is not server-side enforcement.
 State: <git-dir>/claude-state/lifecycle.json (per checkout). Claim: refs/claims/issue-<N> on origin.
 """
 from __future__ import annotations
@@ -37,7 +41,7 @@ from pathlib import Path
 CONFIG = ".claude/lifecycle.json"
 GREEN = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 PHASES = ("claimed", "planned", "plan-approved", "implementing", "pr-open")
-PR_FIELDS = "number,state,headRefOid,headRefName,baseRefName,isDraft,mergeable,statusCheckRollup,mergeCommit,closingIssuesReferences"
+PR_FIELDS = "number,state,headRefOid,headRefName,baseRefName,isDraft,mergeable,statusCheckRollup,mergeCommit,closingIssuesReferences,reviewDecision"
 
 
 class Refused(Exception):
@@ -105,7 +109,8 @@ def merged_pr_for(root: Path, branch: str, base: str, tip: str = "") -> int | No
 def trusted_config(root: Path, base: str) -> dict:
     """The gate settings committed on the merge target: a PR cannot relax the gates that judge it."""
     run(root, "git", "fetch", "--quiet", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
-    text = run(root, "git", "show", f"origin/{base}:{CONFIG}", ok=(0, 128))
+    # full ref names throughout: a tag or branch called origin/<base> must never stand in for the remote one
+    text = run(root, "git", "--no-replace-objects", "show", f"refs/remotes/origin/{base}:{CONFIG}", ok=(0, 128))
     try:
         data = json.loads(text or "{}")
     except ValueError as exc:
@@ -167,7 +172,7 @@ def preflight(root: Path) -> dict:
     counts = "0\t0"
     if run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}", ok=(0, 1)) and \
             run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/heads/{base}", ok=(0, 1)):
-        counts = run(root, "git", "rev-list", "--left-right", "--count", f"{base}...origin/{base}")
+        counts = run(root, "git", "rev-list", "--left-right", "--count", f"{base}...refs/remotes/origin/{base}")
     ahead, behind = counts.split()
     report = {"integration_branch": base, "branch": run(root, "git", "branch", "--show-current") or "(detached)",
               "uncommitted": uncommitted(root)[:20], "operation_in_progress": busy,
@@ -313,6 +318,8 @@ def github_gates(pr: dict) -> list[str]:
     bad = []
     if pr.get("isDraft"):
         bad.append("the PR is a draft")
+    if pr.get("reviewDecision") == "CHANGES_REQUESTED":
+        bad.append("a reviewer requested changes")
     if pr.get("mergeable") != "MERGEABLE":
         bad.append(f"GitHub reports mergeable={pr.get('mergeable')}")
     for check in pr.get("statusCheckRollup") or []:
@@ -359,12 +366,79 @@ def merge_gates(root: Path, number: int, sha: str, proof=evidence) -> str:
     method = settings.get("merge_method", "squash")
     need(method in ("squash", "merge"), f"merge_method in {CONFIG} must be squash or merge")
     note = "" if pr.get("statusCheckRollup") else "\nNOTE: GitHub ran no checks on this PR; the local evidence is the only verification."
-    harness = run(root, "git", "diff", "--name-only", f"origin/{base}...HEAD", "--", ".claude", ".github", "CLAUDE.md", ".mcp.json")
+    harness = run(root, "git", "diff", "--name-only", f"refs/remotes/origin/{base}...HEAD", "--", ".claude", ".github", "CLAUDE.md", ".mcp.json")
     if harness:
         note += f"\nNOTE: this PR changes the harness itself; review these first: {' '.join(harness.split()[:8])}"
     return (f"GATES PASS for PR #{number} at {head}{note}\n"
             f"Run this as its own command so a person approves it:\n"
             f"gh pr merge {number} --{method} --match-head-commit {head}")
+
+
+def kit(name: str):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    return __import__(name)  # a missing helper raises; main() turns that into a refusal
+
+
+def policy_reasons(root: Path, target: str, head: str, trees: object) -> tuple[list[str], list[str]]:
+    """(why a person merges, changed files), judged by the merge_policy.py committed on the target branch."""
+    source = run(root, "git", "--no-replace-objects", "show", f"refs/remotes/origin/{target}:.claude/scripts/merge_policy.py")
+    policy: dict = {"__name__": "trusted_merge_policy"}
+    exec(compile(source, "merge_policy.py@target", "exec"), policy)  # noqa: S102 - the merged, trusted copy
+    if trees is not None:
+        need(isinstance(trees, list) and trees and all(isinstance(t, str) and re.fullmatch(r"[\w.-]+(/[\w.-]+)*/", t)
+             for t in trees), f"auto_merge_paths in {CONFIG} must be a list of folders ending in /")
+    chosen = tuple(trees) if trees else policy["ORDINARY"]
+    base = f"refs/remotes/origin/{target}"
+    return (policy["manual_changes"](root, base, head, chosen),
+            [path for *_, path in policy["changes"](root, base, head)])
+
+
+def auto_merge(root: Path, number: int, sha: str, proof=evidence, coverage=None, unattended=None) -> str:
+    """Merge one `/next --auto` PR without a person, or refuse and leave it for one. Never retries or forces."""
+    review_state = kit("review_state")
+    unattended = unattended or (lambda: review_state.is_auto(root, session()))
+    coverage = coverage or (lambda files: review_state.review_coverage(root, files))
+    # the target comes from the default base's copy of the config, never from the PR or the checkout
+    default = integration_branch(root, {})
+    target = integration_branch(root, trusted_config(root, default))
+    settings = trusted_config(root, target)
+    need(settings.get("auto_merge") == "enabled",
+         f"auto_merge is not \"enabled\" in {CONFIG} on origin/{target}: a person merges this PR")
+    need(unattended(), "not a `/next --auto` session: a person merges this PR")
+    pr = pr_view(root, number)
+    need(pr.get("baseRefName") == target, f"PR #{number} targets {pr.get('baseRefName')}, not {target}")
+    state = load(root)
+    need(state.get("issue") and state.get("branch") == pr.get("headRefName") and not owned_by_other(state),
+         "this session does not hold the claim for this PR's branch")
+    held(root, state)
+    merge_gates(root, number, sha, proof)  # open, mergeable, green, this head checked out and clean, evidence VALID
+    head = pr["headRefOid"]
+    # GitHub lists no check until a workflow registers and reports a skipped one as fine, so the target names the
+    # checks that must have SUCCEEDED; [] says this repository has no CI
+    expected = settings.get("auto_merge_checks")
+    need(isinstance(expected, list) and all(isinstance(n, str) for n in expected),
+         f"set auto_merge_checks in {CONFIG} on the target to the required check names ([] for a repository without CI)")
+    passed = {c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or []
+              if (c.get("conclusion") or c.get("state")) == "SUCCESS"}
+    need(set(expected) <= passed, f"required checks have not succeeded: {', '.join(sorted(set(expected) - passed))}")
+    need(run(root, "git", "merge-base", "--is-ancestor", f"refs/remotes/origin/{target}", head, ok=(0, 1)) == ""
+         and run(root, "git", "rev-list", "--count", f"{head}..refs/remotes/origin/{target}") == "0",
+         f"the branch is behind origin/{target}: update it, verify and review again")
+    manual, files = policy_reasons(root, target, head, settings.get("auto_merge_paths"))
+    gaps = [f"a person merges {reason}" for reason in manual] + coverage(files)
+    need(not gaps, "auto-merge not qualified:\n  - " + "\n  - ".join(gaps))
+    # requalify what can move while the checks ran: the opt-in, the target and the PR head
+    need(trusted_config(root, target) == settings, "the target's merge settings changed during qualification")
+    need(run(root, "git", "rev-list", "--count", f"{head}..refs/remotes/origin/{target}") == "0", "the target moved; requalify")
+    latest = pr_view(root, number)
+    need(latest.get("headRefOid") == head, "the PR head moved; requalify")
+    need(not github_gates(latest), f"the PR changed during qualification: {github_gates(latest)}")
+    method = settings.get("merge_method", "squash")
+    run(root, "gh", "pr", "merge", str(number), f"--{method}", "--match-head-commit", head)
+    after = pr_view(root, number)
+    need(after.get("state") == "MERGED" and after.get("mergeCommit"),
+         f"gh accepted the merge but PR #{number} is {after.get('state')}; treat it as not merged")
+    return f"AUTO-MERGED PR #{number} at {head} into {target}; now run `finish {number}`"
 
 
 def finish(root: Path, number: int) -> str:
@@ -415,6 +489,8 @@ def main(argv: list[str], root: Path) -> int:
             print(f"scope: {args[0] or '(single issue)'}")
         elif cmd == "merge-gates" and len(args) == 2 and args[0].isdigit():
             print(merge_gates(root, int(args[0]), args[1]))
+        elif cmd == "auto-merge" and len(args) == 2 and args[0].isdigit():
+            print(auto_merge(root, int(args[0]), args[1]))
         elif cmd == "finish" and len(args) == 1 and args[0].isdigit():
             print(finish(root, int(args[0])))
         elif cmd in ("release", "recover") and len(args) == 1 and args[0].isdigit():
@@ -438,6 +514,12 @@ elif sys.argv[1:3] == ["pr", "list"]:  # read-only; missing file = GitHub unreac
     if not (box / "merged.json").exists():
         sys.exit(1)
     print((box / "merged.json").read_text())
+elif sys.argv[1:3] == ["pr", "merge"] and (box / "allow-merge").exists():
+    import json
+    pr = json.loads((box / "pr.json").read_text())
+    pr.update(state="MERGED", mergeCommit={"oid": pr["headRefOid"]})
+    (box / "pr.json").write_text(json.dumps(pr))
+    (box / "merge-call.txt").write_text(" ".join(sys.argv[1:]))
 else:
     with (box / "other-gh-calls.log").open("a") as log:
         log.write(" ".join(sys.argv[1:]) + "\\n")
@@ -590,6 +672,89 @@ def selftest() -> int:
         git(two, "push", "-q", "origin", "develop")
         check("finish refuses an unmerged PR", call(one, "finish", "3"), 3, "not merged")
         true("merge-gates and finish never merged", not (box / "other-gh-calls.log").exists())
+
+        def auto(sha: str = head, coverage=lambda _f: [], unattended=lambda: True, proof=valid) -> tuple[int, str]:
+            try:
+                return 0, auto_merge(one, 3, sha, proof, coverage, unattended)
+            except Refused as exc:
+                return 3, str(exc)
+
+        def settings(**values) -> None:
+            git(two, "pull", "-q", "origin", "develop")
+            (two / ".claude/scripts").mkdir(parents=True, exist_ok=True)
+            (two / CONFIG).write_text(json.dumps(values), encoding="utf-8")
+            policy_source = Path(__file__).with_name("merge_policy.py").read_text(encoding="utf-8")
+            (two / ".claude/scripts/merge_policy.py").write_text(policy_source, encoding="utf-8")
+            git(two, "add", ".claude")
+            git(two, "commit", "-qm", "merge settings", "--allow-empty")
+            git(two, "push", "-q", "origin", "develop")
+
+        def refresh() -> str:  # bring the PR branch up to the target and point the fake PR at it
+            git(one, "fetch", "-q", "origin")
+            git(one, "merge", "-q", "--no-edit", "origin/develop")
+            git(one, "push", "-q", "origin", "feature/7-add-thing")
+            pr["headRefOid"] = git(one, "rev-parse", "HEAD")
+            view()
+            return pr["headRefOid"]
+
+        (one / CONFIG).parent.mkdir(parents=True, exist_ok=True)
+        (one / CONFIG).write_text('{"auto_merge": "enabled"}', encoding="utf-8")
+        check("auto-merge ignores an opt-in that is only in the checkout", auto(), 3, "is not \"enabled\"")
+        git(one, "add", CONFIG)
+        git(one, "stash", "-q")
+        planted = git(one, "rev-parse", "stash@{0}")  # a commit that opts in, named like the remote target
+        git(one, "stash", "pop", "-q")
+        git(one, "tag", "origin/develop", planted)
+        check("a tag called origin/develop cannot stand in for the target", auto(), 3, "is not \"enabled\"")
+        git(one, "tag", "-d", "origin/develop")
+        git(one, "reset", "-q")
+        (one / CONFIG).unlink()
+        settings(auto_merge="disabled", auto_merge_paths=["src/"])
+        check("disabled never merges", auto(), 3, "is not \"enabled\"")
+        settings(auto_merge="enabled", auto_merge_checks=["ci"])
+        head = refresh()
+        check("a root file outside the ordinary trees waits for a person", auto(head), 3, "a person merges feature.txt")
+        settings(auto_merge="enabled", auto_merge_checks=["ci"], auto_merge_paths=["docs/"])
+        head = refresh()
+        check("still manual outside the project's trees", auto(head), 3, "a person merges feature.txt")
+        git(one, "rm", "-q", "feature.txt")
+        (one / "src").mkdir(exist_ok=True)
+        head = commit(one, "src/app.ts")
+        git(one, "push", "-q", "origin", "feature/7-add-thing")
+        settings(auto_merge="enabled", auto_merge_checks=["ci"])
+        pr["headRefOid"] = head
+        view()
+        check("a branch behind the target is refused", auto(head), 3, "behind origin/develop")
+        head = refresh()
+        (box / "allow-merge").touch()
+        check("an attended session cannot auto-merge", auto(head, unattended=lambda: False), 3, "not a `/next --auto`")
+        view(statusCheckRollup=[])
+        check("a required check that has not registered is refused", auto(head), 3, "have not succeeded: ci")
+        view(statusCheckRollup=[{"name": "ci", "conclusion": "SKIPPED"}])
+        check("a skipped required check is refused", auto(head), 3, "have not succeeded: ci")
+        view(reviewDecision="CHANGES_REQUESTED")
+        check("a requested change is refused", auto(head), 3, "requested changes")
+        view()
+        check("missing review coverage is refused", auto(head, coverage=lambda _f: ["not covered"]), 3, "not covered")
+        check("stale evidence is refused", auto(head, proof=lambda _r: [("review", "CHANGED", "x")]), 3, "CHANGED")
+        check("a moved head is refused", auto("0" * 40), 3, "is not the PR head")
+        view(statusCheckRollup=[{"name": "ci", "status": "IN_PROGRESS"}])
+        check("a pending check is refused", auto(head), 3, "IN_PROGRESS")
+        view(baseRefName="release")
+        check("another base branch is refused", auto(head), 3, "targets release")
+        view()
+        true("no refusal reached gh pr merge", not (box / "merge-call.txt").exists())
+        check("a qualified PR merges at its exact head", auto(head), 0, "AUTO-MERGED PR #3")
+        true("the merge is bound to the head", f"--match-head-commit {head}" in (box / "merge-call.txt").read_text())
+        (box / "allow-merge").unlink()
+        view()
+        check("a merge gh does not perform is not reported as merged", auto(head), 3, "gh pr merge failed")
+        (box / "other-gh-calls.log").unlink(missing_ok=True)
+        git(two, "pull", "-q", "origin", "develop")
+        git(two, "rm", "-rq", ".claude")
+        git(two, "commit", "-qm", "drop settings")
+        git(two, "push", "-q", "origin", "develop")
+        head = refresh()
 
         # a person squash-merges outside this session
         git(two, "fetch", "-q", "origin")

@@ -34,7 +34,7 @@ Every `--plan` names trust boundaries, STRIDE/ATLAS-relevant threats, security a
 Every `--plan` output includes:
 
 - **Plan Verdict** — Engineering Fit (Right / Over / Under) · Effort `1/2/3/5/8` · Risk Low/Med/High
-- **Acceptance Criteria Mapping** — AC → work → how it will be verified
+- **Acceptance Criteria Mapping** — AC → work → how it will be verified. Where AI-DLC is configured, name the intent, story and AC IDs it records so the trace runs story → AC → change → test; AI-DLC's own artifacts stay authoritative (do not copy or rewrite them), and a missing ID is reported, never invented
 - **Scope & follow-ups** — IN-SCOPE vs DEFER, with effort and routing
 - **Test Strategy** — points at `/verify` and the stack's Definition of Done; Flutter Android/iOS E2E is Maestro; web E2E is Playwright CLI/Test (`playwright test` is the gate). Official Playwright Test Agents are conditional `/next` specialists for Angular/React journeys only (`.claude/skills/browser-testing/reference/playwright-test-agents.md`); Chrome DevTools MCP is diagnostics only
 - **Final Recommendation** — Approve | Revise | Block. Only an Approve self-verdict reaches the human gate
@@ -58,7 +58,7 @@ Every AC that names a contract (column, enum, route, path, event, shared widget)
 
 ## Stack dispatch
 
-Load the skill from `.claude/SKILLS_GUIDE.md` from the item's labels and the files in scope. Do not embed stack implementation rules here.
+Load the skill from `.claude/SKILLS_GUIDE.md` from the item's labels and the files in scope, **before writing the plan**: a plan written without it misses the stack's constraints. A story that touches a second stack loads that skill when it gets there; other skills stay unloaded. Do not embed stack implementation rules here.
 
 | Signal | Skill |
 |---|---|
@@ -140,7 +140,7 @@ Start only when the user approves the merge of a named PR (`approve`, `merge it`
 1. The approval covers the head SHA the user reviewed (the one you reported). `python3 .claude/scripts/lifecycle.py merge-gates <pr> <sha>`. `REFUSED` → report the failing gates; never fix evidence by hand. A moved head needs a new review and a new approval.
 2. Run the printed `gh pr merge ... --match-head-commit <sha>` as its own command. Claude Code prompts the user: that click is the merge. Refused or headless → stop with the PR open.
 3. `python3 .claude/scripts/lifecycle.py finish <pr>` (also the whole step when someone merged it elsewhere; safe to repeat).
-4. For each issue it lists: confirm it is CLOSED (`gh issue view`), set board Status to Done, then unblock dependents: only an issue that names this one as a blocker, and only when every one of its blockers reads CLOSED (an API error is not CLOSED).
+4. For each issue it lists: confirm it is CLOSED (`gh issue view`), set board Status to Done, then unblock dependents as `discovery.md`, "After a merge", describes (a closed issue alone is not proof of delivery).
 5. Authorized scope (`--continue`: record it with `lifecycle.py scope "wave 3"` at the first start) → select the next eligible issue in that scope, `start` it and stop at its plan. Scope exhausted → `lifecycle.py scope ""` and report. Without a scope, stop here.
 
 Do not re-implement CI wait loops, reviewer prompts, or merge bash in this skill.

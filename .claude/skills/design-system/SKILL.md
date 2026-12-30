@@ -32,6 +32,8 @@ Single entry point for design-system enforcement across Flutter, Angular and Rea
 | Hierarchy, density, type, copy, onboarding, platform UX (UIUX-01–40) | `reference/ux-principles-core.md` |
 | Roles, privacy, step-up, deep links, risk-based confirm/undo, bulk actions, provenance, AI/generated UI (UIUX-59–70) | `reference/trust-safety-ai.md` |
 | Screen/route ↔ DESIGN.md parity | `reference/screen-route-parity.md`; gate `python3 .claude/scripts/check-design-route-parity.py --root .` |
+| Welcome, tour, setup, first value; navigation and information architecture (ONB-01–14) | `reference/first-use-and-navigation.md` (only when the story changes them) |
+| Offers, paywalls, price display, entitlement states (PW-01–13) | `reference/offer-and-paywall-patterns.md` (only with an approved commercial model) |
 | i18n, l10n, RTL, pseudo-locale | `reference/i18n-rtl-intl.md`; Flutter gate `python3 .claude/scripts/check_l10n_hardcoded.py lib` |
 | Mobile UX principles (55 rules, brand-free, with a "where it lives" map) | `reference/mobile-ux-principles.md` |
 | Design score and generic-AI-UI detection | `reference/visual-audit-and-slop.md` |

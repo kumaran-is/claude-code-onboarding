@@ -23,6 +23,19 @@ python3 .claude/scripts/check-worktree-isolation.py --propose-branch <branch>
 
 Exit 1 means a branch-name, directory, or overlapping-file collision. Stop. Do not create the worktree. Multiple agents must not edit the same files in parallel without an explicit human coordination note.
 
+## Lanes for parallel workers
+
+A lane created for a concurrent worker is registered before work starts, and only registered lanes are ever cleaned up:
+
+```bash
+L=.claude/skills/next-issue/scripts/lanes.py
+python3 $L register ../<repo>-<branch> --scope src/orders/,tests/orders/   # records branch, start SHA, owned paths; cleanup needs a passing check
+python3 $L check ../<repo>-<branch> handoff.json   # {"head": "<sha>", "commits": [...], "files": [...]} against Git
+python3 $L status && python3 $L cleanup --apply    # no --force, no branch deletion; unsure means keep
+```
+
+One task, or tasks done one after another, need no lane: use a feature branch in this checkout.
+
 ## Step 1 — Determine Mode
 
 If `$ARGUMENTS` contains `--new <branch-name>`: skip to Step 3 (create one new branch + worktree).

@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Upgrading
+
+Follow README "Upgrade, roll back, uninstall". New since the last entry: `auto_merge` in `.claude/lifecycle.json` (absent means disabled; existing projects need no change), `on-hold` and `release-hold` labels now keep an issue out of selection, and the install copies `.claude/hookify/`.
+
+### Added
+
+- `/next --auto`: opens a pull request once verification and review are current. A target branch that sets `"auto_merge": "enabled"` lets `lifecycle.py auto-merge` merge a qualified one (`auto_merge_checks` names the checks that must succeed, `[]` for a repository without CI); anything sensitive waits for a person. Fixture-tested, not run against a live repository.
+- `reconcile-blockers.py` (release blocked issues after verified merges) and `lanes.py` (registered parallel lanes, Git-checked handoffs, conservative cleanup).
+- `brand-assets` skill, and conditional first-use, navigation, offer and growth references.
+
+
 ### Changed
 
 **Fewer approval prompts for routine work**

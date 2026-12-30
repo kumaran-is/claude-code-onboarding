@@ -124,3 +124,7 @@ Review branching (thresholds owned by `.claude/agents/wireframe-reviewer.md`):
 - **APPROVED** (>= 80): the Lock Document is saved, then publish (step 7).
 - **ITERATE** (60-79): `/iterate-wireframe`, then re-review. Cap: 3 iterate → re-review cycles; if the third re-review is still below 80, escalate to REDESIGN instead of a fourth cycle.
 - **REDESIGN** (< 60): back to step 4 with a revised approach.
+
+## Growth and retention (conditional)
+
+Activation, retention, sharing or acquisition questions only: `reference/growth-retention-acquisition.md`.

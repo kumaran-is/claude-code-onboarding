@@ -106,7 +106,7 @@ Do not write code until the user replies `approve` (or a clear equivalent); then
 
 ## Step 4 — Load the stack skill
 
-Dispatch from SKILLS_GUIDE (`references/plan-and-handoff.md`). Both UI stacks follow the same **E2E quality contract** there: plan coverage → implement → update E2E → run on a real browser/device → classify failures → never weaken assertions → review (`.claude/commands/review-code.md`) → `/ship-check` → human merge. Flutter Android/iOS uses `flutter-mobile` + Maestro CLI/MCP (no Maestro Planner/Generator/Healer agents). Web uses Playwright CLI/Test; product Playwright Test Agents are conditional specialists only (`browser-testing/reference/playwright-test-agents.md`). Chrome DevTools MCP is diagnostics, not a substitute.
+Dispatch from SKILLS_GUIDE (`references/plan-and-handoff.md`); the load happens before the plan, and again after a compaction or resume. Both UI stacks follow the same **E2E quality contract** there: plan coverage → implement → update E2E → run on a real browser/device → classify failures → never weaken assertions → review (`.claude/commands/review-code.md`) → `/ship-check` → human merge. Flutter Android/iOS uses `flutter-mobile` + Maestro CLI/MCP (no Maestro Planner/Generator/Healer agents). Web uses Playwright CLI/Test; product Playwright Test Agents are conditional specialists only (`browser-testing/reference/playwright-test-agents.md`). Chrome DevTools MCP is diagnostics, not a substitute.
 
 ## Step 5–8 — Branch, implement, verify, ship
 

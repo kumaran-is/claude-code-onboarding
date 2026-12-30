@@ -242,7 +242,7 @@ def ready_issues(
             continue
         if node["status"] in {"done", "in_review"}:
             continue
-        if node["status"] == "blocked" or "blocked" in {x.casefold() for x in node["labels"]}:
+        if node["status"] == "blocked" or _load_next_issue().HOLD_LABELS & {x.casefold() for x in node["labels"]}:
             blocked.append({"number": number, "reason": "issue status or label blocked"})
             continue
         unmet: list[int] = []
@@ -592,7 +592,7 @@ def final_report(state: dict[str, Any]) -> dict[str, Any]:
         "started_at": state.get("started_at"),
         "updated_at": state.get("updated_at"),
         "limitations": [
-            "PRs are opened by the model; merging is a human action. This script never calls gh.",
+            "PRs are opened by the model; a person merges unless the target branch enables auto_merge. This script never calls gh.",
             "Cost USD is not metered (budget.max_cost_usd is advisory).",
             "A killed Claude Code session does not resume until a human re-invokes /next --auto or the Stop hook of a live session continues.",
         ],
@@ -619,7 +619,7 @@ def observed_merge(root: Path, event: dict[str, Any], current: dict[str, Any]) -
         base = lifecycle.integration_branch(root)
         sha = (pr.get("mergeCommit") or {}).get("oid")
         lifecycle.run(root, "git", "fetch", "--quiet", "origin", base)
-        lifecycle.run(root, "git", "merge-base", "--is-ancestor", str(sha), f"origin/{base}")
+        lifecycle.run(root, "git", "--no-replace-objects", "merge-base", "--is-ancestor", str(sha), f"refs/remotes/origin/{base}")
         proof.update(merge_sha=sha, expected_sha=sha, target_branch=base, merged_into=pr.get("baseRefName"),
                      pr_state=pr.get("state"), target_contains_sha=True)
     except (lifecycle.Refused, TypeError, ValueError) as exc:
@@ -767,7 +767,7 @@ def phase_prompt(state: dict[str, Any]) -> str:
         f"Read `.claude/skills/next-issue/references/auto-loop.md`. "
         f"Run `python3 .claude/skills/next-issue/scripts/check-next-auto.py --resume` "
         f"and execute only that phase. Do not skip gates. Do not start another issue. "
-        f"Never merge, never use --admin or force, never self-approve. "
+        f"Never run `gh pr merge` (only `lifecycle.py auto-merge` may merge), never use --admin or force, never self-approve. "
         f"When the phase is done, call --advance with the event JSON and continue without asking."
     )
 
@@ -999,7 +999,9 @@ def scan_auto_isolation(skill_dir: Path = SKILL_DIR) -> list[str]:
         "--auto",
         "never be activated implicitly",
         "gh pr merge",
-        "never merges",
+        "default, also absent",
+        "lifecycle.py auto-merge",
+        "as merged on the target branch",
         "author_association",
         "BLOCKED",
         "topological",

@@ -314,6 +314,8 @@ Before generating features, establish market context. This is a rapid, direction
 
 ### Revenue Proximity Classification
 
+Only when an approved business model charges users; otherwise classify against the approved outcome and require no revenue feature. Growth, retention or acquisition ideas: `.claude/skills/titan-methodology/reference/growth-retention-acquisition.md`.
+
 | Level | Definition | Example |
 |-------|------------|---------|
 | **Direct** | Feature directly leads to payment | Premium tier unlock, checkout |
@@ -402,7 +404,7 @@ Ask for:
 **Step 9: MVP Recommendations**
 - Flag 8-15 features as MVP candidates
 - Justify with Titan reasoning (Physics + Taste)
-- Ensure MVP candidates include at least one Revenue-Direct or Revenue-Path feature
+- When the approved model charges users, ensure MVP candidates include at least one Revenue-Direct or Revenue-Path feature
 
 **Step 10: Conviction Score**
 - Score Elon's Conviction: Problem Severity, Solution Clarity, Market Size (each /10, multiply, divide by 100)

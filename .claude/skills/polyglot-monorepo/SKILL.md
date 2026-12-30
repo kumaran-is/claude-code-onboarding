@@ -19,7 +19,7 @@ metadata:
 
 On-demand decision skill. It does **not** replace Melos, uv, npm, Gradle/Maven, or Nx docs. Discover topology, recommend a mode, map edges, get approval, then load the stack skill that owns implementation.
 
-Architecture: [docs/Nx_Melos_Polyglot_Monorepo_Architecture_Spec.md](../../../docs/Nx_Melos_Polyglot_Monorepo_Architecture_Spec.md) (MONO-ARCH-001).
+Architecture: MONO-ARCH-001, `Nx_Melos_Polyglot_Monorepo_Architecture_Spec.md` in the toolkit repository's `docs/` (not part of an installed copy).
 
 Official docs (re-check before pinning): [Nx multi-language](https://nx.dev/docs/features/multi-language-support) · [Nx project configuration](https://nx.dev/docs/reference/project-configuration) · [Nx affected](https://nx.dev/docs/features/ci-features/affected) · [Nx AI](https://nx.dev/docs/getting-started/ai-setup) · [Nx MCP](https://nx.dev/docs/reference/nx-mcp) · [Melos](https://melos.invertase.dev/) · [Melos agents](https://melos.invertase.dev/agents) · [uv workspaces](https://docs.astral.sh/uv/concepts/projects/workspaces/) · [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces)
 

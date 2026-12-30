@@ -19,6 +19,7 @@ session where the user typed `/next --auto`.
                  Bash:  `gh pr create|merge` / `gh api .../pulls` need a VALID `verify` stamp from a `pre-pr` run
                         (full skips the dependency audit and security scan) and VALID review evidence; a merge also
                         needs a VALID `lessons` stamp (the end-of-PR lessons review, "no lesson" allowed)
+                        `/next --auto` may run only `gh pr create`, with all three valid, and no merge command
                         (otherwise advisory only; blocking: deny, unless a human launched the session with
                         REVIEW_GATE_OVERRIDE="<reason>" set; text in the command is never an override)
   Stop           kit ON: block while findings block (bounded by stop_hook_active)
@@ -155,8 +156,8 @@ def gh_args(toks: list[str]) -> list[str] | None:
     if not toks or os.path.basename(toks[0]) != "gh":
         return None
     args = toks[1:]
-    while args and (args[0] in GH_GLOBAL_FLAGS or args[0].split("=")[0] in GH_GLOBAL_FLAGS):
-        args = args[2:] if "=" not in args[0] else args[1:]
+    while args and (args[0].split("=")[0] in GH_GLOBAL_FLAGS or re.fullmatch(r"-R.+", args[0])):
+        args = args[2:] if args[0] in GH_GLOBAL_FLAGS else args[1:]
     return args
 
 
@@ -166,7 +167,7 @@ RUNNERS = {"xargs", "timeout", "gtimeout", "nice", "ionice", "stdbuf", "doas", "
 ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
 DYNAMIC_GH_RE = re.compile(  # `$(which gh) pr merge`, `$GH pr create`: a gh whose name is computed
     r"(?:^|[;&|\n(])\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\$\(\s*(?:command\s+-v|which|type\s+-p)\s+gh\s*\)|`\s*(?:command\s+-v|which)\s+gh\s*`"
-    r"|\"?\$\{?[A-Za-z_]\w*\}?\"?)\s+(?:-R\s+\S+\s+)?pr\s+(create|merge)\b")
+    r"|\"?\$\{?[A-Za-z_]\w*\}?\"?)\s+(?:-R\s*\S+\s+)?pr\s+(?:-R\s*\S+\s+)?(create|merge|new)\b")
 
 
 def substitutions(seg: str) -> list[str]:
@@ -228,6 +229,38 @@ def inner_commands(seg: str, toks: list[str]) -> list[str]:
     return out
 
 
+API_NOT_A_READ = "gh api (not a plain read)"  # gated for unattended sessions only; attended API work is ordinary
+API_VALUE_FLAGS = {"--jq", "-q", "--template", "-t", "--hostname", "--cache"}
+API_SWITCHES = {"--paginate", "--slurp", "--silent", "--include", "-i", "-XGET", "--method=GET"}
+
+
+def read_only_api(args: list[str]) -> bool:
+    """True only for a call that can be nothing but a GET: every flag is one known not to write. Fields, input
+    files, headers, another method, combined short flags and GraphQL all count as not a read."""
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in API_VALUE_FLAGS:
+            i += 2
+            continue
+        if arg in ("-X", "--method") and args[i + 1:i + 2] == ["GET"]:
+            i += 2
+            continue
+        if arg == "graphql" or arg.startswith("-") and arg not in API_SWITCHES and arg.split("=")[0] not in API_VALUE_FLAGS:
+            return False
+        i += 1
+    return True
+
+
+def plain_create(cmd: str) -> bool:
+    """One `gh pr create` and nothing else: no `cd`, branch switch, environment prefix or substitution in front of
+    it, so the head it opens is the checkout whose evidence was read."""
+    parts = split_commands(cmd.replace("\\\n", " "))
+    if len(parts) != 1 or substitutions(parts[0]):
+        return False
+    return parts[0].split()[:1] == ["gh"]
+
+
 def pr_segments(cmd: str, depth: int = 0) -> list[str]:
     """Return the gated gh invocations of a Bash command, anchored at command position.
 
@@ -250,8 +283,14 @@ def pr_segments(cmd: str, depth: int = 0) -> list[str]:
                 found += pr_segments(inner, depth + 1)
             continue
         hits = []
-        if args[0] == "pr" and len(args) > 1 and args[1] in ("create", "merge"):
-            hits.append(f"gh pr {args[1]}")
+        if args[0] == "pr":
+            rest = args[1:]
+            while rest and rest[0].startswith("-"):  # `gh pr -R owner/repo create`
+                rest = rest[2:] if rest[0] in GH_GLOBAL_FLAGS else rest[1:]
+            verb = {"new": "create"}.get(rest[0], rest[0]) if rest else ""
+            if verb in ("create", "merge"):
+                elsewhere = any(re.match(r"(-R|-H|--repo|--head)($|=|[^-])", t) for t in toks)
+                hits.append(f"gh pr {verb}" + (" for another head or repository" if verb == "create" and elsewhere else ""))
         elif args[0] == "api":
             method = next((args[k + 1].upper() for k, a in enumerate(args[:-1]) if a in ("-X", "--method")), "")
             method = method or next((a.split("=", 1)[1].upper() for a in args if a.startswith("--method=")), "")
@@ -264,6 +303,8 @@ def pr_segments(cmd: str, depth: int = 0) -> list[str]:
             elif "graphql" in args and GRAPHQL_RE.search(seg):
                 merges = re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge)\b", seg)
                 hits.append("gh api graphql (merge a PR)" if merges else "gh api graphql (create a PR)")
+            if not read_only_api(args[1:]):
+                hits.append(API_NOT_A_READ)
         found += hits
         for inner in substitutions(seg):  # `gh pr create --body "$(gh pr merge 7)"` runs both
             found += pr_segments(inner, depth + 1)
@@ -389,9 +430,10 @@ def on_prompt(root: Path, payload: dict) -> int:
     return 0
 
 
-MANUAL_PR = ("This is an unattended `/next --auto` session: a person opens (and merges) the pull request, because the review "
-             "and verification evidence is produced by the model. Do not retry or reroute: put the exact command in the hand-off, "
-             "list every dismissed CRITICAL/HIGH finding with its reason, record `pr_manual` and continue.")
+MANUAL_PR = ("This is an unattended `/next --auto` session: it opens a pull request only with plain `gh pr create` and fresh "
+             "`verify`, review and lessons evidence, and it never runs a merge command itself. The only unattended merge is "
+             "`lifecycle.py auto-merge <pr> <sha>`, which refuses unless the target branch sets auto_merge. Do not retry or "
+             "reroute: record the missing item, or leave the exact command for a person in the hand-off (`pr_manual`).")
 
 
 def deny_tool(reason: str) -> int:
@@ -423,10 +465,15 @@ def on_bash(root: Path, payload: dict) -> int:
     hits = pr_segments(cmd)
     if not hits:
         return 0
-    if rs.is_auto(root, session):
+    unattended = rs.is_auto(root, session)
+    if not unattended:
+        hits = [h for h in hits if h != API_NOT_A_READ]
+        if not hits:
+            return 0
+    if unattended and (any(h != "gh pr create" for h in hits) or not plain_create(cmd)):  # a merge, or a create spelled through the API
         return deny_tool(MANUAL_PR)
     needs = [("verify", VERIFY_MODES), ("review", ())]
-    if any("merge" in h for h in hits):  # the lessons review is the backstop before the branch context is gone
+    if unattended or any("merge" in h for h in hits):  # the lessons review is the backstop before the branch context is gone
         needs.append(("lessons", ()))
     missing = []
     for name, modes in needs:
@@ -439,6 +486,8 @@ def on_bash(root: Path, payload: dict) -> int:
     fix = "; ".join(FIXES[n] for n, _, _ in missing)
     # Only the hook's own environment, set by a human before launch: the agent controls the command text.
     override = os.environ.get("REVIEW_GATE_OVERRIDE", "").strip()
+    if unattended:  # no override and no advisory: nobody is watching
+        return deny_tool(f"{MANUAL_PR} Missing: {what}. To fix: {fix}.")
     if enabled and len(override) < 10:
         return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                      "permissionDecisionReason": f"Enforcement kit: {hits[0]} needs fresh evidence: {what}. To fix: {fix}. "
@@ -452,8 +501,21 @@ def on_bash(root: Path, payload: dict) -> int:
 def on_subagent_start(root: Path, payload: dict) -> int:
     agent = payload.get("agent_type", "")
     if agent != PLAN_REVIEWER and is_reviewer(root, agent):
+        if payload.get("agent_id"):
+            try:
+                tree = rs.fingerprint(root)
+            except (RuntimeError, OSError, rs.subprocess.TimeoutExpired):
+                tree = ""
+            with rs.ledger(root, write=True) as data:
+                data.setdefault("starts", {})[payload["agent_id"]] = tree
         return emit({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": rs.CONTRACT}})
     return 0
+
+
+def reviewed_tree(data: dict, agent_id: str, now: str) -> str:
+    """The tree a report is evidence for: only when the reviewer started and finished on the same one. A file
+    edited while it ran, or a start that was not seen, leaves the report unbound and the review is run again."""
+    return now if now and data.get("starts", {}).get(agent_id) == now else ""
 
 
 def on_handback(root: Path, payload: dict) -> int:
@@ -474,7 +536,7 @@ def on_handback(root: Path, payload: dict) -> int:
     except (RuntimeError, OSError, rs.subprocess.TimeoutExpired) as exc:
         return emit({"systemMessage": f"enforcement-kit: {agent} report recorded without a tree fingerprint ({type(exc).__name__}); re-run the reviewer."})
     with rs.ledger(root, write=True) as data:
-        rs.record_report(data, agent, agent_id, text, tree)
+        rs.record_report(data, agent, agent_id, text, reviewed_tree(data, agent_id, tree))
     return 0
 
 
@@ -493,6 +555,7 @@ def on_subagent_stop(root: Path, payload: dict) -> int:
     except (RuntimeError, OSError, rs.subprocess.TimeoutExpired):
         tree = ""
     with rs.ledger(root, write=True) as data:
+        tree = reviewed_tree(data, agent_id, tree)
         status, n = rs.record_report(data, agent, agent_id, text, tree)
         if status == "missing" and payload.get("stop_hook_active"):
             rs.add_finding(data, agent, "MEDIUM", "reviewer report had no FINDING contract lines; triage it by hand", "-", agent_id)
@@ -824,9 +887,13 @@ def selftest() -> int:
         rc, out = run(root, {**bash("git commit -m x"), **auto})
         ok(out == {}, "negative: and commits", out)
         rc, out = run(root, {**bash("gh pr create --fill"), **auto})
-        ok(deny(out) and "person opens" in json.dumps(out), "positive: a person opens the PR of an unattended session", out)
+        ok(deny(out) and "lifecycle.py auto-merge" in json.dumps(out), "positive: an unattended PR without evidence is denied", out)
         with rs.ledger(root) as data:
             ok(not data["reports"], "negative: a plan review is not code-review evidence", data)
+        run(root, {"hook_event_name": "SubagentStart", "agent_type": "x-reviewer", "agent_id": "h1"})
+        seen = {"starts": {"a": "tree1"}}
+        ok(reviewed_tree(seen, "a", "tree1") == "tree1" and not reviewed_tree(seen, "a", "tree2")
+           and not reviewed_tree(seen, "unseen", "tree1"), "positive: a tree that changed during the review, or an unseen start, binds no evidence")
         hand = {"hook_event_name": "PostToolUse", "tool_name": "SubagentHandback", "agent_type": "x-reviewer", "agent_id": "h1",
                 "tool_input": {"message": "Report.\nFINDINGS: none"}}
         run(root, hand)
@@ -834,7 +901,28 @@ def selftest() -> int:
         rc, out = run(root, {"hook_event_name": "SubagentStop", "agent_type": "x-reviewer", "agent_id": "h1", "last_assistant_message": ""})
         ok(out == {}, "negative: the later SubagentStop with no message is not sent back", out)
         rc, out = run(root, {**bash("gh pr create --fill"), **auto})
-        ok(deny(out) and "person opens" in json.dumps(out), "positive: valid evidence does not open the PR unattended", out)
+        ok(deny(out) and "lessons" in json.dumps(out), "positive: review alone does not open the PR unattended", out)
+        rs.stamp_write(root, "verify", "tests 3 passed", mode="pre-pr")
+        rs.stamp_write(root, "lessons", "no new lesson")
+        rc, out = run(root, {**bash("gh pr create --fill"), **auto})
+        ok(out == {}, "negative: verify, review and lessons VALID -> the unattended session opens the PR", out)
+        for shape in ["gh pr merge 7 --squash", "gh api -X PUT repos/o/r/pulls/7/merge", "gh api repos/o/r/pulls -f title=x",
+                      "$GH pr create --fill", "gh pr create --fill && gh pr merge 7", "gh pr -R o/r merge 7",
+                      "gh pr create --head other --fill", "gh pr -R o/r create --fill", "gh pr new -H other",
+                      "gh api -X PATCH repos/o/r/git/refs/heads/develop -f sha=abc", "gh api repos/o/r/merges -f base=develop -f head=x",
+                      "gh api repos/o/r/merges -fbase=develop -fhead=x", "gh api -X=PUT repos/o/r/pulls/7/merge",
+                      "gh api -iXPUT repos/o/r/pulls/7/merge", "gh -Ro/r pr merge 7", "gh api repos/o/r/merges --input=b.json",
+                      "gh api -X PUT repos/o/r/contents/a.txt -f branch=develop", "gh api graphql -F query=@q.graphql",
+                      "$GH pr new", "git switch other && gh pr create --fill", "cd ../other && gh pr create --fill",
+                      "GH_REPO=o/r gh pr create --fill"]:
+            rc, out = run(root, {**bash(shape), **auto})
+            ok(deny(out), f"positive: unattended merge or indirect create denied even with evidence: {shape!r}", out)
+        for shape in ["gh api user --jq .login", "gh api repos/o/r/issues/7 --jq .author_association",
+                      "INVOKER=$(gh api user --jq .login 2>/dev/null)", "gh pr create \\\n  --base develop --title 't; x' --body-file b.md"]:
+            rc, out = run(root, {**bash(shape), **auto})
+            ok(not deny(out), f"negative: an unattended read or plain create still works: {shape!r}", out)
+        for kind in ("verify", "lessons"):
+            (rs.state_dir(root) / "stamps" / f"{kind}.json").unlink()
         (rs.state_dir(root) / "ledger.json").unlink()
         rc, out = run(root, bash("gh pr create --fill"))
         ok(not deny(out) and "MISSING" in json.dumps(out), "kit off: gh pr create with no stamp -> advisory, not a deny", out)
@@ -962,6 +1050,7 @@ def selftest() -> int:
                       "rm -rf /tmp/other-project/.git/claude-state", "cat .claude/state/x/ledger.json", "cat .git/claude-state/x/ledger.json"]:
             rc, out = run(root, bash(shape), on)
             ok(not deny(out), f"negative (G2): not a hand write of this project's evidence: {shape[:44]!r}", out)
+        run(root, {"hook_event_name": "SubagentStart", "agent_type": "x-reviewer", "agent_id": "ok1"}, on)
         rc, out = run(root, {"hook_event_name": "SubagentStop", "agent_type": "x-reviewer", "agent_id": "ok1", "stop_hook_active": False,
                              "last_assistant_message": "Re-review done.\nFINDINGS: none"}, on)
         rc, out = run(root, bash("cd sub && gh pr create --fill"), on)

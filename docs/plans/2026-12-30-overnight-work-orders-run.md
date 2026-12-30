@@ -51,6 +51,8 @@ Started 2026-12-30 on `feature/wo02-19-consolidated` from `f1f93dc`, on the owne
   - **Owner decision:** no lane manager (registration, verified cleanup, cap, status). It means porting about 1,500 lines from `dharma-scroll` (`lanes.py` and tests). Not built.
   - **Owner decision:** `lifecycle.py finish` deletes a merged local branch; WO04 says not to delete branches automatically. Left as is.
 - WO03: fixed, adding gates only: review evidence now needs `security-reviewer` when enforcement files change; instruction files at any depth or case, `prompts/`, `golden/`, symlinks and removed `package.json` no longer pass as documentation; enforcement changes get the security audit gate. Selftests pass, ruff unchanged. Permission-handling parts of WO03 skipped on the owner's instruction. Independent review deferred to the final head. Not assessed: the selector judges a PR that changes it with its own new rules (needs a trusted-base policy decision).
+- WO05: fixed: `/next` and `/next --auto` skip items labelled `blocked`; preflight reports an external merge of the run's PR (or `unknown`); reuse-first records shared and reference sources with revision and license; status mapping is overridable. Selftests pass.
+  - **Owner decision:** not built: AI-DLC story traceability and deterministic board reconciliation (large ports from the reference projects), and a configured release-hold concept (`on-hold` items are still picked). Rest of the WO05 fixture list: unverified.
 
 ## Carried from PR #6 (merged as `f1f93dc`)
 

@@ -156,6 +156,13 @@ def preflight(root: Path) -> dict:
               "uncommitted": uncommitted(root)[:20], "operation_in_progress": busy,
               "base_ahead_of_origin": int(ahead), "base_behind_origin": int(behind), "run": state or None,
               "owned_by_another_session": owned_by_other(state)}
+    if state.get("phase") == "pr-open":  # someone else may have merged it since this run last looked
+        try:
+            found = json.loads(run(root, "gh", "pr", "list", "--head", state["branch"], "--base", base,
+                                   "--state", "merged", "--json", "number", timeout=20))
+            report["merged_pr"] = found[0]["number"] if found else None
+        except (Refused, ValueError, KeyError, TypeError, IndexError):
+            report["merged_pr"] = "unknown"
     if state.get("plan_digest"):
         report["plan_approval_current"] = plan_digest(root, state.get("plan", "")) == state["plan_digest"]
     return report
@@ -412,6 +419,10 @@ from pathlib import Path
 box = Path(__file__).resolve().parent.parent
 if sys.argv[1:3] == ["pr", "view"]:
     print((box / "pr.json").read_text())
+elif sys.argv[1:3] == ["pr", "list"]:  # read-only; missing file = GitHub unreachable
+    if not (box / "merged.json").exists():
+        sys.exit(1)
+    print((box / "merged.json").read_text())
 else:
     with (box / "other-gh-calls.log").open("a") as log:
         log.write(" ".join(sys.argv[1:]) + "\\n")
@@ -534,7 +545,13 @@ def selftest() -> int:
 
         valid = lambda _root: [("review", "VALID", "")]  # noqa: E731
         view()
-        check("gates pass and print the SHA-bound command", gates(head, valid), 0, f"--squash --match-head-commit {head}")
+        call(one, "phase", "pr-open")
+        check("an unreachable PR list is unknown, never 'not merged'", call(one, "preflight"), 0, '"merged_pr": "unknown"')
+        (box / "merged.json").write_text('[{"number": 3}]', encoding="utf-8")
+        check("a resumed run sees an external merge", call(one, "preflight"), 0, '"merged_pr": 3')
+        (box / "merged.json").write_text("[]", encoding="utf-8")
+        check("an open PR is not reported as merged", call(one, "preflight"), 0, '"merged_pr": null')
+        check("gates pass and print the SHA-bound command",gates(head, valid), 0, f"--squash --match-head-commit {head}")
         check("an unreviewed commit is refused", gates("0" * 40, valid), 3, "is not the PR head")
         check("a missing approval SHA is refused", gates("", valid), 3, "(none)")
         check("missing evidence is refused", gates(head, lambda _r: [("review", "MISSING", "none")]), 3, "review evidence is MISSING")

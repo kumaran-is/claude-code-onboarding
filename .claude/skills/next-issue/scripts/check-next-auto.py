@@ -242,8 +242,8 @@ def ready_issues(
             continue
         if node["status"] in {"done", "in_review"}:
             continue
-        if node["status"] == "blocked":
-            blocked.append({"number": number, "reason": "issue status blocked"})
+        if node["status"] == "blocked" or "blocked" in {x.casefold() for x in node["labels"]}:
+            blocked.append({"number": number, "reason": "issue status or label blocked"})
             continue
         unmet: list[int] = []
         unknown_out = False
@@ -1054,6 +1054,8 @@ def selftest() -> int:
         {"number": 10, "title": "api", "status": "todo", "labels": ["area:backend"]},
     ]
     check("positive-independent-priority", topo_order(independent)["order"], [10, 20])
+    held = [{"number": 30, "title": "held", "status": "todo", "labels": ["blocked"], "blocked_by": []}]
+    check("negative-blocked-label-not-ordered", topo_order(held).get("order") or [], [])
 
     # 3–16 live in an isolated temp coordinator
     with tempfile.TemporaryDirectory() as td:

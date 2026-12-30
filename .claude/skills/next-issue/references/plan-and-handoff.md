@@ -5,6 +5,7 @@
 `python3 .claude/scripts/lifecycle.py preflight` and act on the report, in this order:
 
 - `operation_in_progress` not empty, or a detached branch → stop and report.
+- `merged_pr` is a number → it was merged outside this session: `lifecycle.py finish <merged_pr>` first (after `recover <N>` when another session owns the run). `"unknown"` → say the merge state could not be read; do not assume it is open.
 - `run` present → resume that issue at its `phase`; never pick another. `owned_by_another_session` → stop; `lifecycle.py recover <N>` only when the user says that session is gone (it prompts). `plan_approval_current: false` → show the plan and get approval again.
 - `uncommitted` unrelated to a run → leave it; tell the user `start` will refuse until it is committed or moved. Never stash, reset or commit it yourself.
 - `base_ahead_of_origin` > 0 → report those commits; they were never reviewed.
@@ -47,7 +48,7 @@ Save to `docs/plans/YYYY-MM-DD-issue-<N>-<short-title>.md` (or `docs/plans/YYYY-
 
 ## Reuse-first (3a-0)
 
-For every capability the story needs, grep the live tree. Verdict per capability: **REUSE** (`file:line`) / **ENHANCE** (`file:line` + what to add) / **BUILD-NEW** (grep proof of absence). "File X doesn't exist" ≠ "capability X doesn't exist". No new service/package/agent while an existing owner can take the endpoint.
+For every capability the story needs, grep the live tree. Verdict per capability: **REUSE** (`file:line`) / **ENHANCE** (`file:line` + what to add) / **BUILD-NEW** (grep proof of absence). "File X doesn't exist" ≠ "capability X doesn't exist". Also check shared packages and any reference source the project authorizes; for those record **ADAPT** / **PATTERN** / **REFERENCE** / **EXCLUDE** (with why) / **N/A**, plus the source revision and license. No new service/package/agent while an existing owner can take the endpoint.
 
 **AI stories (runtime AI feature only):** retrieve the approved requirements, architecture and Decision Record (`ai-decision-record`) and plan the pattern they chose. If the story builds an agent where the record shows a single call or fixed workflow suffices, or no record exists, run the `ai-playbook` fast triage and challenge it in the plan. Escalate only a material conflict with an approved decision; this adds no approval prompt. Not for harness autonomy (Claude Code's own agents).
 

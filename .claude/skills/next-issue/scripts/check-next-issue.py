@@ -296,7 +296,7 @@ def pick_next(
             continue
         if is_epic(i):
             continue
-        if i["blocked_by_open"]:
+        if i["blocked_by_open"] or "blocked" in {str(x).casefold() for x in i["labels"]}:
             continue
         if not include_assigned_to_others and assigned_to_other(i, invoker):
             continue
@@ -787,6 +787,12 @@ def selftest() -> int:
     ]
     pick = pick_next(items, invoker)
     check("negative-open-blocker-skipped", pick["id"] if pick else None, "2")
+    items = [
+        {"id": "1", "number": 1, "title": "held", "status": "todo", "labels": ["Blocked"]},
+        {"id": "2", "number": 2, "title": "free", "status": "todo"},
+    ]
+    pick = pick_next(items, invoker)
+    check("negative-blocked-label-skipped", pick["id"] if pick else None, "2")
 
     # Negative: assigned to someone else skipped
     items = [

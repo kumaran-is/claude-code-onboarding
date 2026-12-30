@@ -56,6 +56,8 @@ Started 2026-12-30 on `feature/wo02-19-consolidated` from `f1f93dc`, on the owne
 - WO06: fixed: `DESIGN.md` now wins over the frontend-design variety rules; Flutter animation defaults to native; chart truthfulness wording; UI row in the plan template. Skill and agent lints and UX traceability pass. NOT RUN: the upstream reference review of about 14 external repositories.
 - WO07: **not built, owner decision.** The toolkit has no brand-asset owner. Porting `VoleryApp/.claude/skills/volery-logo-design` (about 1,500 lines, standard library only, its NOTICE cites an MIT source) into a generic `brand-assets` skill needs your approval to reuse that code.
 - WO08: fixed: connection, pooling, timeout, prepared-statement and monitoring guidance (adapted from `VoleryApp`, project details removed), native `uuidv7()`, partitioned-table foreign keys, `EXPLAIN ANALYZE` on writes. Skill lint and doc references pass. NOT RUN: the SQL against a live server; the optional RLS bypass note was not added.
+- WO12–15: fixed with short additions to existing owners (returning users, sample data, permission re-check; refunds, pending payment, restore, paywall disclosure; compulsion patterns; illustrative retention thresholds; navigation choice rule). Lints and UX traceability pass. RevenueCat enum name not checked with `flutter analyze`. **Owner decision:** porting the onboarding, paywall and navigation pattern libraries.
+- WO16: **owner decision.** `mvp-shortlist` and `idea-to-backlog` require a revenue feature, which conflicts with business-model neutrality. Proposed: apply only when the approved business model charges users.
 
 ## Carried from PR #6 (merged as `f1f93dc`)
 

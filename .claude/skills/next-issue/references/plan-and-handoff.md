@@ -63,6 +63,7 @@ Load the skill from `.claude/SKILLS_GUIDE.md` from the item's labels and the fil
 | Signal | Skill |
 |---|---|
 | Java / Spring | `java-spring-api` |
+| Payments, paywall, entitlement | `revenuecat` (in-app) or `stripe` (web/backend) |
 | NestJS | `nestjs-api` |
 | Python / FastAPI | `python-dev` |
 | LangChain / LangGraph | `agentic-ai-dev` |

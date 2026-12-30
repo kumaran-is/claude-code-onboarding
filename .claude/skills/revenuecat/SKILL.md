@@ -199,6 +199,8 @@ Future<PurchaseOutcome> buy(Package package) async {
 
 The paywall reads `Purchases.getOfferings()`; a `null` `offerings.current` is a visible "plans unavailable" state with a retry, never an empty screen.
 
+A pending payment (the SDK's payment-pending error: cash, parental approval, strong customer authentication) is not a failure: show it as pending and grant nothing. The paywall offers a user-tapped Restore that calls `Purchases.restorePurchases()`; never call it automatically. Check the error enum name with `flutter analyze`.
+
 ### Riverpod Provider Pattern
 
 ```dart
@@ -267,7 +269,7 @@ RevenueCat sends server-to-server webhooks for subscription events:
 |-------|--------|
 | `INITIAL_PURCHASE` | Create/upgrade user tier in Cloud SQL |
 | `RENEWAL` | Extend subscription, log payment |
-| `CANCELLATION` | Schedule downgrade at period end |
+| `CANCELLATION` | Read `cancel_reason`. `CUSTOMER_SUPPORT` is a refund: re-fetch active entitlements now and apply the result. Otherwise keep access until `EXPIRATION` |
 | `EXPIRATION` | Downgrade to Free tier |
 | `BILLING_ISSUE` | Flag account, trigger dunning email |
 | `PRODUCT_CHANGE` | Update tier (Pro ↔ Growth) |

@@ -21,7 +21,6 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 SVG_NS = "http://www.w3.org/2000/svg"
-XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 MAX_BYTES = 1_000_000
 MAX_ELEMENTS = 5_000
 MAX_DEPTH = 64
@@ -175,7 +174,7 @@ def audit(path: Path, expect_size: tuple[int, int] | None = None) -> list[dict[s
         name = local(element.tag)
         if element.get("id"):
             ids.add(element.get("id"))
-        if name in UNSAFE_ELEMENTS:
+        if name.lower() in {u.lower() for u in UNSAFE_ELEMENTS}:
             add("FAIL", "executable-content", f"<{name}> is not allowed in a logo")
         if name in TEXT_ELEMENTS:
             add("FAIL", "live-text", f"<{name}>: outline the lettering; fonts differ between machines")
@@ -185,12 +184,14 @@ def audit(path: Path, expect_size: tuple[int, int] | None = None) -> list[dict[s
             add("WARN", "effect", f"<{name}>: check print, one-colour and renderer support")
         has_title = has_title or name == "title"
 
-        css = element.text or "" if name == "style" else ""
+        css = "".join(element.itertext()) if name.lower() == "style" else ""
+        links = ""  # url() may hide in any attribute
         for raw_key, value in element.attrib.items():
             key = local(raw_key)
             if key.lower().startswith("on"):
                 add("FAIL", "executable-content", f"event handler attribute {key}")
-            if raw_key in ("href", XLINK_HREF):
+            links += f";{value}"
+            if key.lower() == "href":
                 if value.startswith("#"):
                     references.append(value[1:])
                 elif value.strip().lower().startswith("javascript:"):
@@ -199,9 +200,9 @@ def audit(path: Path, expect_size: tuple[int, int] | None = None) -> list[dict[s
                     add("FAIL", "external-reference", f"href leaves the file: {value[:60]!r}")
             else:
                 css += f";{key}:{value}" if key in ("style", "fill", "stroke", "filter", "mask", "clip-path") or key.startswith("marker") else ""
-        if "\\" in css or "@import" in css:
+        if "\\" in css or "@import" in css.lower() or "image-set(" in (css + links).lower():
             add("FAIL", "external-reference", "CSS escape or @import in style")
-        for target in re.findall(r"url\(\s*['\"]?([^)'\"]*)", css, re.IGNORECASE):
+        for target in re.findall(r"url\(\s*['\"]?([^)'\"]*)", css + links, re.IGNORECASE):
             if target.startswith("#"):
                 references.append(target[1:])
             else:

@@ -29,7 +29,7 @@ A lane created for a concurrent worker is registered before work starts, and onl
 
 ```bash
 L=.claude/skills/next-issue/scripts/lanes.py
-python3 $L register ../<repo>-<branch> --scope src/orders/,tests/orders/   # records branch, start SHA, owned paths
+python3 $L register ../<repo>-<branch> --scope src/orders/,tests/orders/   # records branch, start SHA, owned paths; cleanup needs a passing check
 python3 $L check ../<repo>-<branch> handoff.json   # {"head": "<sha>", "commits": [...], "files": [...]} against Git
 python3 $L status && python3 $L cleanup --apply    # no --force, no branch deletion; unsure means keep
 ```

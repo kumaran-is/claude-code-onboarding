@@ -68,6 +68,18 @@ class AuditTest(unittest.TestCase):
                 self.assertIn(code, codes(name))
                 self.assertEqual(run(audit_main, FIXTURES / name), 1)
 
+    def test_case_namespace_and_nested_css_tricks_fail(self):
+        bodies = ('<SCRIPT>alert(1)</SCRIPT>', '<use xmlns:x="urn:x" x:href="https://example.invalid/a.svg"/>',
+                  '<style><g/>@import "https://example.invalid/a.css";</style>',
+                  '<rect style="background:image-set(\'https://example.invalid/a.png\' 1x)"/>',
+                  '<rect cursor="url(https://example.invalid/c.cur), auto"/>')
+        with tempfile.TemporaryDirectory() as tmp:
+            for body in bodies:
+                with self.subTest(body):
+                    path = Path(tmp, "x.svg")
+                    path.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">{body}</svg>')
+                    self.assertTrue([f for f in audit(path) if f["level"] == "FAIL"])
+
     def test_complexity_and_tiny_detail_warn_without_failing(self):
         with tempfile.TemporaryDirectory() as tmp:
             points = "".join(f"L{i % 200 + 10} {(i * 7) % 200 + 10}" for i in range(450))

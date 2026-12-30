@@ -77,8 +77,14 @@ def worktrees(root: Path) -> dict[str, dict]:
     return found
 
 
+def within(name: str, scope: str) -> bool:
+    """`name` is the scope itself or inside it; `src/orders` never covers `src/orders-legacy`."""
+    base = scope.rstrip("/")
+    return name == base or name.startswith(base + "/")
+
+
 def overlaps(a: list[str], b: list[str]) -> bool:
-    return any(x.startswith(y) or y.startswith(x) for x in a for y in b)
+    return any(within(x.rstrip("/"), y) or within(y.rstrip("/"), x) for x in a for y in b)
 
 
 def register(root: Path, path: str, scope: list[str]) -> str:
@@ -121,11 +127,14 @@ def check(root: Path, path: str, handoff: dict) -> list[str]:
     declared = handoff.get("files")
     if not isinstance(declared, list) or sorted(map(str, declared)) != files:
         bad.append(f"declared files differ from the diff: {', '.join(files[:8])}")
-    outside = [f for f in files if not f.startswith(tuple(rec["scope"]))]
+    outside = [f for f in files if not any(within(f, s) for s in rec["scope"])]
     if outside:
         bad.append(f"outside the lane's scope: {', '.join(outside[:8])}")
     if git(where, "status", "--porcelain").stdout.strip():
         bad.append("uncommitted or untracked files are not part of the handoff")
+    if not bad and commits:
+        with registry(root, write=True) as data:
+            data[lane]["checked"] = head
     return bad
 
 
@@ -149,7 +158,8 @@ def keep_reason(root: Path, lane: str, info: dict | None, base: str, busy: Calla
     if git(where, "status", "--porcelain", "-uall").stdout.strip():
         return "uncommitted or untracked files"
     ignored = git(where, "ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z").stdout.split("\0")
-    personal = [n for n in ignored if n and not REBUILT & set(n.rstrip("/").split("/"))]
+    # only a whole ignored folder a tool rebuilds: a file inside a tracked build/ folder is someone's
+    personal = [n for n in ignored if n and not (n.endswith("/") and n.rstrip("/").rsplit("/", 1)[-1] in REBUILT)]
     if personal:
         return f"ignored files nothing rebuilds: {', '.join(personal[:4])}"
     if busy(lane):
@@ -169,8 +179,10 @@ def cleanup(root: Path, base: str, apply: bool, busy: Callable[[str], bool] = in
         for lane, rec in list(data.items()):
             info = trees.get(lane)
             why = keep_reason(root, lane, info, base, busy)
-            if info and info.get("HEAD") == rec["start"] and not why:
-                why = "no commit yet: a new lane is not a finished one"
+            if info and why != "gone" and info.get("branch", "").removeprefix("refs/heads/") != rec["branch"]:
+                why = "another branch is checked out there than the one registered"
+            if info and not why and info.get("HEAD") != rec.get("checked"):
+                why = "no accepted handoff for this head (run `check`): not known to be finished"
             if why == "gone":
                 report.append(f"{'forgot' if apply else 'would forget'} {lane}: the folder is gone")
                 if apply:
@@ -190,7 +202,10 @@ def base_branch(root: Path) -> str:
     sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
     import lifecycle  # noqa: PLC0415 - one owner of the integration branch
 
-    return lifecycle.integration_branch(root)
+    try:
+        return lifecycle.integration_branch(root)
+    except lifecycle.Refused as exc:
+        raise Refused(str(exc)) from exc
 
 
 def main(argv: list[str], root: Path) -> int:
@@ -201,7 +216,10 @@ def main(argv: list[str], root: Path) -> int:
         elif cmd == "status" and not args:
             print("\n".join(cleanup(root, base_branch(root), False)))
         elif cmd == "check" and len(args) == 2:
-            bad = check(root, args[0], json.loads(Path(args[1]).read_text(encoding="utf-8")))
+            handoff = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+            if not isinstance(handoff, dict):
+                raise Refused("the handoff must be a JSON object")
+            bad = check(root, args[0], handoff)
             print("\n".join(f"REJECT {b}" for b in bad) or "handoff matches Git and stays in scope")
             return 1 if bad else 0
         elif cmd == "cleanup" and args in ([], ["--apply"]):
@@ -259,7 +277,7 @@ def selftest() -> int:
         def run(lane: Path) -> str:
             return next(line for line in cleanup(root, "develop", False, lambda _p: False) if f" {lane}" in line)
 
-        ok("no commit yet" in run(one), "a new lane is not removed")
+        ok("no accepted handoff" in run(one), "a new lane is not removed")
         head = commit(one, "src/a/x.txt")
         good = {"head": head, "commits": [head], "files": ["src/a/x.txt"]}
         ok(check(root, str(one), good) == [], "a true handoff is accepted")
@@ -271,10 +289,29 @@ def selftest() -> int:
                "files": ["src/a/x.txt", "src/b/y.txt"]})), "a change outside the scope is rejected")
         ok(check(root, str(box / "none"), good) != [], "an unregistered lane has no trusted start")
         ok("not in origin/develop" in run(one), "unmerged commits keep the lane")
+        ok(not within("src/a-legacy/f", "src/a"), "a sibling folder is outside the scope")
         git(root, "update-ref", "refs/remotes/origin/develop", stray)
+        ok("no accepted handoff" in run(one), "a merged head without an accepted handoff stays")
+        ok(check(root, str(one), {"head": stray, "commits": [head, stray], "files": ["src/a/x.txt", "src/b/y.txt"]}) != [],
+           "a rejected handoff records nothing")
+        with registry(root, write=True) as data:  # accept the stray file so the later controls can run
+            data[str(one)]["scope"] = ["src/a/", "src/b/y.txt"]
+        ok(check(root, str(one), {"head": stray, "commits": [head, stray], "files": ["src/a/x.txt", "src/b/y.txt"]}) == [],
+           "an accepted handoff marks the head finished")
         (one / ".env").write_text("SECRET=1\n")
         ok("ignored files" in run(one), "an ignored .env keeps the lane")
         (one / ".env").unlink()
+        (one / "tools/build").mkdir(parents=True)
+        (one / "tools/build/keep.py").write_text("x")
+        git(one, "add", "tools/build/keep.py")
+        git(one, *ident, "commit", "-qm", "tracked")
+        (one / "tools/build/.env").write_text("SECRET=1\n")
+        ok("ignored files" in run(one), "a personal file inside a tracked build folder keeps the lane")
+        (one / "tools/build/.env").unlink()
+        git(one, "reset", "-q", "--hard", stray)
+        git(one, "switch", "-q", "-c", "other")
+        ok("another branch" in run(one), "a different branch at the path keeps the lane")
+        git(one, "switch", "-q", "a")
         (one / "node_modules").mkdir()
         (one / "node_modules/x").write_text("x")
         (one / "new.txt").write_text("x")

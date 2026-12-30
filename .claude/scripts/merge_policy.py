@@ -31,13 +31,20 @@ MANUAL_NAMES = (
     "jest.config.*", "playwright.config.*", "eslint.config.*", "pubspec*.yaml", "pubspec.lock", "melos.yaml",
     "analysis_options.yaml", "pom.xml", "*.gradle*", "gradlew*", "go.mod", "go.sum", "cargo.toml", "cargo.lock",
     "gemfile*", "*.sh", "dockerfile*", "*compose*.yml", "*compose*.yaml", "*.tf", "*.tfvars", "firebase.json",
-    "*.rules", "*.entitlements", "info.plist", "androidmanifest.xml",
+    "*.rules", "*.entitlements", "info.plist", "androidmanifest.xml", "*.config.*", "*.lock", "*.lockb", "*.yml",
+    "*.yaml", "*.toml", "*.ini", "*.conf", "*.properties", "*.env", "*.plist", "podfile*", "npm-shrinkwrap.json",
+    "build.rs", "vercel.json",
 )
 SENSITIVE = (
+    ("an approval record", re.compile(r"(^|/)approvals?/")),
+    ("dependency list", re.compile(r"(^|/)requirements/")),
+    ("data model", re.compile(r"(^|/)models?(/|\.)|entit(y|ies)")),
+    ("configuration", re.compile(r"(^|[/_.-])(config|settings)($|[/_.-])")),
     ("database or migration", re.compile(r"alembic|migrat|schema|(^|/)db/|database|\.sql$|\.prisma$")),
     ("security control", re.compile(
         r"auth|secur|identity|token|credential|secret|crypt|permission|authz|rbac|tenant|certif|keychain|keystore|"
-        r"privacy|consent|payment|billing|(^|[/_.-])tls($|[/_.-])")),
+        r"privacy|consent|payment|billing|login|signin|sign_in|session|password|passwd|oauth|csrf|guard|middleware|"
+        r"polic|sanitiz|stripe|subscription|checkout|invoice|webhook|(^|[/_.-])(tls|jwt|cors|acl|roles?)($|[/_.-])")),
     ("infrastructure, deployment or release", re.compile(r"(^|/)(infra|infrastructure|deploy|terraform|k8s|helm)/")),
     ("hardware or firmware", re.compile(r"firmware|esp32|(^|[/_.-])ota($|[/_.-])|actuat|efuse|gpio|relay|provision")),
     ("a script a gate or build may run", re.compile(r"(^|/)scripts/")),
@@ -105,7 +112,13 @@ def selftest() -> int:
     for path in (".claude/hooks/x.sh", "CLAUDE.md", "Makefile", "src/package.json", "apps/api/pyproject.toml",
                  "src/auth/login.py", "apps/api/alembic/versions/1.py", "src/db/model.py", "apps/web/Dockerfile",
                  "apps/x/.env.example", "packages/a/scripts/build.js", "firmware/main.c", "scripts/x.py",
-                 "src/billing/charge.ts", "tools/x.py", "docs/.hidden/x.md", "app/android/AndroidManifest.xml"):
+                 "src/billing/charge.ts", "src/login/session.ts", "src/users/password_reset.py", "src/jwt.ts",
+                 "src/middleware/cors.ts", "src/guards/roles.guard.ts", "src/acl/policy.py", "src/stripe/webhook.ts",
+                 "src/subscriptions/charge.ts", "src/models/user.py", "src/orders/order.entity.ts",
+                 "apps/api/requirements/base.txt", "apps/ios/Podfile", "apps/api/poetry.lock", "packages/a/bun.lock",
+                 "packages/a/npm-shrinkwrap.json", "packages/a/build.rs", "apps/web/next.config.ts",
+                 "apps/web/webpack.config.js", "apps/web/nginx.conf", "apps/web/vercel.json", "src/core/config.py",
+                 "docs/approvals/lock.md", "tools/x.py", "docs/.hidden/x.md", "app/android/AndroidManifest.xml"):
         ok(path_reason(path) != "", f"a person merges: {path}")
     for path in ("src/home/page.ts", "apps/web/src/app.ts", "lib/widgets/chart.dart", "docs/notes.md",
                  "tests/test_home.py", "README.md", "CHANGELOG.md"):

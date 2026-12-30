@@ -592,7 +592,7 @@ def final_report(state: dict[str, Any]) -> dict[str, Any]:
         "started_at": state.get("started_at"),
         "updated_at": state.get("updated_at"),
         "limitations": [
-            "PRs are opened by the model; merging is a human action. This script never calls gh.",
+            "PRs are opened by the model; a person merges unless the target branch enables auto_merge. This script never calls gh.",
             "Cost USD is not metered (budget.max_cost_usd is advisory).",
             "A killed Claude Code session does not resume until a human re-invokes /next --auto or the Stop hook of a live session continues.",
         ],
@@ -767,7 +767,7 @@ def phase_prompt(state: dict[str, Any]) -> str:
         f"Read `.claude/skills/next-issue/references/auto-loop.md`. "
         f"Run `python3 .claude/skills/next-issue/scripts/check-next-auto.py --resume` "
         f"and execute only that phase. Do not skip gates. Do not start another issue. "
-        f"Never merge, never use --admin or force, never self-approve. "
+        f"Never run `gh pr merge` (only `lifecycle.py auto-merge` may merge), never use --admin or force, never self-approve. "
         f"When the phase is done, call --advance with the event JSON and continue without asking."
     )
 

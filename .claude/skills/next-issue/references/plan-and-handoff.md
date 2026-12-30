@@ -140,7 +140,7 @@ Start only when the user approves the merge of a named PR (`approve`, `merge it`
 1. The approval covers the head SHA the user reviewed (the one you reported). `python3 .claude/scripts/lifecycle.py merge-gates <pr> <sha>`. `REFUSED` → report the failing gates; never fix evidence by hand. A moved head needs a new review and a new approval.
 2. Run the printed `gh pr merge ... --match-head-commit <sha>` as its own command. Claude Code prompts the user: that click is the merge. Refused or headless → stop with the PR open.
 3. `python3 .claude/scripts/lifecycle.py finish <pr>` (also the whole step when someone merged it elsewhere; safe to repeat).
-4. For each issue it lists: confirm it is CLOSED (`gh issue view`), set board Status to Done, then unblock dependents: only an issue that names this one as a blocker, and only when every one of its blockers reads CLOSED (an API error is not CLOSED).
+4. For each issue it lists: confirm it is CLOSED (`gh issue view`), set board Status to Done, then unblock dependents as `discovery.md`, "After a merge", describes (a closed issue alone is not proof of delivery).
 5. Authorized scope (`--continue`: record it with `lifecycle.py scope "wave 3"` at the first start) → select the next eligible issue in that scope, `start` it and stop at its plan. Scope exhausted → `lifecycle.py scope ""` and report. Without a scope, stop here.
 
 Do not re-implement CI wait loops, reviewer prompts, or merge bash in this skill.

@@ -18,13 +18,15 @@ Only the owner turns it on, through a merged change. `--auto` never implies it. 
 (with or without `--admin`), never force, self-approve, skip a check or bypass a ruleset.
 
 **Qualified** means all of: trusted opt-in; this session is `/next --auto` and holds the story's claim; PR open on the
-target at the exact reviewed head, containing the target tip; no failed or pending check; `verify pre-pr`, review and
+target at the exact reviewed head, containing the target tip; at least one CI check registered and none failed or
+pending (`auto_merge_checks` on the target lists required names, `[]` for no CI); no requested changes; `verify pre-pr`, review and
 lessons evidence current; `code-reviewer` and `security-reviewer` each named every changed file (`REVIEWED:`) and no
 `MERGE-MANUAL:` hold; nothing `merge_policy.py` on the target keeps for a person (harness, dependencies, data and
 migrations, security, infrastructure, firmware, anything outside the ordinary trees). Projects set their own trees with
 `auto_merge_paths`.
 
-**Trust limit:** this evidence is local and written by processes of the same user. It is not tamper-proof and not a
+**Trust limit:** this evidence is local and written by processes of the same user, and apart from `merge_policy.py`
+the gate code runs from the candidate checkout. It is not tamper-proof and not a
 substitute for server-side branch protection; keep required checks and reviews on the server where you need them.
 
 ## One approval, then no pauses
@@ -105,15 +107,15 @@ used in this mode.
 2. **Order** with `--order` / `--next-ready`: topological, then existing
    `pick_next` (layer, lowest number) among independent stories. Cycles →
    `BLOCKED` for the cycle. A dependent story waits until the prerequisite's
-   PR is **merged by a human** (`--confirm-merge` proves the SHA).
+   PR is **merged** (by a person or by `auto-merge`; `--confirm-merge` proves the SHA).
 3. **Qualify** `--qualify-auto` (reuses GO/NO-GO). High-risk, auth/payments,
    ambiguous AC, untrusted author, or `needs human review` → `BLOCKED` (do not
    downgrade).
 4. **Branch and plan.** Every story starts from the integration branch, never from the
-   previous story's branch: `python3 .claude/scripts/lifecycle.py sync`, then create its branch
-   and record the starting SHA (`git rev-parse HEAD`) in the story's plan. Before that,
-   `git ls-remote origin refs/claims/issue-<N>`: any output means another run claimed the
-   issue → `BLOCKED` (this detects a claim; it does not reserve the issue).
+   previous story's branch: `python3 .claude/scripts/lifecycle.py start <N> <slug>` synchronizes, claims
+   the issue and creates the branch; `REFUSED` (claimed elsewhere, dirty tree) → `BLOCKED`. Record the
+   starting SHA in the story's plan. When the story is parked or blocked, `lifecycle.py release <N>`
+   before the next one (the branch stays, and the open PR marks it in flight).
    Plan per the approved plan, saved under `docs/plans/`. Scan with
    `check-sdd-ledger.py --scan-plan`, then dispatch `plan-challenger` on it. Resolve
    every blocker inside the approved scope; one that needs a scope or architecture
@@ -145,7 +147,9 @@ used in this mode.
     `gh pr create` in its own command: the hook allows it only with `verify pre-pr`, review and lessons evidence current.
     If it is denied or fails, record `pr_manual` (with `head_branch` and `reason`), put the exact command in the
     hand-off and continue. Otherwise record `pr_created`. Do not commit secrets.
-    **Then, when `auto_merge` is enabled:** `python3 .claude/scripts/lifecycle.py auto-merge <PR> <head SHA>`. On
+    **Then, when `auto_merge` is enabled:** wait with `gh pr checks <PR> --watch --fail-fast` (a failed check is
+    `ci_fail`), then `python3 .claude/scripts/lifecycle.py auto-merge <PR> <head SHA>` (one retry if GitHub still
+    reports mergeability `UNKNOWN`). On
     success run `finish <PR>`, record `confirmed`, update the board (`discovery.md`, "After a merge"), then take the
     next story from the refreshed target. On `REFUSED`, keep its reasons in the report and continue as below.
 12. **PR already open** for the head branch (`--pr-idempotent`, a person opened it):

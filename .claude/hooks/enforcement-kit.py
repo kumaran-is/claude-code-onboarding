@@ -229,6 +229,9 @@ def inner_commands(seg: str, toks: list[str]) -> list[str]:
     return out
 
 
+MOVES_BRANCH = "gh api (move a branch)"  # gated for unattended sessions only: tags and branches are ordinary work
+
+
 def pr_segments(cmd: str, depth: int = 0) -> list[str]:
     """Return the gated gh invocations of a Bash command, anchored at command position.
 
@@ -251,8 +254,14 @@ def pr_segments(cmd: str, depth: int = 0) -> list[str]:
                 found += pr_segments(inner, depth + 1)
             continue
         hits = []
-        if args[0] == "pr" and len(args) > 1 and args[1] in ("create", "merge"):
-            hits.append(f"gh pr {args[1]}")
+        if args[0] == "pr":
+            rest = args[1:]
+            while rest and rest[0].startswith("-"):  # `gh pr -R owner/repo create`
+                rest = rest[2:] if rest[0] in GH_GLOBAL_FLAGS else rest[1:]
+            verb = {"new": "create"}.get(rest[0], rest[0]) if rest else ""
+            if verb in ("create", "merge"):
+                elsewhere = any(re.match(r"(-R|-H|--repo|--head)($|=|[^-])", t) for t in toks)
+                hits.append(f"gh pr {verb}" + (" for another head or repository" if verb == "create" and elsewhere else ""))
         elif args[0] == "api":
             method = next((args[k + 1].upper() for k, a in enumerate(args[:-1]) if a in ("-X", "--method")), "")
             method = method or next((a.split("=", 1)[1].upper() for a in args if a.startswith("--method=")), "")
@@ -262,6 +271,8 @@ def pr_segments(cmd: str, depth: int = 0) -> list[str]:
             path = next((a for a in args[1:] if "/pulls" in a and not a.startswith("-")), "")
             if path and writes and PULLS_WRITE_RE.search(path.split("?")[0]):
                 hits.append("gh api .../pulls/N/merge" if "/merge" in path else "gh api .../pulls (create)")
+            elif writes and any(re.search(r"(^|/)repos/[^/]+/[^/]+/(merges|git/refs)(/|$)", a.split("?")[0]) for a in args[1:]):
+                hits.append(MOVES_BRANCH)
             elif "graphql" in args and GRAPHQL_RE.search(seg):
                 merges = re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge)\b", seg)
                 hits.append("gh api graphql (merge a PR)" if merges else "gh api graphql (create a PR)")
@@ -426,6 +437,10 @@ def on_bash(root: Path, payload: dict) -> int:
     if not hits:
         return 0
     unattended = rs.is_auto(root, session)
+    if not unattended:
+        hits = [h for h in hits if h != MOVES_BRANCH]
+        if not hits:
+            return 0
     if unattended and any(h != "gh pr create" for h in hits):  # a merge, or a create spelled through the API
         return deny_tool(MANUAL_PR)
     needs = [("verify", VERIFY_MODES), ("review", ())]
@@ -457,8 +472,21 @@ def on_bash(root: Path, payload: dict) -> int:
 def on_subagent_start(root: Path, payload: dict) -> int:
     agent = payload.get("agent_type", "")
     if agent != PLAN_REVIEWER and is_reviewer(root, agent):
+        if payload.get("agent_id"):
+            try:
+                tree = rs.fingerprint(root)
+            except (RuntimeError, OSError, rs.subprocess.TimeoutExpired):
+                tree = ""
+            with rs.ledger(root, write=True) as data:
+                data.setdefault("starts", {})[payload["agent_id"]] = tree
         return emit({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": rs.CONTRACT}})
     return 0
+
+
+def reviewed_tree(data: dict, agent_id: str, now: str) -> str:
+    """The tree a report is evidence for: only when the reviewer started and finished on the same one. A file
+    edited while it ran, or a start that was not seen, leaves the report unbound and the review is run again."""
+    return now if now and data.get("starts", {}).get(agent_id) == now else ""
 
 
 def on_handback(root: Path, payload: dict) -> int:
@@ -479,7 +507,7 @@ def on_handback(root: Path, payload: dict) -> int:
     except (RuntimeError, OSError, rs.subprocess.TimeoutExpired) as exc:
         return emit({"systemMessage": f"enforcement-kit: {agent} report recorded without a tree fingerprint ({type(exc).__name__}); re-run the reviewer."})
     with rs.ledger(root, write=True) as data:
-        rs.record_report(data, agent, agent_id, text, tree)
+        rs.record_report(data, agent, agent_id, text, reviewed_tree(data, agent_id, tree))
     return 0
 
 
@@ -498,6 +526,7 @@ def on_subagent_stop(root: Path, payload: dict) -> int:
     except (RuntimeError, OSError, rs.subprocess.TimeoutExpired):
         tree = ""
     with rs.ledger(root, write=True) as data:
+        tree = reviewed_tree(data, agent_id, tree)
         status, n = rs.record_report(data, agent, agent_id, text, tree)
         if status == "missing" and payload.get("stop_hook_active"):
             rs.add_finding(data, agent, "MEDIUM", "reviewer report had no FINDING contract lines; triage it by hand", "-", agent_id)
@@ -832,6 +861,10 @@ def selftest() -> int:
         ok(deny(out) and "lifecycle.py auto-merge" in json.dumps(out), "positive: an unattended PR without evidence is denied", out)
         with rs.ledger(root) as data:
             ok(not data["reports"], "negative: a plan review is not code-review evidence", data)
+        run(root, {"hook_event_name": "SubagentStart", "agent_type": "x-reviewer", "agent_id": "h1"})
+        seen = {"starts": {"a": "tree1"}}
+        ok(reviewed_tree(seen, "a", "tree1") == "tree1" and not reviewed_tree(seen, "a", "tree2")
+           and not reviewed_tree(seen, "unseen", "tree1"), "positive: a tree that changed during the review, or an unseen start, binds no evidence")
         hand = {"hook_event_name": "PostToolUse", "tool_name": "SubagentHandback", "agent_type": "x-reviewer", "agent_id": "h1",
                 "tool_input": {"message": "Report.\nFINDINGS: none"}}
         run(root, hand)
@@ -845,7 +878,9 @@ def selftest() -> int:
         rc, out = run(root, {**bash("gh pr create --fill"), **auto})
         ok(out == {}, "negative: verify, review and lessons VALID -> the unattended session opens the PR", out)
         for shape in ["gh pr merge 7 --squash", "gh api -X PUT repos/o/r/pulls/7/merge", "gh api repos/o/r/pulls -f title=x",
-                      "$GH pr create --fill", "gh pr create --fill && gh pr merge 7"]:
+                      "$GH pr create --fill", "gh pr create --fill && gh pr merge 7", "gh pr -R o/r merge 7",
+                      "gh pr create --head other --fill", "gh pr -R o/r create --fill", "gh pr new -H other",
+                      "gh api -X PATCH repos/o/r/git/refs/heads/develop -f sha=abc", "gh api repos/o/r/merges -f base=develop -f head=x"]:
             rc, out = run(root, {**bash(shape), **auto})
             ok(deny(out), f"positive: unattended merge or indirect create denied even with evidence: {shape!r}", out)
         for kind in ("verify", "lessons"):
@@ -977,6 +1012,7 @@ def selftest() -> int:
                       "rm -rf /tmp/other-project/.git/claude-state", "cat .claude/state/x/ledger.json", "cat .git/claude-state/x/ledger.json"]:
             rc, out = run(root, bash(shape), on)
             ok(not deny(out), f"negative (G2): not a hand write of this project's evidence: {shape[:44]!r}", out)
+        run(root, {"hook_event_name": "SubagentStart", "agent_type": "x-reviewer", "agent_id": "ok1"}, on)
         rc, out = run(root, {"hook_event_name": "SubagentStop", "agent_type": "x-reviewer", "agent_id": "ok1", "stop_hook_active": False,
                              "last_assistant_message": "Re-review done.\nFINDINGS: none"}, on)
         rc, out = run(root, bash("cd sub && gh pr create --fill"), on)

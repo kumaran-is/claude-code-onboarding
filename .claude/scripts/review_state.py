@@ -184,11 +184,15 @@ def add_finding(data: dict, reviewer: str, severity: str, summary: str, location
 def record_report(data: dict, reviewer: str, agent_id: str, text: str, tree: str = "") -> tuple[str, int]:
     """Parse a reviewer report. Returns (status, count): status is recorded | duplicate | none | missing.
     `tree` is the fingerprint the reviewer saw (set by the SubagentStop hook): review_check() trusts only that."""
-    if agent_id and agent_id in data["reports"]:
-        return "duplicate", 0
     for reason in MERGE_MANUAL_RE.findall(text or ""):  # sticky, and kept even from a report with no finding line
-        data.setdefault("holds", []).append(f"{reviewer}: {reason.strip('*_` ')[:200] or 'no reason given'}")
+        hold = f"{reviewer}: {reason.strip('*_` ')[:200] or 'no reason given'}"
+        if hold not in data.setdefault("holds", []):
+            data["holds"].append(hold)
     rows = FINDING_RE.findall(text or "")
+    if agent_id and agent_id in data["reports"]:  # a handback then a final message: keep anything only the second says
+        for sev, loc, summary in rows:
+            add_finding(data, reviewer, sev, summary, loc, agent_id)
+        return "duplicate", 0
     if not rows and not NONE_RE.search(text or ""):
         return "missing", 0
     for sev, loc, summary in rows:
@@ -312,9 +316,9 @@ def enforcement_changed(root: Path) -> bool:
         if born and ("origin" in remotes or git("for-each-ref", "refs/remotes/origin", cwd=root)):
             # never let the branch under review choose its base: read the configured name from the default base
             base = lifecycle.integration_branch(root, {})
-            text = lifecycle.run(root, "git", "show", f"origin/{base}:{lifecycle.CONFIG}", ok=(0, 128))
+            text = lifecycle.run(root, "git", "--no-replace-objects", "show", f"refs/remotes/origin/{base}:{lifecycle.CONFIG}", ok=(0, 128))
             base = lifecycle.integration_branch(root, json.loads(text) if text else {})
-            queries.append(("diff", "--name-only", "--no-renames", "-z", f"origin/{base}...HEAD"))
+            queries.append(("diff", "--name-only", "--no-renames", "-z", f"refs/remotes/origin/{base}...HEAD"))
         elif born:  # no origin: compare with the local integration branch when there is one
             local = git("for-each-ref", "--format=%(refname:short)", "refs/heads", cwd=root).splitlines()
             base = next((b for b in ("develop", "main", "master") if b in local), "")

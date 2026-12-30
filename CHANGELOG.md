@@ -11,7 +11,7 @@ Follow README "Upgrade, roll back, uninstall". New since the last entry: `auto_m
 
 ### Added
 
-- `/next --auto`: opens a pull request once verification and review are current. A target branch that sets `"auto_merge": "enabled"` lets `lifecycle.py auto-merge` merge a qualified one; anything sensitive waits for a person. Fixture-tested, not run against a live repository.
+- `/next --auto`: opens a pull request once verification and review are current. A target branch that sets `"auto_merge": "enabled"` lets `lifecycle.py auto-merge` merge a qualified one (CI checks must have run; `auto_merge_checks: []` for a repository without CI); anything sensitive waits for a person. Fixture-tested, not run against a live repository.
 - `reconcile-blockers.py` (release blocked issues after verified merges) and `lanes.py` (registered parallel lanes, Git-checked handoffs, conservative cleanup).
 - `brand-assets` skill, and conditional first-use, navigation, offer and growth references.
 

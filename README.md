@@ -100,10 +100,10 @@ Clone it, install Claude Code, run `/next`.
 
 ## Why this toolkit
 
-- **`/next` engineering loop** — pick the next GitHub issue or local plan, implement, verify, review, and stop at a human merge gate.
-- **Stack specialists** — skills and agents for Java, NestJS, Python, Angular, React, and Flutter, routed from [`.claude/SKILLS_GUIDE.md`](.claude/SKILLS_GUIDE.md).
-- **Evidence over claims** — `/verify` and `/ship-check` are binary PASS/FAIL; independent reviewers do not implement the change.
-- **Guardrails** — hooks catch common destructive commands and secret edits; git refuses secret-bearing commits. They are not an absolute security boundary.
+- **One command ships work:** `/next` picks a task, builds, tests and reviews it, then waits for your merge approval.
+- **Experts for your stack:** Java, NestJS, Python, Angular, React and Flutter ([skills guide](.claude/SKILLS_GUIDE.md)).
+- **Proof, not promises:** `/verify` and `/ship-check` pass or fail, and reviewers never review their own work.
+- **Safety nets:** hooks and git catch destructive commands and secrets. They are not a security boundary.
 
 [Changelog](CHANGELOG.md) · [Notes](docs/articles.md) · [Full docs](docs/README.md) · [Official Claude Code](https://code.claude.com/docs/en/overview)
 
@@ -129,7 +129,9 @@ chmod +x .git/hooks/pre-commit
 
 **Option B — add to an existing project (merge, do not overwrite)**
 
-Do **not** `cp -r` the kit onto a project that already has `.claude/`, `CLAUDE.md`, or `.mcp.json`. Back those up, copy only missing kit files, and merge the rest by hand.
+Never `cp -r` the kit over your project. Follow these six steps.
+
+**1. Back up, then copy only the missing files**
 
 ```bash
 stamp=$(date +%Y%m%d)
@@ -154,9 +156,9 @@ mkdir -p your-project/docs/plans && cp -n claude-code-onboarding/docs/plans/TEMP
 [ -f your-project/.claude/settings.json ] || cp claude-code-onboarding/.claude/settings.json your-project/.claude/
 ```
 
-MCP tools stay denied until you approve the project's own server set: review `.mcp.json` and `.claude/mcp-allowlist.txt`, then run `bash .claude/hooks/session-mcp-governance.sh --approve` from your terminal (never copy the kit's `mcp-config.sha256`). Add `.qa-sessions/` and `.checkpoints.log` to `.gitignore`.
+**2. Merge your config by hand:** `CLAUDE.md`, `.mcp.json` and `.claude/settings.json`. Do not replace them with the kit's copies.
 
-Diff and merge `CLAUDE.md`, `.mcp.json`, and `.claude/settings.json` yourself — do not replace live copies with the kit files. Hooks only run if `settings.json` registers them. After copying scripts, preview then apply from a human terminal:
+**3. Turn on the hooks** from your own terminal (they run only once `settings.json` lists them):
 
 ```bash
 python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root your-project --dry-run
@@ -164,27 +166,28 @@ python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root you
 python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root your-project --apply
 ```
 
-**Finish the setup**
+**4. Approve your MCP servers.** MCP tools stay blocked until you do. Keep only the servers you need (tokens as `${ENV_VAR}`), review `.mcp.json` and `.claude/mcp-allowlist.txt`, then run this from your terminal. Never copy the kit's `mcp-config.sha256`.
 
-1. Add the secrets scan. If `.git/hooks/pre-commit` already exists, chain the scan into it instead of copying over it.
+```bash
+cd your-project && bash .claude/hooks/session-mcp-governance.sh --approve
+```
 
-   ```bash
-   cp claude-code-onboarding/git-hooks/pre-commit-secrets.sh your-project/.git/hooks/pre-commit
-   chmod +x your-project/.git/hooks/pre-commit
-   ```
+**5. Add the secrets scan.** Already have a `pre-commit` hook? Add the scan to it instead.
 
-2. Keep only the MCP servers you need, with tokens as `${ENV_VAR}`.
-3. Delete the skills, agents and commands you will not use.
-4. If your integration branch is neither `develop` nor your default branch, set it in `.claude/lifecycle.json`: `{"integration_branch": "trunk"}` (also `merge_method`, `require_security_signoff`).
+```bash
+cp claude-code-onboarding/git-hooks/pre-commit-secrets.sh your-project/.git/hooks/pre-commit
+chmod +x your-project/.git/hooks/pre-commit
+```
 
-**That install is your only manual step.** After it, agents maintain the kit:
+**6. Tidy up**
 
-| What changes | What happens |
-|---|---|
-| Skills, agents, commands, CI workflows, Makefiles | Edited directly, unless the change grants permissions or weakens a check |
-| Settings, hooks, scripts, MCP trust, rules, `CLAUDE.md`, gate files | You approve a prompt, then the agent makes the change (headless runs cannot answer it) |
+- Delete skills, agents and commands you will not use.
+- Add `.qa-sessions/` and `.checkpoints.log` to `.gitignore`.
+- Integration branch not `develop` or your default? Set `{"integration_branch": "trunk"}` in `.claude/lifecycle.json` (also `merge_method`, `require_security_signoff`).
 
-**Then ship work with `/next`.** It takes one issue end to end and asks you twice: approve the plan, then approve the merge. `/next --continue --wave N` repeats that for each issue.
+**Done. No more manual steps.** Agents now maintain the kit. They ask your approval before changing settings, hooks, scripts, rules, MCP trust, `CLAUDE.md` or gate files, or granting permissions or weakening a check. Headless runs cannot approve.
+
+**Start shipping:** `/next` takes one issue end to end and asks twice, for the plan and for the merge. Use `/next --continue --wave N` for a batch.
 
 <details>
 <summary><b>Permissions and installer details</b></summary>
@@ -197,9 +200,10 @@ python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root you
 
 </details>
 
-#### Upgrade, roll back, uninstall
+<details>
+<summary><b>Upgrade, roll back, uninstall</b></summary>
 
-**Upgrade:** re-running the copy only adds new files, never overwrites. Back up and commit first, then compare and take the changes you want:
+**Upgrade:** back up and commit, re-run the copy (it only adds new files), then compare and take the changes you want.
 
 ```bash
 diff -rq claude-code-onboarding/.claude your-project/.claude | grep -v '^Only in your-project'
@@ -211,13 +215,15 @@ python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root you
 - **Uninstall:** restore the backed-up `.claude/`, `CLAUDE.md`, `.mcp.json` and `pre-commit`, or delete the ones the kit added.
 - **Release notes:** `CHANGELOG.md`.
 
+</details>
+
 ### Set up your editor
 
-[VS Code](https://code.visualstudio.com/) is recommended. Claude Code runs from any terminal. Open this repo and use the integrated terminal for the rest of setup.
+Any terminal works. We recommend [VS Code](https://code.visualstudio.com/): open this repo and use its terminal.
 
 ### Install Claude Code
 
-Native binary (macOS / Linux), from the [official quickstart](https://code.claude.com/docs/en/quickstart):
+macOS or Linux (Windows: see the [official quickstart](https://code.claude.com/docs/en/quickstart)):
 
 ```bash
 curl -fsSL https://claude.ai/install.sh | bash
@@ -225,7 +231,7 @@ source ~/.zshrc   # or ~/.bashrc
 claude --version
 ```
 
-Restart the terminal (or VS Code) if `claude` is not on `PATH`. Windows: follow the same official quickstart.
+If `claude` is not found, restart your terminal.
 
 ### First run
 
@@ -233,7 +239,7 @@ Restart the terminal (or VS Code) if `claude` is not on `PATH`. Windows: follow 
 claude
 ```
 
-Authenticate when prompted. The session loads `CLAUDE.md`, `.mcp.json`, and `.claude/`.
+Sign in when asked. The kit loads automatically. Then try:
 
 ```
 > /project-status
@@ -243,16 +249,14 @@ Authenticate when prompted. The session loads `CLAUDE.md`, `.mcp.json`, and `.cl
 
 ### Optional: memory and voice
 
-**Claude-Mem** — persistent memory across sessions. Inside Claude Code:
+**Memory across sessions** ([Claude-Mem](docs/getting-started/claude-mem.md)): run these in Claude Code, then restart.
 
 ```
 > /plugin marketplace add thedotmack/claude-mem
 > /plugin install claude-mem
 ```
 
-Restart the session. Full team-sharing setup: [docs/getting-started/claude-mem.md](docs/getting-started/claude-mem.md).
-
-**Voice Mode** — talk instead of type. Paste the setup prompt from [docs/getting-started/voice-mode.md](docs/getting-started/voice-mode.md), then restart Claude Code and run `claude converse`.
+**Talk instead of type** ([Voice Mode](docs/getting-started/voice-mode.md)): paste the setup prompt from that guide, restart, then run `claude converse`.
 
 ### First five minutes
 
@@ -265,9 +269,9 @@ Restart the session. Full team-sharing setup: [docs/getting-started/claude-mem.m
 > /mcp
 ```
 
-`/new-project` routes a description to the matching scaffold (Spring, NestJS, Python, Angular, Flutter, and related). Append `use context7` when you need live docs instead of training data.
-
-Claude Code may still ask about some tools. This kit pins no permission mode, so your own (for example `auto`) applies, with the project's deny rules and hooks. Do not use `--dangerously-skip-permissions` or `bypassPermissions`. On a real project, add frequent low-risk tools to `.claude/settings.local.json` without weakening deny rules or approval gates.
+- `/new-project` picks the right scaffold from your description.
+- Add `use context7` for up-to-date library docs.
+- **Too many permission prompts?** Allow frequent low-risk tools in `.claude/settings.local.json`. Never use `--dangerously-skip-permissions` or `bypassPermissions`.
 
 ## Engineering workflow
 

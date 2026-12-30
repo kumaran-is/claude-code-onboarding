@@ -49,7 +49,7 @@ The script prints one `TEST SUMMARY | framework=… | status=PASS|FAIL|UNKNOWN |
 
 ## Stack Detection + Commands
 
-**Iteration:** run the stacks `check-verify-impact.py` listed (file presence is the FULL fallback when impact is unknown). **Frozen / pre-pr:** reached stacks, or all present stacks when `selection=FULL`. Commands below are the per-stack recipes — do not run a recipe for a stack the selector skipped unless selection is FULL.
+**Iteration:** run the stacks `check-verify-impact.py` listed (file presence is the FULL fallback when impact is unknown). **Frozen / pre-pr:** reached stacks, or all present stacks when `selection=FULL`. When a stack's gate FAILs or is BLOCKED, load that stack's skill (`.claude/SKILLS_GUIDE.md` "Routing") before diagnosing it; a passing run loads none. Commands below are the per-stack recipes — do not run a recipe for a stack the selector skipped unless selection is FULL.
 
 ### Spring Boot (`pom.xml` with spring-boot)
 ```bash

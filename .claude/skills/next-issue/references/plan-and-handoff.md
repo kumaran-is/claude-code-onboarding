@@ -58,7 +58,7 @@ Every AC that names a contract (column, enum, route, path, event, shared widget)
 
 ## Stack dispatch
 
-Load the skill from `.claude/SKILLS_GUIDE.md` from the item's labels and the files in scope. Do not embed stack implementation rules here.
+Load the skill from `.claude/SKILLS_GUIDE.md` from the item's labels and the files in scope, **before writing the plan**: a plan written without it misses the stack's constraints. A story that touches a second stack loads that skill when it gets there; other skills stay unloaded. Do not embed stack implementation rules here.
 
 | Signal | Skill |
 |---|---|

@@ -344,7 +344,7 @@ def stamp_write(root: Path, name: str, note: str = "", mode: str = "", exit_code
             "stamp write refuses non-zero --exit-code; a FAIL is not PASS evidence "
             "(model-written PASS claims are not a substitute for the runner)"
         )
-    if name == "lessons" and not re.search(r"no new lesson|\d+ routed", note, re.I):
+    if name == "lessons" and not re.search(r"no new lesson|\d+ routed", note, re.IGNORECASE):
         raise ValueError("a 'lessons' stamp records the outcome: --note \"<N> routed\" or \"no new lesson\"")
     d = state_dir(root) / "stamps"
     d.mkdir(parents=True, exist_ok=True)

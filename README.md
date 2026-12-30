@@ -44,7 +44,7 @@
 
 ## Why this toolkit
 
-**Skip the setup. Start shipping reviewed code.**
+**Ship production-grade code with AI: tested, reviewed, and approved by you.**
 
 - **One command ships work:** `/next` picks a task, builds, tests and reviews it, then waits for your merge approval.
 - **Experts for your stack:** Java, NestJS, Python, Angular, React and Flutter ([skills guide](.claude/SKILLS_GUIDE.md)).

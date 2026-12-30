@@ -1,0 +1,55 @@
+menu "IoT node"
+
+    choice IOT_NETWORK
+        prompt "Network"
+        default IOT_NETWORK_NONE
+
+        config IOT_NETWORK_NONE
+            bool "None: print readings only"
+        config IOT_NETWORK_OPENETH
+            bool "Emulated Ethernet (QEMU only)"
+            select ETH_USE_OPENETH
+        config IOT_NETWORK_WIFI
+            bool "Wi-Fi station"
+    endchoice
+
+    config IOT_WIFI_SSID
+        string "Wi-Fi network name"
+        depends on IOT_NETWORK_WIFI
+
+    config IOT_WIFI_PASSWORD
+        string "Wi-Fi password"
+        depends on IOT_NETWORK_WIFI
+        help
+            Stored in sdkconfig (keep it out of git) and in the image. A product needs provisioning instead.
+
+    config IOT_BROKER_URI
+        string "MQTT broker URI"
+        default "mqtt://broker.invalid:1883"
+        help
+            Plain mqtt:// is for an isolated local test broker only.
+
+    config IOT_DEVICE_ID
+        string "Device id (also the MQTT user name)"
+        default "dev-001"
+
+    config IOT_MQTT_PASSWORD
+        string "MQTT password"
+        default ""
+        help
+            Test credential only. It is compiled into the image.
+
+    config IOT_TOPIC_PREFIX
+        string "Topic prefix"
+        default "site1"
+
+    config IOT_SAMPLE_PERIOD_MS
+        int "Sample period (ms)"
+        default 1000
+        range 100 3600000
+
+    config IOT_SAMPLE_COUNT
+        int "Stop after this many samples (0 = never)"
+        default 0
+
+endmenu

@@ -1,0 +1,5 @@
+## Exact pins: ESP-MQTT and cJSON are managed components since ESP-IDF v6.0.
+dependencies:
+  idf: "==6.1.1"
+  espressif/mqtt: "==1.2.0"
+  espressif/cjson: "==1.7.19~2"

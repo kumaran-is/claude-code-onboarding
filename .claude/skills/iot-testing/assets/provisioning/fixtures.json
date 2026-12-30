@@ -1,0 +1,25 @@
+{
+  "now": 1000,
+  "allowed": { "dev-001": "owner-a", "dev-002": "owner-a" },
+  "cases": [
+    { "name": "interrupted", "expect": "incomplete",
+      "request": { "device_id": "dev-001", "owner": "owner-a", "nonce": "n0", "expires_at": 2000 } },
+    { "name": "tampered", "expect": "tampered",
+      "request": { "device_id": "dev-001", "owner": "owner-a", "nonce": "n1", "expires_at": 2000 },
+      "after_signing": { "owner": "owner-b" } },
+    { "name": "expired", "expect": "expired",
+      "request": { "device_id": "dev-001", "owner": "owner-a", "nonce": "n2", "expires_at": 1000 } },
+    { "name": "unknown_device", "expect": "unknown_device",
+      "request": { "device_id": "dev-999", "owner": "owner-a", "nonce": "n3", "expires_at": 2000 } },
+    { "name": "wrong_owner", "expect": "wrong_owner",
+      "request": { "device_id": "dev-001", "owner": "owner-b", "nonce": "n4", "expires_at": 2000 } },
+    { "name": "valid", "expect": "accepted",
+      "request": { "device_id": "dev-001", "owner": "owner-a", "nonce": "n5", "expires_at": 2000 } },
+    { "name": "replayed", "expect": "replayed",
+      "request": { "device_id": "dev-001", "owner": "owner-a", "nonce": "n5", "expires_at": 2000 } },
+    { "name": "duplicate", "expect": "already_enrolled",
+      "request": { "device_id": "dev-001", "owner": "owner-a", "nonce": "n6", "expires_at": 2000 } },
+    { "name": "rejected requests left no trace", "expect": "accepted",
+      "request": { "device_id": "dev-002", "owner": "owner-a", "nonce": "n1", "expires_at": 2000 } }
+  ]
+}

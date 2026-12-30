@@ -132,13 +132,19 @@ def read_config(target: Path) -> dict[str, str]:
         return {}
     known = {variable for variable, _ in DIRS.values()} | {"IOT_TOPIC_PREFIX"}
     values: dict[str, str] = {}
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except UnicodeDecodeError as exc:
+        raise ScaffoldError(f"{CONFIG} is not UTF-8 text") from exc
+    for number, line in enumerate(lines, 1):
         name = re.match(r"\s*(?:export\s+|override\s+)?(IOT_[A-Z_]+)", line)
         if not name or name.group(1) not in known:
             continue
         exact = re.fullmatch(r"(IOT_[A-Z_]+)\s*\?=\s*([^\s#]+)\s*", line)
         if not exact:
             raise ScaffoldError(f"{CONFIG} line {number}: write it as `{name.group(1)} ?= value`, with nothing after")
+        if exact.group(1) in values:  # Make keeps the first `?=`, so a second one would mislead
+            raise ScaffoldError(f"{CONFIG} line {number}: {exact.group(1)} is set twice")
         values[exact.group(1)] = exact.group(2)
     missing = sorted(known - set(values))
     if missing:
@@ -224,7 +230,9 @@ def build(target: Path, profiles: list[str], given: dict[str, str], prefix: str 
     config += "".join(f"{name} ?= {value}\n" for name, value in values.items())
     files[CONFIG] = (config.encode(), False, True)
     # GNU Make prefers these names, so a generated Makefile beside them would never be read.
-    other_makefile = any((target / name).is_file() for name in ("GNUmakefile", "makefile"))
+    # Exact directory entries: on a case-insensitive disk "makefile" would also match our own Makefile.
+    names = {entry.name for entry in target.iterdir()} if target.is_dir() else set()
+    other_makefile = bool(names & {"GNUmakefile", "makefile"})
     if not other_makefile:
         files["Makefile"] = ((SKILLS / "iot-edge" / "assets" / "common" / "Makefile").read_bytes(), False, True)
 
@@ -263,7 +271,8 @@ def write(target: Path, writes: dict[str, tuple[bytes, bool]]) -> None:
     done = 0
     temp = None
     try:
-        for rel, (content, executable) in sorted(writes.items()):
+        # make/ fragments go last: their presence is what marks a profile as installed.
+        for rel, (content, executable) in sorted(writes.items(), key=lambda item: (item[0].startswith("make/"), item[0])):
             path = destination(target, rel)
             path.parent.mkdir(parents=True, exist_ok=True)
             mode = path.stat().st_mode & 0o777 if path.is_file() else (0o755 if executable else 0o644)
@@ -437,6 +446,26 @@ def selftest() -> int:
         config_file.write_text(config_file.read_text().replace("IOT_SIM_DIR ?=", "IOT_SIM_DIR :="))
         code, out = call("scaffold", "--target", str(later), "--profile", "mqtt-infra")
         check("an unreadable config line stops with its number", code == 2 and "line" in out)
+
+        # An add that stops half way must be completed by running it again.
+        half = base / "half"
+        call("scaffold", "--target", str(half), "--profile", "edge-gateway", "--apply")
+        (half / "sim").mkdir()
+        (half / "sim").chmod(0o500)
+        add = ("scaffold", "--target", str(half), "--profile", "virtual-device", "--profile", "mqtt-infra", "--apply")
+        first, _ = call(*add)
+        (half / "sim").chmod(0o755)
+        second, _ = call(*add)
+        check("an interrupted add is completed by a rerun",
+              (first, second) == (2, 0) and (half / "tests/iot-integration/run.py").is_file())
+
+        code, out = call("scaffold", "--target", str(half), "--profile", "edge-gateway")
+        check("our own Makefile is not taken for another one", code == 0 and "was not changed" not in out)
+
+        twice = half / "iot.config.mk"
+        twice.write_text(twice.read_text() + "IOT_EDGE_DIR ?= other\n")
+        code, out = call("scaffold", "--target", str(half), "--profile", "edge-gateway")
+        check("a setting given twice is refused", code == 2 and "twice" in out)
 
         gnu = base / "gnu"
         gnu.mkdir()

@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -89,15 +91,22 @@ def run(payload: dict, root: str) -> tuple[str, dict | str | None]:
         return fail_closed("mutating tool with no path")
     try:
         is_control_plane, is_enforcement_state, is_review_evidence, rel_posix, is_routine, escalation = _policy()
-    except Exception:  # noqa: BLE001 - any import failure denies
+        from control_plane_paths import linked_worktree  # noqa: PLC0415 - missing helper fails closed
+
+        tree = linked_worktree(path, root)
+        if tree:  # judge it as the same file of that checkout
+            path, root = os.path.realpath(os.path.join(root, os.path.expanduser(path))), tree
+    except Exception:  # noqa: BLE001 - any import or lookup failure denies
         return fail_closed("control-plane edit hook error")
     posix = rel_posix(path, root)
     if is_enforcement_state(path, root):
         return "deny", deny_reason(posix)
     if is_review_evidence(posix):
         return "allow", None
-    controlled = is_control_plane(path, root)
-    makefile = Path(posix).name.casefold() == "makefile"
+    from control_plane_paths import is_lane_marker  # noqa: PLC0415 - loaded with _policy above
+
+    controlled = is_control_plane(path, root) or is_lane_marker(path, root)
+    makefile =Path(posix).name.casefold() == "makefile"
     if not controlled and not makefile:
         return "allow", None
     reason = ask_reason(posix)
@@ -168,6 +177,10 @@ def selftest() -> int:
         W("Write", "/repo/.claude/skills/security-reviewer/SKILL.md"),
         W("Edit", "/repo/.claude/rules/lessons.md"),
         W("Write", "/repo/.github/CODEOWNERS"),
+        W("Write", "/repo/.claude/rules/new-rule.md"),
+        text("Write", "/repo/.claude/rules/web-frontend.md", "---\npaths:\n  - nothing/**\n---\n"),  # unloads the rule
+        text("Write", "/repo/.claude/rules/ai-security.md", "more\n"),
+        text("Write", "/repo/.claude/skills/weaviate/scripts/ask.py", "print(1)\n"),
         W("Write", "/repo/.claude/hookify.allow.local.md"),
         W("Write", "/repo/.claude/scopes/x.md"),
         W("Write", "/repo/.cursor/mcp.json"),
@@ -182,6 +195,8 @@ def selftest() -> int:
         text("Write", "/repo/.claude/skills/a/SKILL.md", "---\nname: a\n---\nbody\n"),
         text("Write", "/repo/.claude/commands/debug.md", "steps\n"),
         text("Write", "/repo/.claude/agents/new.md", "---\nname: new\n---\n"),
+        text("Write", "/repo/.claude/rules/web-frontend.md", "guidance\n"),
+        text("Write", "/repo/.claude/skills/new-skill/scripts/helper.py", "print(1)\n"),
         text("Write", "/repo/.github/workflows/ci.yml", "permissions:\n  contents: read\nrun: flutter test\n"),
         text("Write", "/repo/Makefile", "test:\n\tpytest\n"),
         W("Write", "/repo/apps/x.dart"),
@@ -213,6 +228,51 @@ def selftest() -> int:
         print(f"  {'ok  ' if ok else 'FAIL'} {want} {payload.get('tool_name', '-')} {where(payload)}"
               + ("" if ok else f" got {action}"))
         fail += not ok
+    with tempfile.TemporaryDirectory() as tmp:
+        repo, outside = os.path.join(tmp, "repo"), os.path.join(tmp, "lane-out")
+        inside = os.path.join(repo, ".claude", "worktrees", "lane-in")
+
+        def git(*args: str) -> None:
+            subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null",
+                            *args], check=True, capture_output=True, timeout=30)
+
+        os.makedirs(os.path.join(repo, ".claude", "hooks"))
+        git("init", "-q")
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        git("worktree", "add", "-q", "-b", "out", outside)
+        git("worktree", "add", "-q", "-b", "in", inside)
+        # a real worktree put inside a guard folder must not turn its files into ordinary source
+        git("worktree", "add", "-q", "-b", "planted", os.path.join(repo, ".claude", "rules", "planted"))
+        git("worktree", "add", "-q", "-b", "deep", os.path.join(inside, ".claude", "rules", "deep"))
+        os.makedirs(os.path.join(outside, ".claude", "hooks", ".git"))  # junk markers must not end the search
+        git("worktree", "add", "-q", "-b", "two", os.path.join(tmp, ".claude", "lane2"))  # outside, under a dot folder
+        for path, at, want in (
+            (f"{inside}/.claude/rules/deep/evil.md", repo, "ask"), (f"{outside}/.claude/hooks/x.sh", repo, "ask"),
+            (f"{repo}/.claude/hooks/x.sh", outside, "ask"), (f"{repo}/.claude/settings.json", inside, "ask"),
+            (f"{repo}/.git/hooks/pre-commit", outside, "ask"), (f"{repo}/docs/approvals/a.md", inside, "deny"),
+            (f"{repo}/app.txt", outside, "allow"),
+            (f"{outside}/.git", repo, "ask"), (f"{inside}/.git", repo, "ask"),
+            (os.path.join(tmp, ".claude", "lane2", ".claude", "hooks", "x.sh"), repo, "ask"),
+            (os.path.join(tmp, ".claude", "lane2", "docs", "approvals", "a.md"), repo, "deny"),
+            (os.path.join(tmp, ".claude", "lane2", "app.txt"), repo, "allow"),
+        ):
+            got = run(W("Write", path), at)[0]
+            print(f"  {'ok  ' if got == want else 'FAIL'} worktree2 {want} {path.removeprefix(tmp)} from {at.removeprefix(tmp)}"
+                  + ("" if got == want else f" got {got}"))
+            fail += got != want
+        with open(os.path.join(repo, ".claude", "hooks", ".git"), "w", encoding="utf-8") as handle:
+            handle.write(f"gitdir: {repo}/.git/worktrees/lane-out\n")  # forged: the admin dir points elsewhere
+        for path, want in (
+            (f"{outside}/app.txt", "allow"), (f"{inside}/app.txt", "allow"), ("../lane-out/app.txt", "allow"),
+            (f"{outside}/.claude/hooks/x.sh", "ask"), (f"{inside}/.claude/hooks/x.sh", "ask"),
+            ("../lane-out/.claude/settings.json", "ask"), (f"{outside}/CLAUDE.md", "ask"),
+            (f"{outside}/docs/approvals/x.md", "deny"), (f"{inside}/.claude/approvals.yml", "deny"),
+            (f"{repo}/.claude/hooks/x.sh", "ask"), (f"{repo}/.claude/rules/planted/evil.md", "ask"),
+        ):
+            got = run(W("Write", path), repo)[0]
+            print(f"  {'ok  ' if got == want else 'FAIL'} worktree {want} {path.removeprefix(tmp)}"
+                  + ("" if got == want else f" got {got}"))
+            fail += got != want
     import io
     old_in, old_argv = sys.stdin, sys.argv
     sys.stdin, sys.argv = io.StringIO("not-json"), [sys.argv[0]]

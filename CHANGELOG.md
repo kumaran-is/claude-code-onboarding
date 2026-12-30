@@ -5,6 +5,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+**Fewer approval prompts for routine work**
+- Editing the path-scoped stack rules (`flutter-engineering`, `genui-a2ui`, `polyglot-monorepo`, `python-backend`, `typescript-node-backend`, `web-frontend`) and the scripts of skills that no hook, gate or workflow uses no longer asks. Security and process rules, new rule files and all of `.claude/scripts/` still do.
+
+**Guard gaps closed**
+- Abbreviated `--no-verify` is denied. `git push --force`, remote branch deletion, `git add --force` of secret names or broad paths, and a `switch`/`checkout` that brings in different guard files now ask.
+- Linked worktrees use the same tiers as the main checkout: guard files in a worktree outside the project now ask, and ordinary files under `.claude/worktrees/` no longer do.
 ### Added
 
 **Embedded and IoT (first part: runnable scaffolding)**

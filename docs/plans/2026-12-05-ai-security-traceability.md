@@ -79,7 +79,7 @@ OWASP LLM Top 10, OWASP Agentic Top 10, OWASP Agent Control, NIST AI RMF, NIST A
 - hooks: 44
 - `.mcp.json` sha256: `5df59877cd06d83df0e42898333b718854d2a0bfba2b1e5c2d5550f89dd34f23`
 - mcp-allowlist sha256: `8fe91b97ec81ab5df29d2aed89156677ead4eea71259e62a34bbb30fa0fb65db`
-- settings.json sha256: `6f13dc08da44ca7d0c17ff48a6fc7b4c638e71bc6538bdb43bf43beb2537989d`
+- settings.json sha256: `ce7fcc82c446cbcc5c5d16816ebf96d93e1c85550aafbbb3d1b44110d8ad56e9`
 - aisec-harness-controls.md sha256: `78bd8a92614269763dba0c3c552b90b61885a691a74ca4ddd2fb56949e3a20aa`
 
 A matching SHA is configuration integrity, not complete supply-chain assurance.

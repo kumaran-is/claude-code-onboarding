@@ -50,6 +50,7 @@ Started 2026-12-30 on `feature/wo02-19-consolidated` from `f1f93dc`, on the owne
 - WO04: fixed: lane overlap now counts committed work; `/next` sync works in a linked worktree (detaches at `origin/<base>`); `/worktree-sync` uses sibling directories. Selftests pass. `finish` in a lane was not tested on its own.
   - **Owner decision:** no lane manager (registration, verified cleanup, cap, status). It means porting about 1,500 lines from `dharma-scroll` (`lanes.py` and tests). Not built.
   - **Owner decision:** `lifecycle.py finish` deletes a merged local branch; WO04 says not to delete branches automatically. Left as is.
+- WO03: fixed, adding gates only: review evidence now needs `security-reviewer` when enforcement files change; instruction files at any depth or case, `prompts/`, `golden/`, symlinks and removed `package.json` no longer pass as documentation; enforcement changes get the security audit gate. Selftests pass, ruff unchanged. Permission-handling parts of WO03 skipped on the owner's instruction. Independent review deferred to the final head. Not assessed: the selector judges a PR that changes it with its own new rules (needs a trusted-base policy decision).
 
 ## Carried from PR #6 (merged as `f1f93dc`)
 

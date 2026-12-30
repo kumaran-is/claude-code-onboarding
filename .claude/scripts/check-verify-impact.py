@@ -257,6 +257,8 @@ def classify_file(rel: str) -> str:
         return "openapi"
     if any(h in name or h in low for h in (".g.dart", ".freezed.dart", ".mocks.dart", "schema.d.ts")):
         return "generated"
+    if {"prompts", "golden"} & set(low.split("/")[:-1]):
+        return "unknown"  # runtime-consumed text: eval and prompt changes are not documentation
     if BUILD_TXT_RE.search(name) or (suf == ".txt" and "/requirements/" in f"/{low}"):
         return "python"
     if name == "cmakelists.txt":
@@ -367,6 +369,10 @@ def ts_consumers(root: Path, files: list[str]) -> tuple[set[str], list[str]]:
             if owner and owner != root:
                 changed.add(packages[owner][0])
     changed.discard("")
+    # a removed package.json takes the package's name with it: its consumers are as unknown as with an unreadable one
+    gone = [f for f in files if Path(f).name == "package.json" and not (root / f).exists()]
+    unreadable += [f"removed package.json: {f}" for f in gone]
+    changed.update(gone)
     stacks: set[str] = set()
     notes: list[str] = []
     seen: set[Path] = set()
@@ -391,6 +397,22 @@ def ts_consumers(root: Path, files: list[str]) -> tuple[set[str], list[str]]:
     return stacks, notes + (unreadable if changed else [])
 
 
+INSTRUCTION_NAMES = {"claude.md", "agents.md", "gemini.md", "copilot-instructions.md"}
+KIT_DIRS = {"agents", "skills", "commands", "hooks", "rules"}
+
+
+def is_instruction_file(rel: str) -> bool:
+    """A file an agent obeys, at any depth and in any letter case: never plain prose."""
+    parts = rel.replace("\\", "/").casefold().split("/")
+    return parts[-1] in INSTRUCTION_NAMES or (bool({".claude", "plugins"} & set(parts)) and bool(KIT_DIRS & set(parts)))
+
+
+def needs_security_audit(root: Path, rel: str) -> bool:
+    from control_plane_paths import is_control_plane, is_routine
+
+    return is_control_plane(rel, str(root)) and not is_routine(rel, str(root))
+
+
 def is_flutter_ui(rel: str) -> bool:
     low = rel.replace("\\", "/")
     return low.endswith(".dart") and "/lib/" in f"/{low}" and not low.endswith("_test.dart")
@@ -398,12 +420,14 @@ def is_flutter_ui(rel: str) -> bool:
 
 def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
     root = root.resolve()
-    kinds = {f: classify_file(f) for f in files}
+    # a symlink is whatever it points at, not what its name says
+    kinds = {f: "unknown" if (root / f).is_symlink() else classify_file(f) for f in files}
+    instructions = [f for f in files if is_instruction_file(f)]
     unknown = sorted(f for f, k in kinds.items() if k == "unknown")
     docs_only = bool(files) and all(k == "docs" for k in kinds.values())
     empty = not files
     design_files = sorted(f for f in files if DESIGN_SURFACE_RE.search(f.replace("\\", "/").lower()))
-    docs_only = docs_only and not design_files
+    docs_only = docs_only and not design_files and not instructions
 
     stacks: set[str] = set()
     for f, k in kinds.items():
@@ -551,6 +575,10 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
         cheap_gates.append("docker config check")
     if (root / KIT_LINTS).is_file() and any(f == "CLAUDE.md" or f.startswith(".claude/") for f in files):
         cheap_gates.append("kit lints and selftests (toolkit-lint.yml)")
+    elif instructions:
+        cheap_gates.append("instruction review (code-reviewer and security-reviewer)")
+    if instructions and "kit lints and selftests (toolkit-lint.yml)" not in cheap_gates and (root / KIT_LINTS).is_file():
+        cheap_gates.append("kit lints and selftests (toolkit-lint.yml)")
     if "openapi" in stacks:
         cheap_gates.append("openapi consumer check")
     if "terraform" in stacks:
@@ -560,7 +588,8 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
     ):
         cheap_gates.append("AISEC hook registration (apply-aisec-hook-registration.py --check)")
         cheap_gates.append("AISEC traceability (check-aisec-traceability.py --check)")
-    if (any(kinds.get(f) == "security" or AUTH_RE.search(f) for f in files) or selection == "FULL") and stage == "frozen":
+    if (any(kinds.get(f) == "security" or AUTH_RE.search(f) or needs_security_audit(root, f) for f in files)
+            or selection == "FULL") and stage == "frozen":
         test_gates.append("security audit (pre-pr)")
 
     def _uniq(items: list[str]) -> list[str]:
@@ -899,6 +928,21 @@ def selftest() -> int:
         for bad in ("", "nope"):
             check(f"negative-unresolvable-base-is-refused {bad!r}",
                   main(["--root", str(tmp), "--base", bad]) == 2)
+        for rel in ("svc/CLAUDE.md", "claude.md", ".Claude/rules/a.md", "svc/.claude/skills/x/SKILL.md", "AGENTS.md",
+                    "GEMINI.md", ".github/copilot-instructions.md", "plugins/p/agents/a.md"):
+            r = select(tmp, [rel], "frozen")
+            check(f"positive-instruction-file-has-gates {rel}", bool(r["gates"]) and r["selection"] != "DOCS", str(r))
+        r = select(tmp, ["docs/guide.md"], "frozen")
+        check("negative-plain-docs-has-no-gates", r["selection"] == "DOCS" and not r["gates"], str(r["gates"]))
+        for rel in (".claude/scripts/review_state.py", "CLAUDE.md"):
+            r = select(tmp, [rel], "frozen")
+            check(f"positive-enforcement-change-is-audited {rel}", "security audit (pre-pr)" in r["gates"], str(r["gates"]))
+        for rel in ("svc/prompts/system.md", "prompts/agent.txt", "svc/evals/golden/a.md"):
+            check(f"negative-prompt-or-golden-is-not-docs {rel}", select(tmp, [rel], "frozen")["selection"] == "FULL", rel)
+        (tmp / "notes.md").symlink_to("svc/a.py")
+        check("negative-symlinked-md-is-not-docs", select(tmp, ["notes.md"], "frozen")["selection"] == "FULL")
+        r = select(tmp, ["packages/gone/package.json", "packages/gone/src/d.ts"], "frozen")
+        check("mutation-deleted-package-json-broadens", "angular" in r["stacks"], str(r["stacks"]))
         (tmp / "docs").mkdir()
         git(["mv", "svc/a.py", "docs/a.md"], tmp)
         git(["commit", "-qm", "rename"], tmp)

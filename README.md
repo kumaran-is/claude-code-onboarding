@@ -1,39 +1,54 @@
 # Claude Code Onboarding Kit
 
 [![Built with Claude Code](https://img.shields.io/badge/Built%20with-Claude%20Code-blueviolet?style=flat&logo=anthropic&logoColor=white)](https://docs.anthropic.com/en/docs/claude-code)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/kumaran-is/claude-code-onboarding)
+[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-1F6FEB?style=flat)](https://deepwiki.com/kumaran-is/claude-code-onboarding)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+**Backend**<br>
 ![Java](https://img.shields.io/badge/Java-25-ED8B00?style=flat&logo=openjdk&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.x-6DB33F?style=flat&logo=springboot&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-26.14.x-339933?style=flat&logo=nodedotjs&logoColor=white)
 ![NestJS](https://img.shields.io/badge/NestJS-12.6.x-E0234E?style=flat&logo=nestjs&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB?style=flat&logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165.x-009688?style=flat&logo=fastapi&logoColor=white)
+
+**Agentic AI**<br>
 ![LangChain](https://img.shields.io/badge/LangChain-1.5.2-1C3C3C?style=flat&logo=langchain&logoColor=white)
 ![LangGraph](https://img.shields.io/badge/LangGraph-1.2.24-1C3C3C?style=flat)
 ![Google ADK](https://img.shields.io/badge/Google%20ADK-2.15.1-4285F4?style=flat&logo=google&logoColor=white)
+
+**Frontend**<br>
 ![Angular](https://img.shields.io/badge/Angular-22.3.x-DD0031?style=flat&logo=angular&logoColor=white)
 ![React](https://img.shields.io/badge/React-19.3-61DAFB?style=flat&logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6.0.x-3178C6?style=flat&logo=typescript&logoColor=white)
-![A2UI](https://img.shields.io/badge/A2UI-1.0-0F9D58?style=flat&logo=google&logoColor=white)
+
+**Mobile**<br>
 ![Flutter](https://img.shields.io/badge/Flutter-3.50.x-02569B?style=flat&logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-3.14.2-0175C2?style=flat&logo=dart&logoColor=white)
+
+**Data & Infrastructure**<br>
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?style=flat&logo=postgresql&logoColor=white)
 ![pgvector](https://img.shields.io/badge/pgvector-0.8-4169E1?style=flat&logo=postgresql&logoColor=white)
 ![Weaviate](https://img.shields.io/badge/Weaviate-serverless-4AC37E?style=flat&logo=weaviate&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-edge%20journal-003B57?style=flat&logo=sqlite&logoColor=white)
 ![Firebase](https://img.shields.io/badge/Firebase-DD2C00?style=flat&logo=firebase&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat&logo=docker&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-edge%20journal-003B57?style=flat&logo=sqlite&logoColor=white)
+
+**IoT & Embedded**<br>
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3-firmware-E7352C?style=flat&logo=espressif&logoColor=white)
 ![ESP-IDF](https://img.shields.io/badge/ESP--IDF-6.1.1-E7352C?style=flat&logo=espressif&logoColor=white)
 ![FreeRTOS](https://img.shields.io/badge/FreeRTOS-ESP--IDF-5A9E47?style=flat)
 ![QEMU](https://img.shields.io/badge/QEMU-emulation-FF6600?style=flat&logo=qemu&logoColor=white)
-![MQTT](https://img.shields.io/badge/MQTT-telemetry-660066?style=flat&logo=mqtt&logoColor=white)
 ![Mosquitto](https://img.shields.io/badge/Mosquitto-2.1.4-3C5280?style=flat&logo=eclipsemosquitto&logoColor=white)
+
+**Communication Protocols**<br>
+![MQTT](https://img.shields.io/badge/MQTT-telemetry-660066?style=flat&logo=mqtt&logoColor=white)
 ![MCP](https://img.shields.io/badge/MCP-2026--07--28-000000?style=flat&logo=modelcontextprotocol&logoColor=white)
+![A2UI](https://img.shields.io/badge/A2UI-1.0-0F9D58?style=flat&logo=google&logoColor=white)
 ![SSE](https://img.shields.io/badge/SSE-streaming-555555?style=flat)
 ![WebSocket](https://img.shields.io/badge/WebSocket-realtime-555555?style=flat)
+
+**Testing & Quality**<br>
 ![JUnit](https://img.shields.io/badge/JUnit-6-25A162?style=flat&logo=junit5&logoColor=white)
 ![pytest](https://img.shields.io/badge/pytest-9.2.x-0A9EDC?style=flat&logo=pytest&logoColor=white)
 ![Vitest](https://img.shields.io/badge/Vitest-5.1.x-6E9F18?style=flat&logo=vitest&logoColor=white)
@@ -43,16 +58,18 @@
 
 **Get a team from zero to productive with Claude Code in under 30 minutes.**
 
-This is a pre-configured Claude Code toolkit: skills, agents, slash commands, hooks, and MCP integrations for the stacks we actually ship. Versions match `CLAUDE.md`.
+This is a pre-configured Claude Code toolkit: skills, agents, slash commands, hooks, and MCP integrations for the stacks we actually ship. Versions match `CLAUDE.md` and the skill pins.
 
 | Layer | Technologies |
 |---|---|
 | **Backend** | Java 25 LTS, Spring Boot 4.2.x (Spring Framework 7.1; MVC default, WebFlux when justified), Node.js 26.14.x, NestJS 12.6.x, Fastify, Prisma 7, Python 3.14, FastAPI 0.165.x, TypeScript 6.0.x |
 | **Agentic AI** | LangChain 1.5.2, LangGraph 1.2.24, Google ADK 2.15.1, FastAPI 0.165.0 |
-| **Frontend** | Angular 22.3.x, TypeScript 6.0.x, Tailwind CSS 4.3.5, React 19.3 + Vite 8 (optional), A2UI 1.0 |
+| **Frontend** | Angular 22.3.x, React 19.3 + Vite 8 (optional), TypeScript 6.0.x, Tailwind CSS 4.3.5 |
 | **Mobile** | Flutter 3.50.x, Dart 3.14.2 |
-| **Data & infra** | PostgreSQL 18 + pgvector 0.8, Weaviate, Firebase, Docker |
-| **IoT (optional)** | ESP32-S3 firmware (ESP-IDF 6.1.1), Python 3.14 edge gateway, MQTT (Mosquitto 2.1.4), virtual device |
+| **Data & Infrastructure** | PostgreSQL 18 + pgvector 0.8, Weaviate, SQLite (edge journal), Firebase, Docker |
+| **IoT & Embedded** (optional) | ESP32-S3 firmware (ESP-IDF 6.1.1, FreeRTOS), QEMU emulation, Mosquitto 2.1.4 broker, Python 3.14 edge gateway, virtual device |
+| **Communication Protocols** | MQTT, MCP 2026-07-28, A2UI 1.0, SSE, WebSocket |
+| **Testing & Quality** | JUnit 6, pytest 9.2.x, Vitest 5.1.x, Playwright 1.65.x, Maestro, Mobilewright 1.0.x |
 
 Clone it, install Claude Code, run `/next`.
 

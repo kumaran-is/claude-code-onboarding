@@ -42,6 +42,8 @@
 
 **Get a team from zero to productive with Claude Code in under 30 minutes.**
 
+![Claude Code Master](./img/mastering-claudecode.png)
+
 ## Why this toolkit
 
 **Ship production-grade code with AI: tested, reviewed, and approved by you.**
@@ -105,8 +107,6 @@ This is a pre-configured Claude Code toolkit: skills, agents, slash commands, ho
 | **Testing & Quality** | JUnit 6, pytest 9.2.x, Vitest 5.1.x, Playwright 1.65.x, Maestro, Mobilewright 1.0.x |
 
 Clone it, install Claude Code, run `/next`.
-
-![Claude Code Master](./img/mastering-claudecode.png)
 
 [Changelog](CHANGELOG.md) · [Notes](docs/articles.md) · [Full docs](docs/README.md) · [Official Claude Code](https://code.claude.com/docs/en/overview)
 

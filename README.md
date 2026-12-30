@@ -377,13 +377,25 @@ make iot-esp32-test iot-esp32-build iot-esp32-emulate
 | `mqtt-infra` | Loopback Mosquitto with passwords and per-device topic rules |
 | `esp32-firmware` | ESP32-S3 ESP-IDF starter with a simulated sensor: host tests, pinned-image build, QEMU run against the broker and gateway, optional ESP-EMU, hardware test record and enrollment fixtures |
 
-Needs [`uv`](https://docs.astral.sh/uv/) (Python 3.14) and, for the broker and integration test, Docker. Existing files are never overwritten: a differing file stops the run (`--keep-existing` keeps yours and adds the rest). If you already have a `Makefile`, add `include iot.mk` at its end.
+**Before you run it**
 
-A passing run shows that the software works with a simulated or emulated device. It says nothing about physical hardware (radio, power, timing, sensors), and the local broker has no TLS. The first firmware build downloads the ESP-IDF image (several GB).
+- **Needs:** [`uv`](https://docs.astral.sh/uv/) (Python 3.14), plus Docker for the broker and integration test. The first firmware build downloads the ESP-IDF image (several GB).
+- **Your files are safe:** nothing is overwritten. A differing file stops the run; `--keep-existing` keeps yours and adds the rest.
+- **Existing `Makefile`:** add `include iot.mk` at its end.
 
-For firmware work there are also the `iot-firmware`, `iot-hardware-sensors` and `iot-security` skills and two agents (`firmware-engineer`, `firmware-reviewer`). Only ESP32-S3 with ESP-IDF has a scaffold.
+> **A passing run is not a hardware test.** It covers a simulated or emulated device only, not radio, power, timing or sensors. The local broker has no TLS.
 
-**People operate the hardware.** `.claude/hooks/pre-bash-hardware-guard.py` denies common flash, erase, eFuse, provisioning and OTA commands, and asks before ambiguous ones such as `make flash` or `pio test`. It reads command text only: it cannot see inside scripts, Python code, MCP tools or requests sent to a device over the network. It is not a sandbox. To add it to an existing project, copy the hook and its `PreToolUse` entry from `.claude/settings.json`; it needs `pre-bash-guard.py` beside it.
+**Firmware help:** skills `iot-firmware`, `iot-hardware-sensors`, `iot-security` and agents `firmware-engineer`, `firmware-reviewer`. Only ESP32-S3 with ESP-IDF has a scaffold.
+
+**People operate the hardware.** A hook (`.claude/hooks/pre-bash-hardware-guard.py`) denies common flash, erase, eFuse, provisioning and OTA commands, and asks before ambiguous ones such as `make flash` or `pio test`.
+
+<details>
+<summary><b>Guard limits and reuse</b></summary>
+
+- It reads command text only, so it cannot see inside scripts, Python code, MCP tools or network requests to a device. It is not a sandbox.
+- To add it to another project, copy the hook, `pre-bash-guard.py` beside it, and its `PreToolUse` entry from `.claude/settings.json`.
+
+</details>
 
 ## What's included
 
@@ -429,58 +441,75 @@ Do not inventory every file here — counts rot. Use [`.claude/SKILLS_GUIDE.md`]
 
 ## Security and quality
 
-- Prompts, `@file` contents, and tool output go to Anthropic's API. Never paste live secrets.
-- `.mcp.json` must use `${ENV_VAR}` references, never hardcoded tokens.
-- Committed `settings.json`: `model: sonnet`, no `permissions.defaultMode` (your own mode applies; never `bypassPermissions`), secret `Read` denies, empty `allow`. Hooks plus PreToolUse MCP/control-plane guards are the committed guardrails — not a complete OS security boundary.
-- Hooks are **guardrails, not a security boundary**. They block common `rm -rf`, force-push to main, `DROP DATABASE`, piping curl to a shell, and **Write/Edit** of `.env`, keys, and lockfiles. Wrappers such as `bash -c`, `env`, `time`, and `pnpm exec` can skip some `nx init` / raw-scaffold checks. `CC_NX_INIT=1` is a transcript marker, not a cryptographic gate.
-- Update lockfiles with the package manager in Bash (`npm install`, `uv lock`, `flutter pub get`). Hooks block Claude from **Write/Edit** of those files so they are not hand-edited; they do not block legitimate package-manager updates.
-- Install the git secrets hook after clone (`git-hooks/pre-commit-secrets.sh`). Never `--no-verify` around it.
-- `/verify` and `/ship-check` require executed evidence. Independent review is required before READY.
-- `/next --auto` merges only with the owner's merged `auto_merge` opt-in and never self-approves; it stops for production, credentials and protected files.
-- Do **not** use `--dangerously-skip-permissions` on real projects, CI, or shared machines.
+**Your rules**
 
-Details and checklist: [docs/security.md](docs/security.md).
+- **Never paste live secrets.** Prompts, `@file` contents and tool output go to Anthropic's API.
+- **Use `${ENV_VAR}` in `.mcp.json`,** never hardcoded tokens.
+- **Install the secrets hook** after cloning (`git-hooks/pre-commit-secrets.sh`), and never bypass it with `--no-verify`.
+- **Never use `--dangerously-skip-permissions`** on real projects, CI or shared machines.
+
+**What the kit enforces**
+
+- Hooks block common dangerous commands (`rm -rf`, force-push to main, `DROP DATABASE`, curl piped to a shell) and Write/Edit of `.env`, keys and lockfiles.
+- `/verify` and `/ship-check` require executed evidence, and independent review comes before READY.
+- `/next --auto` merges only with the owner's merged `auto_merge` opt-in, never self-approves, and stops for production, credentials and protected files.
+
+> **Hooks are guardrails, not a security boundary.**
+
+<details>
+<summary><b>Settings, lockfiles and known gaps</b></summary>
+
+- **Committed `settings.json`:** `model: sonnet`, no `permissions.defaultMode` (your own mode applies; never `bypassPermissions`), secret `Read` denies, empty `allow`, plus MCP and control-plane guards.
+- **Lockfiles:** update them with the package manager (`npm install`, `uv lock`, `flutter pub get`). Hooks block only hand edits.
+- **Gaps:** wrappers such as `bash -c`, `env`, `time` and `pnpm exec` can skip some `nx init` and raw-scaffold checks. `CC_NX_INIT=1` is a transcript marker, not a cryptographic gate.
+
+</details>
+
+Full checklist: [docs/security.md](docs/security.md).
 
 ## Optional AWS AI-DLC
 
-[AWS AI-DLC](https://github.com/awslabs/aidlc-workflows) is a separate upstream product. This repo does not copy or fork its engine.
+[AWS AI-DLC](https://github.com/awslabs/aidlc-workflows) is a separate product that works alongside this kit. You do not need it.
 
-`/setup-aidlc` discovers the project, checks compatibility with this toolkit, prints an install plan, and waits for **human approval**. It then uses the official native `aidlc` CLI (`aidlc config --harness claude`, `aidlc doctor`). Latest stable is discovered at run time — it is not hardcoded.
+**To add it, run `/setup-aidlc`.** It checks compatibility, shows an install plan and waits for your approval, then installs the latest stable release with the official `aidlc` CLI. It stops if that would overwrite toolkit files. Flags: `--pin X.Y.Z`, `--upgrade`, `--doctor`.
 
-| Command | Owner |
-|---|---|
-| `/next`, `/verify`, `/ship-check`, Ralph, SDD | this toolkit |
-| `/startup-design` | this toolkit (design slice; `--mode aidlc` consumes Inception, Construction stays `/aidlc`) |
-| `/aidlc` after setup | AWS AI-DLC |
+**Who owns what**
 
-They coexist. Neither `/next` nor `/startup-design` starts `/aidlc`, and `/aidlc` does not start them. If official config would overwrite toolkit files, setup stops. Pin, upgrade, and doctor flags: `/setup-aidlc --pin X.Y.Z`, `--upgrade`, `--doctor`.
+- **This kit:** `/next`, `/verify`, `/ship-check`, Ralph, SDD and `/startup-design` (with `--mode aidlc`, design reads AI-DLC's Inception files).
+- **AWS AI-DLC:** `/aidlc`, including Construction.
+
+Neither side starts the other.
 
 ## Customize, docs, and contributing
 
-Five steps:
+**Make it yours**
 
 1. Rewrite `CLAUDE.md` for your product and stack.
-2. Delete unused folders under `.claude/skills/`, `.claude/agents/`, and `.claude/commands/`.
-3. Keep always-loaded rules lean; add team rules as new files under `.claude/rules/`.
-4. Edit `.mcp.json` — remove servers you do not use.
-5. Add agents, commands, skills, or hooks with the templates in [docs/engineering/customizing.md](docs/engineering/customizing.md).
+2. Delete unused skills, agents and commands under `.claude/`.
+3. Add team rules as new files under `.claude/rules/`, and keep them short.
+4. Remove unused servers from `.mcp.json`.
+5. Add your own agents, commands, skills or hooks with [these templates](docs/engineering/customizing.md).
 
-More: [docs/README.md](docs/README.md) (CI/CD, Terraform, iOS/Android release, troubleshooting).
+**Contribute**
 
-Contributions: PRs against `develop`, conventional commits (`feat:`, `fix:`, `docs:`), squash merge. Never commit secrets. Do not weaken quality gates or expand always-loaded context without measuring `bash .claude/scripts/check-context-budget.sh --strict`.
+- Open PRs against `develop`, use conventional commits (`feat:`, `fix:`, `docs:`) and squash merge.
+- Never commit secrets or weaken quality gates.
+- Before expanding always-loaded context, measure it: `bash .claude/scripts/check-context-budget.sh --strict`.
+
+More guides (CI/CD, Terraform, iOS and Android release): [docs/README.md](docs/README.md).
 
 ## Troubleshooting
 
-**`command not found: claude`**
+| Problem | Fix |
+|---|---|
+| `command not found: claude` | Add `~/.local/bin` to your `PATH` (below) |
+| MCP server not connecting | Run `/mcp`, check Node.js/`npx` and token environment variables, restart after editing `.mcp.json` |
+| Skill or agent ignored | Check it is under `.claude/skills/` or `.claude/agents/` with valid YAML frontmatter, or name it explicitly |
 
 ```bash
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 source ~/.zshrc
 ```
-
-**MCP server not connecting** — run `/mcp`. Confirm Node.js/`npx`, set tokens as environment variables, restart Claude Code after editing `.mcp.json`.
-
-**Skills or agents ignored** — confirm files exist under `.claude/skills/` and `.claude/agents/` with valid YAML frontmatter. Name the skill explicitly if needed.
 
 More (Windows/WSL, `claude doctor`): [docs/troubleshooting.md](docs/troubleshooting.md).
 

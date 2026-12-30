@@ -39,3 +39,17 @@ Paste this, edited as you wish. A compaction summary and a resumed session keep 
 ## Protected changes waiting
 
 (filled during the run)
+
+## Run log
+
+Started 2026-12-30 on `feature/wo02-19-consolidated` from `f1f93dc`, on the owner's message approving the consolidated plan.
+
+- Owner set `.claude/settings.json` to `disableAllHooks` with an empty `ask` list for the night, in bypass mode. That file is never committed; restore from `~/claude-settings.backup.json`.
+- WO02: seven proven routing gaps fixed in `check-verify-impact.py` (build `.txt` files, renames, review base, SQL owner stack, TS workspace consumers, CI/container gates, kit gates); selftest passes, ruff unchanged at 5. `code-reviewer`: 1 HIGH (SQL under a root `package.json` lost Python gates) and 4 MEDIUM, all fixed with regression cases; the fixes were not re-reviewed (final-head review covers them). One edit was made by a shell script instead of Edit/Write.
+  - Parity: `toolkit-lint.yml` jobs `lint` and `ai-asset-gates` map to the `/verify` recipe "CI workflows, container files and kit changes"; those workflow steps stay canonical. Hosted run: NOT RUN (billing lock). NOT RUN: clean install/update of the changed runner, hosted required checks, timing measurements. `actionlint` is not installed locally, so that gate reports BLOCKED.
+
+## Carried from PR #6 (merged as `f1f93dc`)
+
+- ruff: 44 findings on the four guard files, the same count as before PR #6; at least one (nested `if`, `pre-bash-guard.py`) is new code. mypy: 12, unchanged.
+- pytest: no pytest file covers those guards; their tests are the script selftests.
+- `/verify pre-pr`: not run on PR #6. The final-head run of this branch covers files this branch changes, not a re-run of PR #6.

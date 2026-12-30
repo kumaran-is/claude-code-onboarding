@@ -358,7 +358,7 @@ Do not inventory every file here — counts rot. Use [`.claude/SKILLS_GUIDE.md`]
 
 - Prompts, `@file` contents, and tool output go to Anthropic's API. Never paste live secrets.
 - `.mcp.json` must use `${ENV_VAR}` references, never hardcoded tokens.
-- Committed `settings.json`: `model: sonnet`, no `permissions.defaultMode` (your own mode applies; never `bypassPermissions`), secret `Read` denies, empty `allow`. Hooks plus PreToolUse MCP/control-plane guards are the committed guardrails — not a complete OS security boundary.
+- Committed `settings.json`: `model: sonnet`, no `permissions.defaultMode` (your own mode applies; never `bypassPermissions`), secret `Read` denies, a short `allow` list of git and `gh pr` commands (no interpreters or test runners), `ask` for force pushes, remote branch deletes and forced adds. Hooks plus PreToolUse MCP/control-plane guards are the committed guardrails — not a complete OS security boundary.
 - Hooks are **guardrails, not a security boundary**. They block common `rm -rf`, force-push to main, `DROP DATABASE`, piping curl to a shell, and **Write/Edit** of `.env`, keys, and lockfiles. Wrappers such as `bash -c`, `env`, `time`, and `pnpm exec` can skip some `nx init` / raw-scaffold checks. `CC_NX_INIT=1` is a transcript marker, not a cryptographic gate.
 - Update lockfiles with the package manager in Bash (`npm install`, `uv lock`, `flutter pub get`). Hooks block Claude from **Write/Edit** of those files so they are not hand-edited; they do not block legitimate package-manager updates.
 - Install the git secrets hook after clone (`git-hooks/pre-commit-secrets.sh`). Never `--no-verify` around it.

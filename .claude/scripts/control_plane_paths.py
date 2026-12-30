@@ -4,10 +4,12 @@
 Used by PreToolUse Write/Edit, check-control-plane-bash.py, pre-bash-guard.py and the installer.
 Tiers for agent Write/Edit:
   never    human-only approval documents, approval policy, git config, the developer's harness settings
-  routine  skills, agents, commands, CI workflows: no kit prompt unless `escalation` finds a grant or
-           a weakened check (the same content check covers any Makefile)
-  approve  every other control-plane file (settings, hooks, scripts, MCP trust, rules, CLAUDE.md, gate
-           files): permissionDecision=ask in Claude Code, denied where no human can be prompted
+  routine  skills, agents, commands, CI workflows, the stack rules in ROUTINE_RULES and the scripts of
+           skills not in GATED_SCRIPT_SKILLS: no kit prompt unless `escalation` finds a grant or a
+           weakened check (the same content check covers any Makefile)
+  approve  every other control-plane file (settings, hooks, scripts, MCP trust, security and process
+           rules, CLAUDE.md, gate files): permissionDecision=ask in Claude Code, denied where no human
+           can be prompted
 Shell mutation of any control-plane path is denied. Path policy, not OS isolation.
 Test: python3 .claude/scripts/control_plane_paths.py --selftest
 """
@@ -77,6 +79,21 @@ GOVERNED = (
     ".claude/skills/security-reviewer/assets",
 )
 
+# Path-scoped stack guidance is routine. Every other rule, and any new rule file, needs approval:
+# the selftest fails until each file in .claude/rules/ is in exactly one of these two lists.
+ROUTINE_RULES = ("ai-engineering", "flutter-engineering", "genui-a2ui", "polyglot-monorepo", "python-backend",
+                 "typescript-node-backend", "web-frontend")
+GOVERNED_RULES = ("ai-security", "code-standards", "core-behaviors", "first-principles", "flutter-verification",
+                  "hook-and-gate-authoring", "iot-firmware", "lessons", "leverage-patterns", "skill-triggers",
+                  "testing-tool-selection", "verification-and-reporting")
+# Skills whose scripts a hook, gate or workflow runs, that produce evidence, or that handle credentials
+# or MCP config. Scripts of any other skill are ordinary tooling.
+GATED_SCRIPT_SKILLS = ("agentic-ai-dev", "ai-governance", "aws-aidlc-integration", "browser-testing", "eval-guide",
+                       "genui-contract", "iot-connectivity", "iot-edge", "mcp-builder", "mcp-tool-validator",
+                       "next-issue", "prompt-engineering-patterns", "rag-architect", "security-reviewer",
+                       "startup-design-to-code", "subagent-driven-development", "test-driven-development",
+                       "test-partner", "ui-ux-pro-max", "weaviate", "writing-skills")
+
 REVIEW_PREFIXES = (
     ".claude/state/review/",
     ".git/claude-state/",
@@ -87,11 +104,13 @@ RUNTIME_PREFIXES = (".claude/temp/", ".claude/tmp/", ".claude/agent-memory/")
 
 def permission_rules() -> tuple[list[str], list[str]]:
     """(ask, deny) settings.json rules that back the hook natively. The installer merges and checks them."""
-    ask = ["/**/CLAUDE.md", "/**/.mcp.json", "/.claude/rules/**", "/.claude/settings.json",
+    ask = ["/**/CLAUDE.md", "/**/.mcp.json", "/.claude/settings.json",
            "/.claude/settings.local.json", "/.claude/hooks/**", "/.claude/hookify/**", "/.claude/hookify*.md",
            "/.claude/scripts/**", "/.claude/mcp-allowlist.txt", "/.claude/mcp-config.sha256",
-           "/.claude/skills/*/scripts/**", "/.cursor/**", "/git-hooks/**", "/tools/mobile-testing/**",
+           "/.cursor/**", "/git-hooks/**", "/tools/mobile-testing/**",
            "/tools/modern-web-guidance/**", "/.github/CODEOWNERS"]
+    ask += [f"/.claude/rules/{name}.md" for name in GOVERNED_RULES]
+    ask += [f"/.claude/skills/{name}/**/scripts/**" for name in GATED_SCRIPT_SKILLS]
     ask += [f"/{path}" if path.endswith((".md", ".yml")) else f"/{path}/**" for path in GOVERNED]
     deny = ["/docs/approvals/**", "/.claude/approvals.yml"]
     return [f"Edit({p})" for p in ask], [f"Edit({p})" for p in deny]
@@ -452,7 +471,9 @@ def is_routine(path: str, root: str | None = None) -> bool:
     if any(posix == _fold(g) or posix.startswith(_fold(g) + "/") for g in GOVERNED):
         return False
     if parts[:2] == [".claude", "skills"] and "scripts" in parts[3:]:  # code that gates may execute
-        return False
+        return parts[2] not in GATED_SCRIPT_SKILLS
+    if parts[:2] == [".claude", "rules"]:
+        return len(parts) == 3 and parts[2] in {f"{name}.md" for name in ROUTINE_RULES}
     return posix in {_fold(p) for p in ROUTINE_EXACT} or any(posix.startswith(p) for p in ROUTINE_PREFIXES)
 
 
@@ -742,6 +763,18 @@ def selftest() -> int:
         (".claude/scripts/json.py", False),
         (".claude/scripts/new-helper.py", False),
         (".claude/rules/lessons.md", False),
+        (".claude/rules/web-frontend.md", True),
+        (".claude/rules/python-backend.md", True),
+        ("apps/api/.claude/rules/web-frontend.md", True),
+        (".claude/rules/ai-security.md", False),
+        (".claude/rules/core-behaviors.md", False),
+        (".claude/rules/verification-and-reporting.md", False),
+        (".claude/rules/new-rule.md", False),
+        (".claude/rules/sub/web-frontend.md", False),
+        (".claude/skills/new-skill/scripts/helper.py", True),
+        (".claude/skills/weaviate/scripts/ask.py", False),
+        (".claude/skills/iot-connectivity/assets/mqtt-infra/scripts/make-credentials.sh", False),
+        (".claude/skills/next-issue/scripts/check-next-auto.py", False),
         (".claude/skills/eval-guide/scripts/validate_golden.py", False),
         (".claude/skills/python-dev/reference/alembic-migration-safety.md", False),
         (".claude/skills/next-issue/SKILL.md", False),
@@ -827,8 +860,12 @@ def selftest() -> int:
         print(f"  {'ok  ' if got == want else 'FAIL'} name claim {path} -> {want}")
     # dependency chain: no code a hook or guard script runs may be routine
     kit = Path(__file__).resolve().parents[2]
+    listed, present = set(ROUTINE_RULES) | set(GOVERNED_RULES), {f.stem for f in kit.glob(".claude/rules/*.md")}
+    classified = listed == present and not set(ROUTINE_RULES) & set(GOVERNED_RULES)
+    fail += not classified
+    print(f"  {'ok  ' if classified else 'FAIL'} every rule file is classified, differs: {sorted(listed ^ present)}")
     sources = [*kit.glob(".claude/hooks/*"), *kit.glob(".claude/scripts/*"), kit / ".claude/settings.json",
-               *(kit / g for g in GOVERNED if g.startswith(".github/"))]
+               *kit.glob(".github/workflows/*"), *(kit / f".claude/commands/{n}.md" for n in GATE_COMMANDS)]
     chain = {m for f in sources if f.is_file()
              for m in re.findall(r"\.claude/[A-Za-z0-9_./-]+\.(?:py|sh|mjs|js|ts)\b", f.read_text(encoding="utf-8"))}
     loose = sorted(p for p in chain if (kit / p).is_file() and is_routine(p, str(kit)))

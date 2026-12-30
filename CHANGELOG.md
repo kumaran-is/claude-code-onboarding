@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+**Fewer approval prompts for routine work**
+- Editing the path-scoped stack rules (`ai-engineering`, `flutter-engineering`, `genui-a2ui`, `polyglot-monorepo`, `python-backend`, `typescript-node-backend`, `web-frontend`) and the scripts of skills that no hook, gate or workflow uses no longer asks. Security and process rules, new rule files and all of `.claude/scripts/` still do.
+- `permissions.allow` now lists routine git and `gh pr` commands. Force pushes, remote branch deletes and `git add -f` ask.
+
 ### Added
 
 **Embedded and IoT (first part: runnable scaffolding)**

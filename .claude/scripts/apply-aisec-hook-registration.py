@@ -50,6 +50,7 @@ REQUIRED = [
     _spec("SubagentHandback", ".claude/hooks/enforcement-kit.py", event="PostToolUse", timeout=30),
     _spec("Bash", ".claude/hooks/pre-bash-guard.sh"),
     _spec("Bash", ".claude/hooks/pre-bash-destructive-restore-guard.sh"),
+    _spec("Bash", ".claude/hooks/pre-bash-hardware-guard.py"),
     _spec("Write|Edit", ".claude/hooks/pre-edit-protect-sensitive.sh"),
     _spec("Edit|Write", ".claude/hooks/pre-unicode-injection.sh"),
     _spec("NotebookEdit", ".claude/hooks/pre-edit-protect-sensitive.sh"),

@@ -305,6 +305,10 @@ Needs [`uv`](https://docs.astral.sh/uv/) (Python 3.14) and, for the broker and i
 
 A passing run shows that the software works with a simulated device. It says nothing about firmware or physical hardware, and the local broker has no TLS.
 
+For firmware work there are guidance skills (`iot-firmware`, `iot-hardware-sensors`, `iot-security`) and two agents (`firmware-engineer`, `firmware-reviewer`). There is no firmware scaffold yet.
+
+**People operate the hardware.** `.claude/hooks/pre-bash-hardware-guard.py` denies common flash, erase, eFuse, provisioning and OTA commands, and asks before ambiguous ones such as `make flash` or `pio test`. It reads command text only: it cannot see inside scripts, Python code, MCP tools or requests sent to a device over the network. It is not a sandbox. To add it to an existing project, copy the hook and its `PreToolUse` entry from `.claude/settings.json`; it needs `pre-bash-guard.py` beside it.
+
 ## What's included
 
 ```

@@ -217,6 +217,15 @@ Proven 2026-11-23 on Flutter 3.50.1: a clean sample app → format, analyze, cod
 
 **UI/E2E on a Flutter Android/iOS target** uses Maestro as the primary deterministic framework (`.claude/rules/testing-tool-selection.md`). Mobilewright Test runs only when that capability is selected and impact JSON requires it. If the required runner or a device is missing the check is `BLOCKED`, never a browser substitute.
 
+### IoT and firmware (`iot.config.mk`, or firmware sources; otherwise NOT APPLICABLE)
+
+The Python recipe covers the gateway and simulator code. Also run the targets the project has and capture each exit
+code: `full` and `pre-pr` run `make iot-edge-test`, `make iot-sim-test` and `make iot-integration` (needs Docker;
+without it BLOCKED, never PASS). Use `make -f iot.mk <target>` when the project kept its own Makefile. Firmware: run
+the project's build and host tests if it has them, otherwise NOT RUN. Physical hardware and hardware-in-the-loop are
+NOT RUN unless a person supplies a record for this exact board and firmware digest; simulation never substitutes.
+`/verify` never flashes, erases, provisions or updates a device.
+
 ### AISEC harness (control-plane, MCP PreToolUse, traceability; every mode when those files changed or selection is FULL)
 
 ```bash

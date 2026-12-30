@@ -913,7 +913,7 @@ def switch_checks(sub, rest, cwd, switches):
     if not targets:  # a path restore, or a ref this command has yet to create
         # `-c y` starts at HEAD; with the name attached (`-cy x`, `--create=y x`) the lone word is the start point
         only_new_name = flags and len(words) == 1 and all(
-            "=" not in f and (f.startswith("--") or f[-1] in letters) for f in flags)
+            "=" not in f and (f.startswith("--") or re.fullmatch(rf"-[^{letters}]*[{letters}]", f)) for f in flags)
         if not only_new_name and (flags or not all(is_path(w) for w in words)):
             ASKS.append(f"git {sub}: '{words[-1]}' does not resolve yet, so its hooks and settings cannot be compared. Confirm.")
         return
@@ -1877,7 +1877,7 @@ def selftest_fixture():
             # third review round: attached names, a failed branch, a quoted redirect character
             ("git switch -cy incoming", "ask"), ("git switch -Cy incoming", "ask"), ("git checkout -by incoming", "ask"),
             ("git fetch -q origin; git switch -cy origin/side", "ask"), ("git tag v incoming; git switch -cy v", "ask"),
-            ("git switch --create=y nosuch", "ask"), ("git switch -qc y", "allow"),
+            ("git switch --create=y nosuch", "ask"), ("git fetch -q origin; git switch -csync origin/side", "ask"), ("git switch -qc y", "allow"),
             ("git branch incoming; git switch incoming", "ask"), ("git branch incoming || true; git checkout incoming", "ask"),
             ("git commit -m '>' --no-verify", "deny"), ("git commit -m '<' -n", "deny"), ("git push -o '>' origin main", "deny"),
             ("git branch -d a b && git switch develop", "allow"),

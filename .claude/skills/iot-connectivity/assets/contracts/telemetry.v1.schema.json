@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:iot:telemetry:1",
+  "title": "Telemetry message, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "device_id", "boot_id", "seq", "channel", "quality", "value", "unit", "uptime_ms", "observed_at"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "device_id": { "type": "string", "pattern": "^[a-z0-9-]{1,64}(?![\\s\\S])" },
+    "boot_id": { "type": "string", "pattern": "^[a-z0-9-]{1,64}(?![\\s\\S])" },
+    "seq": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "channel": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}(?![\\s\\S])" },
+    "quality": { "enum": ["ok", "missing", "out_of_range"] },
+    "value": { "type": ["number", "null"], "minimum": -1.7976931348623157e308, "maximum": 1.7976931348623157e308 },
+    "unit": { "type": "string", "pattern": "^[A-Za-z0-9_/%.-]{1,16}(?![\\s\\S])" },
+    "uptime_ms": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "observed_at": { "type": ["string", "null"], "maxLength": 40, "description": "Wall-clock time, or null when the device clock is not trusted." }
+  },
+  "allOf": [
+    { "if": { "properties": { "quality": { "const": "ok" } } }, "then": { "properties": { "value": { "type": "number" } } } },
+    { "if": { "properties": { "quality": { "const": "missing" } } }, "then": { "properties": { "value": { "type": "null" } } } }
+  ]
+}

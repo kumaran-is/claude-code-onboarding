@@ -1,0 +1,30 @@
+{
+  "states": ["planned", "guidance", "scaffolded", "executed", "physically-qualified"],
+  "capabilities": [
+    { "id": "EMB-01", "name": "Microcontroller and board development", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "planned", "evidence": [], "gap": "ESP32-S3 profile arrives in PR 3" },
+    { "id": "EMB-02", "name": "Native firmware SDK and build systems", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "planned", "evidence": [], "gap": "ESP-IDF profile arrives in PR 3" },
+    { "id": "EMB-03", "name": "RTOS and concurrency engineering", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "planned", "evidence": [], "gap": "FreeRTOS example arrives in PR 3" },
+    { "id": "EMB-04", "name": "Declarative firmware frameworks", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "planned", "evidence": [], "gap": "ESPHome is detected; no scaffold profile" },
+    { "id": "EMB-05", "name": "Embedded component and solution frameworks", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "planned", "evidence": [], "gap": "Guidance only" },
+    { "id": "EMB-06", "name": "Sensor abstraction and sensor hubs", "priority": "P0", "owner": "iot-hardware-sensors (PR 2)", "state": "planned", "evidence": [], "gap": "Guidance only" },
+    { "id": "EMB-07", "name": "Arduino-compatible development", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "planned", "evidence": [], "gap": "Arduino is detected; no scaffold profile" },
+    { "id": "EMB-08", "name": "Peripheral drivers and hardware abstraction", "priority": "P0", "owner": "iot-hardware-sensors (PR 2)", "state": "planned", "evidence": [], "gap": "Guidance only" },
+    { "id": "EMB-09", "name": "Flash, NVS and persistent storage", "priority": "P0", "owner": "iot-hardware-sensors (PR 2)", "state": "planned", "evidence": [], "gap": "Only the gateway SQLite journal exists" },
+    { "id": "EMB-10", "name": "Power management, sleep and wake", "priority": "P0", "owner": "iot-hardware-sensors (PR 2)", "state": "planned", "evidence": [], "gap": "Needs physical measurement" },
+    { "id": "EMB-11", "name": "Embedded networking and connectivity", "priority": "P0", "owner": "iot-connectivity", "state": "executed", "evidence": ["make iot-integration"], "gap": "Loopback MQTT only; no TLS, no device radio" },
+    { "id": "EMB-12", "name": "Embedded security, certificates and cryptography", "priority": "P0", "owner": "iot-security (PR 2)", "state": "planned", "evidence": [], "gap": "Broker passwords and ACL only; no certificates or provisioning" },
+    { "id": "EMB-13", "name": "Firmware update, OTA and recovery lifecycle", "priority": "P0", "owner": "iot-security (PR 2)", "state": "planned", "evidence": [], "gap": "OTA fixtures arrive in PR 3" },
+    { "id": "EMB-14", "name": "Firmware debugging and diagnostics", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "planned", "evidence": [], "gap": "Guidance only; reuses /debug" },
+    { "id": "EMB-15", "name": "Performance, memory and resource optimization", "priority": "P0", "owner": "iot-hardware-sensors (PR 2)", "state": "planned", "evidence": [], "gap": "Needs a target to measure" },
+    { "id": "EMB-16", "name": "Component management and dependency governance", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "scaffolded", "evidence": [], "gap": "Pinned direct Python versions and image digest only" },
+    { "id": "EMB-17", "name": "MQTT and embedded messaging clients", "priority": "P0", "owner": "iot-connectivity", "state": "executed", "evidence": ["make iot-integration"], "gap": "Python clients only" },
+    { "id": "EMB-18", "name": "IoT brokers and communication infrastructure", "priority": "P0", "owner": "iot-connectivity", "state": "executed", "evidence": ["make iot-integration"], "gap": "Local test broker, not a production deployment" },
+    { "id": "EMB-19", "name": "Portable embedded domain core", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "planned", "evidence": [], "gap": "Arrives with the firmware profile in PR 3" },
+    { "id": "EMB-20", "name": "Primary device firmware engineering", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "planned", "evidence": [], "gap": "Project-specific; bound at scaffold time" },
+    { "id": "EMB-21", "name": "Secondary device firmware engineering", "priority": "P0", "owner": "iot-firmware (PR 2)", "state": "planned", "evidence": [], "gap": "Project-specific; bound at scaffold time" },
+    { "id": "EMB-22", "name": "Sensor intelligence and embedded analytics", "priority": "P0", "owner": "iot-hardware-sensors (PR 2)", "state": "planned", "evidence": [], "gap": "Quality states exist in the contract; no analytics" },
+    { "id": "EMB-23", "name": "Firmware emulation and device simulation", "priority": "P0", "owner": "iot-testing", "state": "executed", "evidence": ["make iot-integration", "make iot-sim-test"], "gap": "Protocol simulation only; no firmware emulation yet" },
+    { "id": "EMB-24", "name": "Automated firmware and integration testing", "priority": "P0", "owner": "iot-testing", "state": "executed", "evidence": ["make iot-edge-test", "make iot-integration"], "gap": "No firmware tests yet" },
+    { "id": "EMB-25", "name": "Physical hardware and hardware-in-the-loop testing", "priority": "P0", "owner": "iot-testing", "state": "planned", "evidence": [], "gap": "NOT RUN: needs hardware and a qualified operator" }
+  ]
+}

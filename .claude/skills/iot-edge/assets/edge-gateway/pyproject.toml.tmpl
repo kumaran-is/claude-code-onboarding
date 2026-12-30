@@ -1,0 +1,37 @@
+[project]
+name = "iot-edge-gateway"
+version = "0.1.0"
+description = "MQTT collector that stores telemetry durably before it acknowledges."
+requires-python = ">=3.14"
+dependencies = [
+    "jsonschema==4.26.0",
+    "paho-mqtt==2.2.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy==2.5.0",
+    "pytest==9.2.0",
+    "ruff==0.17.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.14"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "RUF006", "BLE001", "S110", "T201", "DTZ"]
+
+[tool.mypy]
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["jsonschema", "jsonschema.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error"]

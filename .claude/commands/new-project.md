@@ -18,6 +18,7 @@ Analyze `$ARGUMENTS` using this keyword matrix. Rows run from most to least spec
 | `flutter` + `genui`/`a2ui` | Flutter A2UI feature (existing app) | `/scaffold-genui` |
 | `a2ui`, `agent ui`, `agent-driven ui` (Angular or unspecified) | A2UI Angular feature (existing app) | `/scaffold-a2ui` |
 | `flutter package`, `shared_ui`, `shared_core` | Flutter shared package item | `/scaffold-flutter-package` |
+| `iot`, `mqtt`, `edge gateway`, `virtual device`, `telemetry device` | IoT edge, simulator, broker | `/scaffold-iot` (backend, mobile or web parts keep their own rows) |
 | `flutter`, `dart`, `ios app`, `android app` | Flutter Mobile | `/scaffold-flutter-app` |
 | `react native`, `expo`, `rn app` | React Native | Load `mobile-developer` skill |
 | `react`, `vite`, `react spa` | React SPA | `/scaffold-react-app` |

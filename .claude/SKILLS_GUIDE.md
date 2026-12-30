@@ -42,6 +42,8 @@
 | Vector DB (pgvector + Weaviate) | `.claude/skills/vector-database/` | `pgvector-schema-reviewer`, `weaviate-schema-reviewer` | `/design-vector-schema`, `/design-weaviate-collection`, `/scaffold-rag-pipeline`, `/tune-vector-index`, `/migrate-embedding-model` |
 | Weaviate Operations | `.claude/skills/weaviate/` | — | `/weaviate:search`, `/weaviate:ask`, `/weaviate:collections`, `/weaviate:quickstart` |
 | Weaviate App Patterns | `.claude/skills/weaviate-cookbooks/` | — | — |
+| IoT edge gateway (MQTT collector, store-then-ack) | `.claude/skills/iot-edge/` | `python-worker-reviewer`, `security-reviewer` | `/scaffold-iot`, `/iot-doctor` |
+| IoT contracts, MQTT broker, device simulation and test levels | `.claude/skills/iot-connectivity/`, `.claude/skills/iot-testing/` | `python-reviewer` | `/scaffold-iot` |
 | Architecture | `.claude/skills/architecture-design/` | `architect` | `/design-architecture` |
 | Polyglot monorepo (MONO-ARCH-001: native-only / Melos-only / Nx-only / Nx + Melos; Flutter bridge; graph audit) | `.claude/skills/polyglot-monorepo/` | `architect` (no new agent); reviewers: `skill-reviewer`, `security-reviewer` | `/design-architecture`, `/new-project` (no `/scaffold-monorepo`) |
 | Plan Review | `.claude/skills/plan-mode-review/` | — | `/plan-review` |

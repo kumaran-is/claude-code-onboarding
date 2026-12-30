@@ -1,0 +1,1 @@
+{"schema_version": 1, "device_id": "dev-001", "boot_id": "boot-a", "seq": 1, "channel": "temperature", "quality": "ok", "value": 0, "unit": "Cel", "uptime_ms": 1000, "observed_at": null}

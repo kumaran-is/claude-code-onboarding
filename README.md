@@ -76,7 +76,7 @@
 
 - **One command:** `/next` builds your next task. You approve the plan and the merge.
 - **Knows your stack:** Java, Python, NestJS, Angular, React, Flutter and [more](.claude/SKILLS_GUIDE.md).
-- **Checked, not guessed:** tests and independent reviews run before you merge.
+- **Quality first:** every change is tested and reviewed.
 - **Safety nets:** blocks common risky commands and secret leaks.
 
 [**Get started →**](#getting-started)

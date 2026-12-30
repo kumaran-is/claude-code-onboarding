@@ -36,6 +36,7 @@ This is a pre-configured Claude Code toolkit: skills, agents, slash commands, ho
 | **Frontend** | Angular 22.3.x, TypeScript 6.0.x, Tailwind CSS 4.3.5, React 19.3 + Vite 8 (optional), A2UI 1.0 |
 | **Mobile** | Flutter 3.50.x, Dart 3.14.2 |
 | **Data & infra** | PostgreSQL 18 + pgvector 0.8, Weaviate, Firebase, Docker |
+| **IoT (optional)** | Python 3.14 edge gateway, MQTT (Mosquitto 2.1.4), virtual device. ESP32 firmware is not included yet |
 
 Clone it, install Claude Code, run `/next`.
 
@@ -56,6 +57,7 @@ Clone it, install Claude Code, run `/next`.
 - [Key commands](#key-commands)
 - [Startup design](#startup-design)
 - [Polyglot monorepo (native-only, Melos-only, Nx-only, Nx + Melos)](#polyglot-monorepo-native-only-melos-only-nx-only-nx--melos)
+- [IoT projects](#iot-projects)
 - [What's included](#whats-included)
 - [Security and quality](#security-and-quality)
 - [Optional AWS AI-DLC](#optional-aws-ai-dlc)
@@ -237,6 +239,8 @@ Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt
 | `/new-project` | Route a description to the right scaffold |
 | `/startup-design` | Stitch → `DESIGN.md` → prototype (standalone or after AI-DLC Inception) |
 | `/setup-aidlc` | Plan and (after approval) install official AWS AI-DLC |
+| `/scaffold-iot` | Scaffold IoT projects: edge gateway, virtual device, MQTT broker ([`iot-edge` skill](.claude/skills/iot-edge/SKILL.md)) |
+| `/iot-doctor` | Read-only check for IoT technologies and missing tools |
 
 Catalog and stack routing: [`.claude/SKILLS_GUIDE.md`](.claude/SKILLS_GUIDE.md). Practice prompts: [hands-on exercises](docs/examples/hands-on-exercises.md).
 
@@ -278,6 +282,28 @@ python3 .claude/skills/polyglot-monorepo/scripts/audit_monorepo_graph.py --root 
 Scaffolds (`/scaffold-flutter-app`, `/scaffold-python-api`, `/scaffold-angular-app`, `/scaffold-spring-api`, `/scaffold-mcp-server`) join an existing language workspace. There is no `/scaffold-monorepo`. Do not `melos version` independently shipped apps. Never cache `deploy` / `migrate` / `release` / `docker-push` or unverified generated code. Git `base` comes from the repo, not an assumed `main`. If `git_baseline` is unresolved, do not enable affected-only CI. Enable Nx MCP only in a product repo that already has `nx.json` — [nx-and-mcp.md](.claude/skills/polyglot-monorepo/reference/nx-and-mcp.md).
 
 Docs: [Melos](https://melos.invertase.dev/) · [uv workspaces](https://docs.astral.sh/uv/concepts/projects/workspaces/) · [npm workspaces](https://docs.npmjs.com/cli/using-npm/workspaces) · [Nx multi-language](https://nx.dev/docs/features/multi-language-support) · [Nx affected](https://nx.dev/docs/features/ci-features/affected)
+
+## IoT projects
+
+`/scaffold-iot` creates runnable IoT code in another repository. Run it from this kit; the target can be empty or an existing web, mobile or backend project.
+
+```bash
+S=.claude/skills/iot-edge/scripts/scaffold_iot.py
+python3 $S detect   --target ../my-project
+python3 $S scaffold --target ../my-project --profile edge-gateway --profile virtual-device --profile mqtt-infra          # dry run
+python3 $S scaffold --target ../my-project --profile edge-gateway --profile virtual-device --profile mqtt-infra --apply
+cd ../my-project && make iot-edge-test iot-sim-test iot-integration
+```
+
+| Profile | What you get |
+|---|---|
+| `edge-gateway` | MQTT collector with a SQLite journal that stores before it acknowledges |
+| `virtual-device` | Seeded simulator with nominal, missing-sensor, duplicate and reorder scenarios |
+| `mqtt-infra` | Loopback Mosquitto with passwords and per-device topic rules |
+
+Needs [`uv`](https://docs.astral.sh/uv/) (Python 3.14) and, for the broker and integration test, Docker. Existing files are never overwritten: a differing file stops the run (`--keep-existing` keeps yours and adds the rest). If you already have a `Makefile`, add `include iot.mk` at its end.
+
+A passing run shows that the software works with a simulated device. It says nothing about firmware or physical hardware, and the local broker has no TLS.
 
 ## What's included
 

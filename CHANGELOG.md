@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+**Embedded and IoT (first part: runnable scaffolding)**
+- `/scaffold-iot`: creates an edge gateway, a virtual device and a local MQTT broker in a new or existing repository, plus an integration test when all three are present. Dry run unless applied; a differing file is a conflict and nothing is written; repeat runs change nothing. Folders and the MQTT topic prefix are configurable through `iot.config.mk`. Also runs without Claude Code (`scaffold_iot.py`).
+- `/iot-doctor`: read-only detection of embedded and IoT technologies and missing tools.
+- Skills `iot-edge`, `iot-connectivity` and `iot-testing`, with their templates.
+- Versioned telemetry contract with valid and invalid fixtures.
+- Gateway (Python 3.14, SQLite) that stores before it acknowledges, rejects conflicting duplicates and limits rows per device.
+- Mosquitto 2.1.4, pinned by digest, loopback only, with per-device topic rules and client ids bound to user names.
+- Registry of the 25 embedded capability ids with a validator (`check-iot-traceability.py`) and a generated [matrix](docs/plans/2026-12-29-iot-traceability.md).
+
+**Not yet included:** ESP32 firmware, emulation, hardware-in-the-loop workflows, IoT agents, path rules, a physical-operation guard hook, TLS and provisioning. Nothing here has run on physical hardware.
+
 ## [1.0.0] - 2026-11-27
 
 ### Added

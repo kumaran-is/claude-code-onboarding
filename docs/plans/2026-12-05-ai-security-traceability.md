@@ -74,8 +74,8 @@ OWASP LLM Top 10, OWASP Agentic Top 10, OWASP Agent Control, NIST AI RMF, NIST A
 ## D. Harness inventory (AgBOM-lite, not a dependency SBOM)
 
 - agents: 68
-- skills with SKILL.md: 173
-- commands: 81
+- skills with SKILL.md: 176
+- commands: 83
 - hooks: 43
 - `.mcp.json` sha256: `5df59877cd06d83df0e42898333b718854d2a0bfba2b1e5c2d5550f89dd34f23`
 - mcp-allowlist sha256: `8fe91b97ec81ab5df29d2aed89156677ead4eea71259e62a34bbb30fa0fb65db`

@@ -242,7 +242,7 @@ def ready_issues(
             continue
         if node["status"] in {"done", "in_review"}:
             continue
-        if node["status"] == "blocked" or "blocked" in {x.casefold() for x in node["labels"]}:
+        if node["status"] == "blocked" or _load_next_issue().HOLD_LABELS & {x.casefold() for x in node["labels"]}:
             blocked.append({"number": number, "reason": "issue status or label blocked"})
             continue
         unmet: list[int] = []

@@ -34,7 +34,7 @@ Every `--plan` names trust boundaries, STRIDE/ATLAS-relevant threats, security a
 Every `--plan` output includes:
 
 - **Plan Verdict** — Engineering Fit (Right / Over / Under) · Effort `1/2/3/5/8` · Risk Low/Med/High
-- **Acceptance Criteria Mapping** — AC → work → how it will be verified
+- **Acceptance Criteria Mapping** — AC → work → how it will be verified. Where AI-DLC is configured, name the intent, story and AC IDs it records so the trace runs story → AC → change → test; AI-DLC's own artifacts stay authoritative (do not copy or rewrite them), and a missing ID is reported, never invented
 - **Scope & follow-ups** — IN-SCOPE vs DEFER, with effort and routing
 - **Test Strategy** — points at `/verify` and the stack's Definition of Done; Flutter Android/iOS E2E is Maestro; web E2E is Playwright CLI/Test (`playwright test` is the gate). Official Playwright Test Agents are conditional `/next` specialists for Angular/React journeys only (`.claude/skills/browser-testing/reference/playwright-test-agents.md`); Chrome DevTools MCP is diagnostics only
 - **Final Recommendation** — Approve | Revise | Block. Only an Approve self-verdict reaches the human gate

@@ -16,7 +16,7 @@ metadata:
 
 ## Iron Law
 
-**BEFORE the engine choice, pass the "Before you animate" gates below. Then resolve engine choice (Rive vs Lottie) before writing a single line of animation code — use the decision table. Then read the relevant reference file. Never hardcode asset paths.**
+**BEFORE the engine choice, pass the "Before you animate" gates below. Then resolve the engine (Flutter native first, then Rive or Lottie) before writing a single line of animation code — use the decision table. Then read the relevant reference file. Never hardcode asset paths.**
 
 # Flutter Animations — Rive + Lottie Dual-Engine
 
@@ -62,7 +62,7 @@ Assert *state → visible result*, not millisecond timings. Cover: reduced-motio
 | Icon animations (email sent, checkmark) | **Lottie** | Simple, small JSON |
 | Skeleton loaders with fixed timing | **Lottie** | Predictable, no interaction |
 
-**If unsure:** "Does this animation need to respond to app state or user input?" Yes → Rive. No → Lottie.
+The table applies once a runtime is justified: checkmarks, skeletons and simple state changes are Flutter native. **If unsure:** stay native. Past that, state- or input-driven → Rive; designer-owned decoration → Lottie.
 
 ---
 

@@ -40,6 +40,7 @@ Created by `/plan-review`. Validated by `subagent-driven-development` Step 0-PRE
 | **Review focus** | What a fresh reviewer should inspect (risks, error paths, authz) |
 | **Completion evidence** | Command + expected observable (e.g. `pytest tests/test_foo.py` exit 0, 2 passed) |
 | **Out of scope** | Explicit non-goals for this task |
+| **UI (UI tasks only)** | Surfaces, `DESIGN.md` sections, components and tokens, loading/empty/error states, accessibility evidence |
 
 #### Rollback Strategy
 

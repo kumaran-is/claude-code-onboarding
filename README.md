@@ -232,29 +232,34 @@ Claude Code may still ask about some tools. This kit pins no permission mode, so
 
 ## Engineering workflow
 
-The differentiator is `/next`: pick work, implement it, prove it, review it, then stop for a human to open the PR and merge.
+The `/next` command drives a continuous, human-governed engineering loop — from requirements to verified, reviewed, and merge-ready code.
 
-```mermaid
-flowchart LR
-  next["/next"] --> plan[Plan]
-  plan --> build[Build]
-  build --> verify["/verify"]
-  verify --> review["/review-code"]
-  review --> audit["Security audit"]
-  audit --> ship["/ship-check"]
-  ship --> pr[Human opens PR]
-```
+![Claude Code Engineering Workflow](./img/engineering-workflow.png)
 
 | Step | What happens |
 |---|---|
-| **Pick** | `/next` reads GitHub issues/projects, local `docs/plans/`, and in-flight branches. It does not implement until the full issue or plan is read. `/next --plan` waits for your approval. |
-| **Build** | Stack skills and agents write the change. `/next --fix-loop` is opt-in after a failing `/verify` (at most 5 retries, never the next issue). |
-| **E2E** | Same `/next` contract on Flutter and web: plan coverage from AC, update tests for changed journeys, run on a real device (Maestro) or browser (`playwright test`), classify failures, never weaken assertions. Playwright Test Agents are optional in product Angular/React apps; there are no extra Maestro agents. |
-| **Verify** | `/verify` runs impact-aware compile/lint/tests (including that E2E gate). `/verify quick` is not PR evidence. `/verify pre-pr` runs on a frozen tree. |
-| **Review** | `/review-code` dispatches independent reviewers. The implementer is not the approver. |
-| **Ship** | `/ship-check` is a **readiness** report. It does not merge. `/create-pr` prints `gh pr create`; you run it. You save the Security Lock and you merge. |
+| **Pick & Plan** | Discover actionable work from GitHub issues, local plans, or in-flight branches. Review scope, acceptance criteria, and obtain plan approval. |
+| **Build** | Implement using stack-specific skills and specialist agents. |
+| **Verify** | Run impact-aware builds, linting, unit, integration, and E2E tests using `/verify`. Use `/verify pre-pr` on a frozen tree for PR evidence. |
+| **Review** | Run independent code reviews and security audits. Resolve findings and re-verify. |
+| **Ship** | Run `/ship-check` to confirm readiness. Use `/create-pr`, retain the Security Lock, and obtain human merge approval. |
 
-Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt-in exact flag, explicit scope required — until the live GitHub PR/CI path is validated. It asks for one plan approval and opens a PR only with current verification, review and lessons evidence. A person merges, unless the target branch's `.claude/lifecycle.json` sets `"auto_merge": "enabled"` (default: disabled); then `lifecycle.py auto-merge` merges ordinary, fully reviewed changes and leaves the rest to you. That evidence is local, not server-side enforcement: keep branch protection on. Qualified merge is fixture-tested, not yet live-validated. Natural language never enables `--auto`. Neither `/next` nor `/aidlc` starts the other.
+### Continuous feedback loop
+
+- **Fix and retry:** `/next --fix-loop` enables up to five retries after failed verification, without advancing to the next issue.
+- **Quality gates:** Never weaken tests, assertions, security controls, or approval requirements.
+- **Continuous learning:** Capture lessons to improve future engineering execution.
+
+### Execution modes
+
+| Mode | Behavior |
+|---|---|
+| `/next` | Default human-in-the-loop workflow with plan and merge approval. |
+| `/next --auto` | Experimental, explicit opt-in automation with approved scope, verification, independent review, and lessons evidence. |
+
+Automatic merging is disabled by default and requires explicit opt-in through `.claude/lifecycle.json`. Live GitHub PR/CI enforcement is not yet validated; keep branch protection enabled.
+
+AWS AI-DLC (`/aidlc`) remains optional and operates independently of `/next`.
 
 ## Key commands
 

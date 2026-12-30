@@ -44,6 +44,32 @@
 
 ![Claude Code Master](./img/mastering-claudecode.png)
 
+## Contents
+
+- [Why this toolkit](#why-this-toolkit)
+- [Engineering workflow](#engineering-workflow)
+  - [Continuous feedback loop](#continuous-feedback-loop)
+  - [Execution modes](#execution-modes)
+- [Tech stack](#tech-stack)
+- [Getting started](#getting-started)
+  - [Prerequisites](#prerequisites)
+  - [Clone this repo](#clone-this-repo)
+  - [Set up your editor](#set-up-your-editor)
+  - [Install Claude Code](#install-claude-code)
+  - [First run](#first-run)
+  - [Optional: memory and voice](#optional-memory-and-voice)
+  - [First five minutes](#first-five-minutes)
+- [Key commands](#key-commands)
+- [Startup design](#startup-design)
+- [Polyglot monorepo (native-only, Melos-only, Nx-only, Nx + Melos)](#polyglot-monorepo-native-only-melos-only-nx-only-nx--melos)
+- [IoT projects](#iot-projects)
+- [What's included](#whats-included)
+- [Security and quality](#security-and-quality)
+- [Optional AWS AI-DLC](#optional-aws-ai-dlc)
+- [Customize, docs, and contributing](#customize-docs-and-contributing)
+- [Troubleshooting](#troubleshooting)
+- [Resources](#resources)
+
 ## Why this toolkit
 
 **Ship production-grade code with AI: tested, reviewed, and approved by you.**
@@ -109,32 +135,6 @@ This is a pre-configured Claude Code toolkit: skills, agents, slash commands, ho
 Clone it, install Claude Code, run `/next`.
 
 [Changelog](CHANGELOG.md) · [Notes](docs/articles.md) · [Full docs](docs/README.md) · [Official Claude Code](https://code.claude.com/docs/en/overview)
-
-## Contents
-
-- [Why this toolkit](#why-this-toolkit)
-- [Engineering workflow](#engineering-workflow)
-  - [Continuous feedback loop](#continuous-feedback-loop)
-  - [Execution modes](#execution-modes)
-- [Tech stack](#tech-stack)
-- [Getting started](#getting-started)
-  - [Prerequisites](#prerequisites)
-  - [Clone this repo](#clone-this-repo)
-  - [Set up your editor](#set-up-your-editor)
-  - [Install Claude Code](#install-claude-code)
-  - [First run](#first-run)
-  - [Optional: memory and voice](#optional-memory-and-voice)
-  - [First five minutes](#first-five-minutes)
-- [Key commands](#key-commands)
-- [Startup design](#startup-design)
-- [Polyglot monorepo (native-only, Melos-only, Nx-only, Nx + Melos)](#polyglot-monorepo-native-only-melos-only-nx-only-nx--melos)
-- [IoT projects](#iot-projects)
-- [What's included](#whats-included)
-- [Security and quality](#security-and-quality)
-- [Optional AWS AI-DLC](#optional-aws-ai-dlc)
-- [Customize, docs, and contributing](#customize-docs-and-contributing)
-- [Troubleshooting](#troubleshooting)
-- [Resources](#resources)
 
 ## Getting started
 

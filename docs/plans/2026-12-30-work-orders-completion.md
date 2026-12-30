@@ -58,3 +58,7 @@ Open follow-ups, to close before any target branch sets `auto_merge`:
 
 Lessons: no user correction in this run. Recurring review findings became selftest controls (full ref names,
 allow-lists instead of spelling matches, reviewer evidence bound to the reviewed tree).
+
+Final-head local CI: two checks fail only because of #8's settings file (the AISEC installer check, and the settings
+hash line of the AISEC matrix). Both pass with `.claude/settings.json` as of `091d959`. actionlint and the pinned
+DESIGN.md gate on a clean install were NOT RUN. Hosted CI: NOT RUN.

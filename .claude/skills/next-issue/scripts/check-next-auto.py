@@ -640,8 +640,11 @@ def prove_parked(root: Path, state_dir: Path) -> None:
         numbers = [entry.get("pr")]
         if entry.get("head_branch"):  # also covers a recorded PR that was closed and replaced by another
             try:
+                if not entry.get("head_sha"):  # kept so the proof survives the local branch being deleted
+                    entry["head_sha"] = lifecycle.run(root, "git", "rev-parse", "--verify", "--quiet",
+                                                      f"refs/heads/{entry['head_branch']}", ok=(0, 1))
                 numbers.append(lifecycle.merged_pr_for(root, str(entry["head_branch"]),
-                                                       lifecycle.integration_branch(root)))
+                                                       lifecycle.integration_branch(root), entry["head_sha"]))
             except (lifecycle.Refused, ValueError, KeyError, TypeError) as exc:
                 print(f"merge not proven: {exc}", file=sys.stderr)
         for number in dict.fromkeys(n for n in numbers if n):
@@ -1542,6 +1545,9 @@ def main(argv: list[str]) -> int:
                     (state.get("current") or {}).pop("merge_sha", None)
             result = advance(state, event, items)
             save_state(state_dir, result["state"])
+            if event.get("event") != "confirmed":  # record a newly parked branch's head while it still exists
+                prove_parked(Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()), state_dir)
+                result["state"] = load_state(state_dir) or result["state"]
             expire_plan_review(state_dir, session, story, result["state"])
             print(json.dumps(result, indent=2, sort_keys=True, default=str))
             return 0 if result.get("verdict") in {"OK", "WAIT", "CANCELLED", "AWAITING_MERGE", "COMPLETE"} else 1

@@ -295,16 +295,27 @@ def enforcement_changed(root: Path) -> bool:
 
     names: set[str] = set()
     try:
-        born = git("for-each-ref", "refs/heads", cwd=root)  # before the first commit there is no HEAD
+        # before the first commit there is no HEAD (a detached checkout with no local branch still has one)
+        born = lifecycle.run(root, "git", "rev-parse", "--verify", "--quiet", "HEAD", ok=(0, 1))
         queries = [("diff", "--name-only", "--no-renames", "-z", "HEAD" if born else "--cached"),
                    ("ls-files", "--others", "--exclude-standard", "-z")]
-        # a local-only repo has no base to compare
-        if "origin" in git("remote", cwd=root).split() or git("for-each-ref", "refs/remotes/origin", cwd=root):
-            base = lifecycle.integration_branch(root)
+        remotes = git("remote", cwd=root).split()
+        if born and ("origin" in remotes or git("for-each-ref", "refs/remotes/origin", cwd=root)):
+            # never let the branch under review choose its base: read the configured name from the default base
+            base = lifecycle.integration_branch(root, {})
+            text = lifecycle.run(root, "git", "show", f"origin/{base}:{lifecycle.CONFIG}", ok=(0, 128))
+            base = lifecycle.integration_branch(root, json.loads(text) if text else {})
             queries.append(("diff", "--name-only", "--no-renames", "-z", f"origin/{base}...HEAD"))
+        elif born:  # no origin: compare with the local integration branch when there is one
+            local = git("for-each-ref", "--format=%(refname:short)", "refs/heads", cwd=root).splitlines()
+            base = next((b for b in ("develop", "main", "master") if b in local), "")
+            if base:
+                queries.append(("diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"))
+            elif remotes:
+                return True
         for args in queries:
             names.update(git(*args, cwd=root).split("\0"))
-    except (RuntimeError, OSError, subprocess.TimeoutExpired, lifecycle.Refused):
+    except (RuntimeError, OSError, ValueError, AttributeError, subprocess.TimeoutExpired, lifecycle.Refused):
         return True  # what changed is unknown: require the security review
     skip = (".claude/state/", "docs/approvals/")  # same exclusions as fingerprint: a saved Lock is not a change to review
     return any(is_control_plane(n, str(root)) and not is_routine(n, str(root))
@@ -699,6 +710,11 @@ def selftest() -> int:
             git("add", "-A", cwd=trunk)
             git(*ident, "commit", "-qm", "hook", cwd=trunk)
             ok(enforcement_changed(trunk), "positive: a committed hook with a non-ASCII name on a 'trunk' repo is seen")
+            (trunk / ".claude" / "lifecycle.json").write_text('{"integration_branch": "mine"}')
+            git("add", "-A", cwd=trunk)
+            git(*ident, "commit", "-qm", "self-base", cwd=trunk)
+            git("update-ref", "refs/remotes/origin/mine", "HEAD", cwd=trunk)
+            ok(enforcement_changed(trunk), "positive: a branch cannot choose its own review base")
             git("remote", "add", "origin", "../nowhere", cwd=trunk)
             git("update-ref", "-d", "refs/remotes/origin/trunk", cwd=trunk)
             ok(enforcement_changed(trunk), "positive: an uncomparable base counts as an enforcement change")

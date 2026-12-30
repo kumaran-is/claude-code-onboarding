@@ -19,9 +19,9 @@ metadata:
 
 | Level | Question | Proves nothing about | Kit support |
 |---|---|---|---|
-| L1 host tests | Is the logic right with fake clock, sensors, storage, network? | timing, peripherals, radio | gateway and simulator tests |
-| L2 emulation | Does the real firmware image boot and behave on an emulated target? | unsupported peripherals, power, radio | planned (PR 3) |
-| L3 virtual system | Do contracts and services work end to end with a real broker? | the firmware itself, sensors | `make iot-integration` |
+| L1 host tests | Is the logic right with fake clock, sensors, storage, network? | timing, peripherals, radio | gateway, simulator and `make iot-esp32-test` |
+| L2 emulation | Does the real firmware image boot and behave on an emulated target? | unsupported peripherals, power, radio | `make iot-esp32-emulate` (QEMU); optional `iot-esp32-espemu` |
+| L3 virtual system | Do contracts and services work end to end with a real broker? | the firmware itself, sensors | `make iot-integration`; `iot-esp32-emulate` adds the emulated firmware |
 | L4 hardware | Is the physical device correct? | fleet reliability, certification | human-run only |
 
 ## Writing tests
@@ -44,6 +44,9 @@ Agents may draft plans and analyze captured logs. A qualified person operates th
 erasing, provisioning, eFuse, OTA, relay or fixture control. A record names board revision, image hash,
 fixture, approved limits, measurements, operator and result. Missing approval, hardware or limits is BLOCKED.
 A pass for one firmware or board revision does not carry to another.
+
+Template: `assets/hil/record.template.json`; `check_record.py RECORD --image BIN` rejects an incomplete record or one
+for a different image. It cannot tell whether the test was really run.
 
 ## Capability status
 

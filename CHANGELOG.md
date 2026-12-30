@@ -22,7 +22,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `pre-bash-hardware-guard.py`: denies common flash, erase, eFuse, provisioning and OTA commands and asks before ambiguous ones such as `make flash`. Existing projects add its `PreToolUse` entry to `.claude/settings.json`; `/iot-doctor` reports when it is missing. It reads command text only and is not a sandbox.
 - `/verify` covers the IoT make targets and reports hardware as NOT RUN.
 
-**Not yet included:** ESP32 firmware templates, emulation, hardware-in-the-loop records, TLS, and provisioning or OTA fixtures. Nothing here has run on physical hardware.
+**Embedded and IoT (third part: ESP32-S3 starter and emulation)**
+- `/scaffold-iot` profile `esp32-firmware`: ESP-IDF 6.1.1 starter (FreeRTOS, ESP-MQTT) with a simulated sensor, a portable domain component, pinned components and image digest.
+- `make iot-esp32-test` (host, sanitizers, contract check), `iot-esp32-build`, `iot-esp32-emulate` (QEMU; with the gateway and broker, real MQTT delivery) and optional `iot-esp32-espemu`.
+- Hardware test record template with a completeness checker, and reference enrollment rejection fixtures.
+
+**Not yet included:** TLS, device provisioning, an OTA service, signed images, secure boot, a real sensor driver, and scaffolds for other chips or frameworks. Nothing here has run on physical hardware, Linux hosts or hosted CI.
 
 ## [1.0.0] - 2026-11-27
 

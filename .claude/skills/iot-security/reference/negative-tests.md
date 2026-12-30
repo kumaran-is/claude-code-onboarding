@@ -1,6 +1,7 @@
 # Negative cases
 
-A checklist of cases to implement, not shipped fixtures (those come in a later PR). Use synthetic identities and
+A checklist of cases to implement against the project's own code; the kit's fixtures cover only reference decision
+logic. Use synthetic identities and
 throwaway test keys generated at test time; never a production key, real device identity or real network
 password, and do not commit private keys. Each rejection case asserts both the refusal **and** that no state
 changed and no secret was sent. Plant the flaw once and watch the test fail.

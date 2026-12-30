@@ -1,6 +1,6 @@
 ---
-description: "Scaffold IoT projects (Python edge gateway, virtual device, MQTT broker) into a new or existing repository."
-argument-hint: "[target directory] [edge-gateway|virtual-device|mqtt-infra ...]"
+description: "Scaffold IoT projects (ESP32-S3 firmware, Python edge gateway, virtual device, MQTT broker) into a new or existing repository."
+argument-hint: "[target directory] [esp32-firmware|edge-gateway|virtual-device|mqtt-infra ...]"
 ---
 
 # Scaffold: IoT
@@ -23,17 +23,20 @@ Put paths and names from the arguments in double quotes.
 1. **Detect (read-only):** `python3 $SCAFFOLD detect --target "<dir>"`
    - `ambiguous`, or `none` with no profiles named: ask which profiles to create. Never pick a board,
      toolchain or topology for the user.
-   - A detected technology with no profile (ESP-IDF, ESPHome, Arduino, PlatformIO, Zephyr, ROS 2) has no
-     scaffold yet. Say so.
+   - `esp32-firmware` is a starter for **new** ESP32-S3 / ESP-IDF firmware. Existing ESP-IDF firmware is not
+     re-scaffolded: use the `iot-firmware` brownfield reference.
+   - ESPHome, Arduino, PlatformIO, Zephyr and ROS 2 are detected but have no scaffold. Say so.
 2. **Preview:** `python3 $SCAFFOLD scaffold --target "<dir>" --profile <p> [--profile <q>]`
-   - Optional: `--dir edge|sim|infra|contracts|tests=<path>`, `--topic-prefix <name>`.
+   - Optional: `--dir edge|sim|infra|contracts|tests|firmware=<path>`, `--topic-prefix <name>`.
    - Show the file list. Exit 3 is a conflict and nothing is written: show the differing files. Only if the user
      wants to keep theirs, add `--keep-existing`.
 3. **Apply after the user confirms:** the same command with `--apply`.
 4. **Check tools:** `uv --version`, `docker info`. Report a missing tool as BLOCKED with the install step; do
    not install it silently.
 5. **Verify in the target**, each with its own exit code: `make iot-edge-test`, `make iot-sim-test`, and with
-   all three profiles `make iot-integration`. Report PASS, FAIL, BLOCKED or NOT RUN per command.
+   all three host profiles `make iot-integration`. With `esp32-firmware`: `make iot-esp32-test` (needs `cc`),
+   `make iot-esp32-build` and `make iot-esp32-emulate` (Docker; the first run downloads several GB, so ask).
+   Report PASS, FAIL, BLOCKED or NOT RUN per command.
 6. **Join a workspace:** if the root has a uv workspace, say each new Python project has its own lockfile and
    ask before adding it as a member (`polyglot-monorepo` skill).
 

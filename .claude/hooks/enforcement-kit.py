@@ -19,6 +19,7 @@ session where the user typed `/next --auto`.
                  Bash:  `gh pr create|merge` / `gh api .../pulls` need a VALID `verify` stamp from a `pre-pr` run
                         (full skips the dependency audit and security scan) and VALID review evidence; a merge also
                         needs a VALID `lessons` stamp (the end-of-PR lessons review, "no lesson" allowed)
+                        `/next --auto` may run only `gh pr create`, with all three valid, and no merge command
                         (otherwise advisory only; blocking: deny, unless a human launched the session with
                         REVIEW_GATE_OVERRIDE="<reason>" set; text in the command is never an override)
   Stop           kit ON: block while findings block (bounded by stop_hook_active)
@@ -389,9 +390,10 @@ def on_prompt(root: Path, payload: dict) -> int:
     return 0
 
 
-MANUAL_PR = ("This is an unattended `/next --auto` session: a person opens (and merges) the pull request, because the review "
-             "and verification evidence is produced by the model. Do not retry or reroute: put the exact command in the hand-off, "
-             "list every dismissed CRITICAL/HIGH finding with its reason, record `pr_manual` and continue.")
+MANUAL_PR = ("This is an unattended `/next --auto` session: it opens a pull request only with plain `gh pr create` and fresh "
+             "`verify`, review and lessons evidence, and it never runs a merge command itself. The only unattended merge is "
+             "`lifecycle.py auto-merge <pr> <sha>`, which refuses unless the target branch sets auto_merge. Do not retry or "
+             "reroute: record the missing item, or leave the exact command for a person in the hand-off (`pr_manual`).")
 
 
 def deny_tool(reason: str) -> int:
@@ -423,10 +425,11 @@ def on_bash(root: Path, payload: dict) -> int:
     hits = pr_segments(cmd)
     if not hits:
         return 0
-    if rs.is_auto(root, session):
+    unattended = rs.is_auto(root, session)
+    if unattended and any(h != "gh pr create" for h in hits):  # a merge, or a create spelled through the API
         return deny_tool(MANUAL_PR)
     needs = [("verify", VERIFY_MODES), ("review", ())]
-    if any("merge" in h for h in hits):  # the lessons review is the backstop before the branch context is gone
+    if unattended or any("merge" in h for h in hits):  # the lessons review is the backstop before the branch context is gone
         needs.append(("lessons", ()))
     missing = []
     for name, modes in needs:
@@ -439,6 +442,8 @@ def on_bash(root: Path, payload: dict) -> int:
     fix = "; ".join(FIXES[n] for n, _, _ in missing)
     # Only the hook's own environment, set by a human before launch: the agent controls the command text.
     override = os.environ.get("REVIEW_GATE_OVERRIDE", "").strip()
+    if unattended:  # no override and no advisory: nobody is watching
+        return deny_tool(f"{MANUAL_PR} Missing: {what}. To fix: {fix}.")
     if enabled and len(override) < 10:
         return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                      "permissionDecisionReason": f"Enforcement kit: {hits[0]} needs fresh evidence: {what}. To fix: {fix}. "
@@ -824,7 +829,7 @@ def selftest() -> int:
         rc, out = run(root, {**bash("git commit -m x"), **auto})
         ok(out == {}, "negative: and commits", out)
         rc, out = run(root, {**bash("gh pr create --fill"), **auto})
-        ok(deny(out) and "person opens" in json.dumps(out), "positive: a person opens the PR of an unattended session", out)
+        ok(deny(out) and "lifecycle.py auto-merge" in json.dumps(out), "positive: an unattended PR without evidence is denied", out)
         with rs.ledger(root) as data:
             ok(not data["reports"], "negative: a plan review is not code-review evidence", data)
         hand = {"hook_event_name": "PostToolUse", "tool_name": "SubagentHandback", "agent_type": "x-reviewer", "agent_id": "h1",
@@ -834,7 +839,17 @@ def selftest() -> int:
         rc, out = run(root, {"hook_event_name": "SubagentStop", "agent_type": "x-reviewer", "agent_id": "h1", "last_assistant_message": ""})
         ok(out == {}, "negative: the later SubagentStop with no message is not sent back", out)
         rc, out = run(root, {**bash("gh pr create --fill"), **auto})
-        ok(deny(out) and "person opens" in json.dumps(out), "positive: valid evidence does not open the PR unattended", out)
+        ok(deny(out) and "lessons" in json.dumps(out), "positive: review alone does not open the PR unattended", out)
+        rs.stamp_write(root, "verify", "tests 3 passed", mode="pre-pr")
+        rs.stamp_write(root, "lessons", "no new lesson")
+        rc, out = run(root, {**bash("gh pr create --fill"), **auto})
+        ok(out == {}, "negative: verify, review and lessons VALID -> the unattended session opens the PR", out)
+        for shape in ["gh pr merge 7 --squash", "gh api -X PUT repos/o/r/pulls/7/merge", "gh api repos/o/r/pulls -f title=x",
+                      "$GH pr create --fill", "gh pr create --fill && gh pr merge 7"]:
+            rc, out = run(root, {**bash(shape), **auto})
+            ok(deny(out), f"positive: unattended merge or indirect create denied even with evidence: {shape!r}", out)
+        for kind in ("verify", "lessons"):
+            (rs.state_dir(root) / "stamps" / f"{kind}.json").unlink()
         (rs.state_dir(root) / "ledger.json").unlink()
         rc, out = run(root, bash("gh pr create --fill"))
         ok(not deny(out) and "MISSING" in json.dumps(out), "kit off: gh pr create with no stamp -> advisory, not a deny", out)

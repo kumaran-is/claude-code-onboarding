@@ -51,7 +51,13 @@ NONE_RE = re.compile(r"^\s*(?:[-*]\s*)?`?FINDINGS:\s*none\b", re.M | re.I)
 CONTRACT = (
     "FINDINGS LEDGER CONTRACT (enforcement kit is on for this branch): end your report with one line per "
     "finding, exactly `FINDING: <CRITICAL|HIGH|MEDIUM|LOW> | <path:line or area> | <one-line summary>`, "
-    "or the single line `FINDINGS: none`. Lines in any other shape are not recorded.")
+    "or the single line `FINDINGS: none`. Lines in any other shape are not recorded. "
+    "Name each changed file you actually read on its own line, `REVIEWED: <repo-relative path>`: an automatic merge "
+    "needs every changed file named by both code-reviewer and security-reviewer. If this change needs a person to "
+    "merge it, add `MERGE-MANUAL: <reason>` on its own line; it holds the whole branch, so otherwise write no such line.")
+REVIEWED_RE = re.compile(r"^\s*(?:[-*]\s*)?`?REVIEWED:\s*`?([^`\n]+?)`?\s*$", re.M)
+MERGE_MANUAL_RE = re.compile(r"^[ \t>*_`#|+\-\[\]\d.)]*MERGE-MANUAL[ \t*_`]*[:\-\u2014\u2013]?\s*(.*)$", re.M | re.I)
+COVERAGE_REVIEWERS = ("code-reviewer", "security-reviewer")
 
 
 def git(*args: str, cwd: Path, env: dict | None = None, timeout: int = 20) -> str:
@@ -180,13 +186,16 @@ def record_report(data: dict, reviewer: str, agent_id: str, text: str, tree: str
     `tree` is the fingerprint the reviewer saw (set by the SubagentStop hook): review_check() trusts only that."""
     if agent_id and agent_id in data["reports"]:
         return "duplicate", 0
+    for reason in MERGE_MANUAL_RE.findall(text or ""):  # sticky, and kept even from a report with no finding line
+        data.setdefault("holds", []).append(f"{reviewer}: {reason.strip('*_` ')[:200] or 'no reason given'}")
     rows = FINDING_RE.findall(text or "")
     if not rows and not NONE_RE.search(text or ""):
         return "missing", 0
     for sev, loc, summary in rows:
         add_finding(data, reviewer, sev, summary, loc, agent_id)
     data["reports"][agent_id or f"anon-{len(data['reports']) + 1}"] = {"reviewer": reviewer, "at": time.time(),
-                                                                       "count": len(rows), "tree": tree}
+                                                                       "count": len(rows), "tree": tree,
+                                                                       "reviewed": sorted(set(REVIEWED_RE.findall(text)))}
     return ("recorded" if rows else "none"), len(rows)
 
 
@@ -351,6 +360,24 @@ def review_check(root: Path) -> tuple[str, str]:
     if age_h > float(os.environ.get("REVIEW_STAMP_MAX_AGE_HOURS", "72")):
         return "EXPIRED", f"the oldest current review is {age_h:.0f}h old"
     return "VALID", f"{len(latest)} reviewer(s) reviewed the current tree; no blocking findings"
+
+
+def review_coverage(root: Path, files: list[str]) -> list[str]:
+    """What keeps the recorded reviews from covering `files`; [] when each required reviewer read all of them on the
+    current tree and nobody held the branch for a person. A named file is a claim, not proof of review quality."""
+    try:
+        current = fingerprint(root)
+        with ledger(root) as data:
+            holds = [f"held for a person by {h}" for h in data.get("holds", [])]
+            read = {r: {f for rep in data["reports"].values() if rep["reviewer"] == r and rep.get("tree") == current
+                        for f in rep.get("reviewed", [])} for r in COVERAGE_REVIEWERS}
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
+        return [f"review coverage cannot be read ({type(exc).__name__})"]
+    for reviewer, seen in read.items():
+        missed = sorted(set(files) - seen)
+        if missed:
+            holds.append(f"{reviewer} did not name {len(missed)} changed file(s) on this tree: {', '.join(missed[:5])}")
+    return holds if files else [*holds, "no changed file to cover"]
 
 
 def stamp_write(root: Path, name: str, note: str = "", mode: str = "", exit_code: int = 0) -> dict:
@@ -723,6 +750,29 @@ def selftest() -> int:
             ok(review_check(root)[0] == "VALID", "negative: with a current security-reviewer report -> VALID")
         except (RuntimeError, OSError) as exc:
             ok(False, f"stamp fixture: {exc}")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        git("init", "-q", cwd=root)
+        (root / "a b.py").write_text("1\n")
+        both = "REVIEWED: `a b.py`\nFINDINGS: none"
+        ok(review_coverage(root, ["a b.py"]) != [], "positive: no report -> not covered")
+        with ledger(root, write=True) as data:
+            record_report(data, "code-reviewer", "c1", both, tree=fingerprint(root))
+        ok(any("security-reviewer" in g for g in review_coverage(root, ["a b.py"])), "positive: one reviewer is not enough")
+        with ledger(root, write=True) as data:
+            record_report(data, "security-reviewer", "s1", both, tree=fingerprint(root))
+        ok(review_coverage(root, ["a b.py"]) == [], "negative: both reviewers named every file")
+        ok(review_coverage(root, ["a b.py", "other.py"]) != [], "positive: an unnamed changed file holds")
+        ok(review_coverage(root, []) != [], "positive: an empty file list is not coverage")
+        (root / "a b.py").write_text("2\n")
+        ok(review_coverage(root, ["a b.py"]) != [], "positive: a report on an earlier tree does not cover")
+        with ledger(root, write=True) as data:
+            record_report(data, "code-reviewer", "c2", both, tree=fingerprint(root))
+            record_report(data, "security-reviewer", "s2", both, tree=fingerprint(root))
+            record_report(data, "x-reviewer", "h1", "- **MERGE-MANUAL:** changes a trust boundary")
+        ok(any("trust boundary" in g for g in review_coverage(root, ["a b.py"])), "positive: MERGE-MANUAL holds")
+        ok(MERGE_MANUAL_RE.search("the MERGE-MANUAL persistence works") is None, "negative: prose is not a hold")
 
     hist_line = "FINDING: HIGH | src/a.py:10 | recurring null deref; also in abc1234 fix"
     ok(bool(FINDING_RE.match(hist_line)), "negative: history-citing FINDING line still matches the ledger contract")

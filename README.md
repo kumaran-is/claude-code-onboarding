@@ -225,7 +225,7 @@ flowchart LR
 | **Review** | `/review-code` dispatches independent reviewers. The implementer is not the approver. |
 | **Ship** | `/ship-check` is a **readiness** report. It does not merge. `/create-pr` prints `gh pr create`; you run it. You save the Security Lock and you merge. |
 
-Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt-in exact flag, explicit scope required — until the live GitHub PR/CI path is validated. It asks for one plan approval, pushes verified feature branches, hands you the PR command and never merges. Natural language never enables `--auto`. Neither `/next` nor `/aidlc` starts the other.
+Default `/next` is human-in-the-loop. **`/next --auto` is experimental** — opt-in exact flag, explicit scope required — until the live GitHub PR/CI path is validated. It asks for one plan approval and opens a PR only with current verification, review and lessons evidence. A person merges, unless the target branch's `.claude/lifecycle.json` sets `"auto_merge": "enabled"` (default: disabled); then `lifecycle.py auto-merge` merges ordinary, fully reviewed changes and leaves the rest to you. That evidence is local, not server-side enforcement: keep branch protection on. Qualified merge is fixture-tested, not yet live-validated. Natural language never enables `--auto`. Neither `/next` nor `/aidlc` starts the other.
 
 ## Key commands
 
@@ -363,7 +363,7 @@ Do not inventory every file here — counts rot. Use [`.claude/SKILLS_GUIDE.md`]
 - Update lockfiles with the package manager in Bash (`npm install`, `uv lock`, `flutter pub get`). Hooks block Claude from **Write/Edit** of those files so they are not hand-edited; they do not block legitimate package-manager updates.
 - Install the git secrets hook after clone (`git-hooks/pre-commit-secrets.sh`). Never `--no-verify` around it.
 - `/verify` and `/ship-check` require executed evidence. Independent review is required before READY.
-- `/next --auto` never merges or self-approves, and stops for production, credentials and protected files.
+- `/next --auto` merges only with the owner's merged `auto_merge` opt-in and never self-approves; it stops for production, credentials and protected files.
 - Do **not** use `--dangerously-skip-permissions` on real projects, CI, or shared machines.
 
 Details and checklist: [docs/security.md](docs/security.md).

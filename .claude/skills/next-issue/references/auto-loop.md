@@ -7,9 +7,25 @@ Loaded **only** when the exact token `--auto` is present in `$ARGUMENTS`.
 HITL `/next` (no `--auto`) keeps its print-only `/create-pr` and never chains to
 another issue. This file does not apply there.
 
-**This mode never merges.** It takes each story to a pushed, verified branch with the
-PR command ready; a human opens, reviews and merges the PR. Never run `gh pr merge` (with or without `--admin`), never
-force, self-approve, skip a check or bypass a ruleset.
+**Who merges** is decided by `auto_merge` in `.claude/lifecycle.json` **as merged on the target branch**:
+
+| `auto_merge` | What `--auto` does with each story |
+|---|---|
+| `"disabled"` (default, also absent) | Opens a verified PR and parks it. A person reviews and merges. |
+| `"enabled"` | Opens the PR, then runs `lifecycle.py auto-merge <PR> <head SHA>`. Qualified: it merges and the run continues. Refused: parks it for a person. |
+
+Only the owner turns it on, through a merged change. `--auto` never implies it. Never run `gh pr merge` yourself
+(with or without `--admin`), never force, self-approve, skip a check or bypass a ruleset.
+
+**Qualified** means all of: trusted opt-in; this session is `/next --auto` and holds the story's claim; PR open on the
+target at the exact reviewed head, containing the target tip; no failed or pending check; `verify pre-pr`, review and
+lessons evidence current; `code-reviewer` and `security-reviewer` each named every changed file (`REVIEWED:`) and no
+`MERGE-MANUAL:` hold; nothing `merge_policy.py` on the target keeps for a person (harness, dependencies, data and
+migrations, security, infrastructure, firmware, anything outside the ordinary trees). Projects set their own trees with
+`auto_merge_paths`.
+
+**Trust limit:** this evidence is local and written by processes of the same user. It is not tamper-proof and not a
+substitute for server-side branch protection; keep required checks and reviews on the server where you need them.
 
 ## One approval, then no pauses
 
@@ -24,7 +40,7 @@ loop: when nobody can answer the prompt it is refused, so report it and carry on
 
 Stop and ask only for: a scope change (including an issue body that changed after
 approval), a permission or credential change, a destructive or irreversible action, production,
-publication beyond the PR itself, spending, legal attestation, and PR review and merge.
+publication beyond the PR itself, spending, legal attestation, and any merge `auto-merge` refuses.
 
 ## Scope (required, fail-closed)
 
@@ -124,12 +140,14 @@ used in this mode.
     `/verify pre-pr`, security audit, `/ship-check`. A missing human Lock Document
     is the one `NOT READY` reason that does not block opening the PR; put the
     Lock Document text in the hand-off for the human. Any other reason: remediate.
-11. **Hand off the PR.** Push the branch in its own command, then prepare title and
-    body per `.claude/commands/create-pr.md`. Do not run `gh pr create`: a hook
-    denies it, because review and verification evidence is model-produced. Put the
-    exact command in the hand-off, list every dismissed CRITICAL/HIGH finding with its
-    reason, and record `pr_manual` (with `head_branch` and `reason`). The story is
-    parked and the next independent story continues. Do not commit secrets.
+11. **Open the PR.** Push the branch in its own command, then prepare title and body per
+    `.claude/commands/create-pr.md`, listing every dismissed CRITICAL/HIGH finding with its reason. Run the plain
+    `gh pr create` in its own command: the hook allows it only with `verify pre-pr`, review and lessons evidence current.
+    If it is denied or fails, record `pr_manual` (with `head_branch` and `reason`), put the exact command in the
+    hand-off and continue. Otherwise record `pr_created`. Do not commit secrets.
+    **Then, when `auto_merge` is enabled:** `python3 .claude/scripts/lifecycle.py auto-merge <PR> <head SHA>`. On
+    success run `finish <PR>`, record `confirmed`, update the board (`discovery.md`, "After a merge"), then take the
+    next story from the refreshed target. On `REFUSED`, keep its reasons in the report and continue as below.
 12. **PR already open** for the head branch (`--pr-idempotent`, a person opened it):
     record `pr_reused`, then wait with `gh pr checks <PR> --watch --fail-fast`. Pending
     → `ci_pending`. Failed required check → `ci_fail` (bounded fix, same retry cap).

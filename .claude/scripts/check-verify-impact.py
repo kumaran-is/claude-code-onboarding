@@ -225,6 +225,18 @@ def flutter_packages(root: Path) -> list[Path]:
     return found
 
 
+def dart_packages(root: Path) -> list[Path]:
+    """Every package, plain Dart ones too. A workspace root only lists members, so it is not one."""
+    found: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = kept(dirpath, dirnames, {".git", "node_modules", ".dart_tool", "build", ".venv"})
+        if "pubspec.yaml" in filenames:
+            text = Path(dirpath, "pubspec.yaml").read_text(encoding="utf-8", errors="replace")
+            if not re.search(r"(?m)^workspace:", text):
+                found.append(Path(dirpath))
+    return found
+
+
 def maestro_roots(root: Path, packages: list[Path]) -> list[Path]:
     hits: list[Path] = []
     search = packages or [root]
@@ -305,21 +317,37 @@ def classify_file(rel: str) -> str:
 
 def fan_out_flutter(root: Path, touched_pkgs: set[Path]) -> tuple[set[Path], list[str]]:
     notes: list[str] = []
-    all_pkgs = flutter_packages(root)
-    consumers = set(touched_pkgs)
+    root = root.resolve()
+    consumers = {p.resolve() for p in touched_pkgs}
+    # every Dart package, not only Flutter ones: a plain package can sit between a change and an app
+    names: dict[str, set[Path]] = {}
+    texts: dict[Path, str] = {}
     unreadable = False
-    for pkg in all_pkgs:
-        deps = parse_path_deps(pkg / "pubspec.yaml", root)
-        if deps is None:
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = kept(dirpath, dirnames, {".git", "node_modules", ".dart_tool", "build", ".venv"})
+        if "pubspec.yaml" not in filenames:
+            continue
+        pkg = Path(dirpath)
+        try:
+            texts[pkg] = (pkg / "pubspec.yaml").read_text(encoding="utf-8", errors="replace")
+        except OSError:
             unreadable = True
             notes.append(f"unreadable pubspec: {pkg.relative_to(root)} (fan-out unknown → all packages)")
             continue
-        for dep in deps:
-            if dep in touched_pkgs:
-                consumers.add(pkg)
-                notes.append(f"{dep.relative_to(root)} -> {pkg.relative_to(root)}")
+        if found := re.search(r"""(?m)^name:[ \t]*["']?([A-Za-z0-9_]+)""", texts[pkg]):
+            names.setdefault(found[1], set()).add(pkg)
+    uses: dict[Path, set[Path]] = {}
+    for pkg, text in texts.items():
+        # by path, or by name as in a pub workspace; an indented key that matches a package name only over-selects
+        listed = {d for n in re.findall(r"""(?m)^[ \t]+["']?([A-Za-z0-9_]+)["']?[ \t]*:""", text)
+                  for d in names.get(n, ())}
+        uses[pkg] = (listed | set(parse_path_deps(pkg / "pubspec.yaml", root) or [])) - {pkg}
+    while grown := {p for p, deps in uses.items() if deps & consumers} - consumers:
+        for pkg in sorted(grown):
+            notes.extend(f"{d.relative_to(root)} -> {pkg.relative_to(root)}" for d in sorted(uses[pkg] & consumers))
+        consumers |= grown
     if unreadable:
-        consumers.update(all_pkgs)
+        consumers.update(flutter_packages(root))
     return consumers, notes
 
 
@@ -477,6 +505,11 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
         if flutter_all:
             stacks.add("flutter")
 
+    # a changed manifest can rename or remove a package its dependents still name: then every package is reached
+    if any(Path(f).name == "pubspec.yaml" for f in files) and (every := dart_packages(root)):
+        flutter_all = set(flutter_all) | set(every)
+        stacks.add("flutter")
+
     openapi_extra = fan_out_openapi(root, files)
     if openapi_extra:
         stacks.add("openapi")
@@ -501,8 +534,8 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
             if s not in stacks:
                 stacks.add(s)
                 skip.append({"stack": s, "reason": "included because unknown impact broadens to present stacks"})
-        if "flutter" in stacks and not (flutter_all or flutter_touched):
-            flutter_all = set(flutter_packages(root))
+        if "flutter" in stacks:
+            flutter_all = set(flutter_all or flutter_touched) | set(flutter_packages(root))
             skip.append({"stack": "flutter", "reason": "FULL: all nested Flutter packages (unknown impact)"})
 
     maestro_required = False
@@ -607,6 +640,10 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
                 seen.add(g)
                 out.append(g)
         return out
+
+    # Nx knows its own project graph: its affected run is added to the file-based gates, never used instead of them
+    if (root / "nx.json").is_file() and selection in {"SCOPED", "FULL"}:
+        test_gates.append("nx affected (targets the projects define, against the integration branch)")
 
     cheap_gates = _uniq(cheap_gates)
     test_gates = _uniq(test_gates)
@@ -732,6 +769,30 @@ def selftest() -> int:
         check("negative-lane-worktree-adds-no-stack",
               detect_present_stacks(tmp) == ["java"] and flutter_packages(tmp) == [], str(detect_present_stacks(tmp)))
         check("positive-scan-from-inside-a-lane-sees-its-files", detect_present_stacks(lane.parent) == ["flutter"])
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        head = "flutter:\n  sdk: flutter\n"
+        for name, body in (("core", head), ("mid", "dependencies:\n  core: ^1.0.0\n"),
+                           ("app", head + "dependencies:\n  mid:\n    path: ../mid\n"), ("other", head)):
+            (tmp / name).mkdir()
+            (tmp / name / "pubspec.yaml").write_text(f"name: {name}\n{body}", encoding="utf-8")
+        (tmp / "pubspec.yaml").write_text("name: root\nworkspace:\n  - core\n  - mid\n", encoding="utf-8")
+        reached = select(tmp, ["core/lib/a.dart"], "iteration")["flutter_packages"]
+        check("positive-dependents-by-name-and-path-are-transitive", reached == ["app", "core", "mid"], str(reached))
+        (tmp / "core" / "pubspec.yaml").write_text(f"name: core2\n{head}", encoding="utf-8")
+        renamed = select(tmp, ["core/pubspec.yaml"], "iteration")["flutter_packages"]
+        check("positive-renamed-package-reaches-plain-dart-dependents", renamed == ["app", "core", "mid", "other"], str(renamed))
+        full = select(tmp, ["core/lib/a.dart", "x.unknownkind"], "iteration")["flutter_packages"]
+        check("positive-FULL-reaches-untouched-packages", "other" in full, str(full))
+        (tmp / "core" / "pubspec.yaml").write_text(f'name: "core"\n{head}', encoding="utf-8")
+        quoted = select(tmp, ["core/lib/a.dart"], "iteration")["flutter_packages"]
+        check("positive-quoted-package-name-keeps-its-dependents", "app" in quoted, str(quoted))
+        (tmp / "nx.json").write_text("{}\n", encoding="utf-8")
+        nx = select(tmp, ["core/lib/a.dart"], "iteration")
+        check("positive-nx-adds-an-affected-gate", any(g.startswith("nx affected") for g in nx["gates"])
+              and "flutter analyze" in nx["gates"], str(nx["gates"]))
+        check("negative-nx-docs-only-adds-nothing", not select(tmp, ["notes.md"], "iteration")["gates"])
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)

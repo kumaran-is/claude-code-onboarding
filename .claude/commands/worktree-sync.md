@@ -29,6 +29,8 @@ Every worktree goes in `.claude/worktrees/<name>`, one level deep: Claude Code's
 
 The main checkout must ignore the folder, or it counts as uncommitted work there and blocks `/next`. Steps 2 and 3 test that first; if it fails, ask the human to add `/.claude/worktrees/` to `.gitignore`.
 
+A new worktree has no installed dependencies. Inside it, on a branch you wrote or have read (install scripts stay off unless `--allow-scripts`; uv builds can still run code), run `python3 .claude/scripts/setup-worktree.py`: one locked install per lockfile, from the shared package caches; `--print` lists the commands first.
+
 ## Lanes for parallel workers
 
 A lane created for a concurrent worker is registered before work starts, and only registered lanes are ever cleaned up:

@@ -27,6 +27,14 @@ Read the JSON. `/verify quick` runs `cheap_gates` only. `/verify full` and `/ver
 | `/verify pre-commit` | `iteration` | Quick of reached stacks + staged TODO/FIXME scan. Not PR evidence. |
 | `/verify pre-pr`, `/ship-check`, `/create-pr` | `frozen` | Mandatory full + security of reached stacks on a **frozen** tree. Unknown → all present stacks. |
 
+## Order, concurrency and reuse
+
+1. **Fail fast.** Run `cheap_gates` first. If one FAILs, stop: report it and list every later gate as `NOT RUN`.
+2. **Independent stacks run concurrently** (one background Bash call per stack, each with its own log and exit code). The recipes below show `/tmp/<name>` logs: when runs can overlap (another stack or worktree), take `LOGS=$(mktemp -d)` and write there instead, or one run reads another's results. Inside a stack use the project's own parallel test setting (for example `pytest -n auto` where `pytest-xdist` is installed).
+3. **One-at-a-time resources take a lock** shared by every worktree: `python3 .claude/scripts/with-lock.py <devices|database|port-NNNN> -- <command>`. Use it for devices and emulators, a shared local database or Compose stack, and fixed ports.
+4. **Nx workspaces** (the selector lists `nx affected`): run `env -u NX_HEAD npx --no-install nx affected -t <the lint, test and build targets the projects define> --base=origin/<integration branch>` in addition to the other gates. Never add `--head`: Nx then ignores uncommitted and untracked work.
+5. **Reuse.** A VALID `pre-pr` stamp on the current tree needs no re-run. A project may list Markdown folders that cannot affect a check in `.claude/lifecycle.json` (`"non_impacting": ["docs/notes/**/*.md"]`); only the copy committed on the integration branch counts.
+
 ## Modes
 
 | Mode | Runs |
@@ -170,7 +178,7 @@ elif ! command -v maestro >/dev/null 2>&1; then echo "MAESTRO: BLOCKED (maestro 
 else
   while IFS= read -r flow <&3; do
     [ -n "$flow" ] || continue
-    maestro test "$flow" > "$LOGS/maestro.log" 2>&1; rc=$?; echo "MAESTRO EXIT ($flow):$rc"
+    python3 "$TOP/.claude/scripts/with-lock.py" devices -- maestro test "$flow" > "$LOGS/maestro.log" 2>&1; rc=$?; echo "MAESTRO EXIT ($flow):$rc"
     [ "$rc" -eq 0 ] || { tail -15 "$LOGS/maestro.log"; FL_FAIL=1; }
   done 3<<EOF_FLOWS
 $MAESTRO_FLOWS
@@ -184,7 +192,8 @@ else
   while IFS= read -r mwroot <&3; do
     [ -n "$mwroot" ] || continue
     if [ ! -d "$mwroot/node_modules" ]; then echo "MOBILEWRIGHT: BLOCKED ($mwroot: run npm ci --ignore-scripts)"; FL_BLOCKED=1; continue; fi
-    (cd "$mwroot" && DO_NOT_TRACK=1 MOBILEWRIGHT_DISABLE_TELEMETRY=1 npm test) > "$LOGS/mobilewright.log" 2>&1; rc=$?
+    # with-lock runs from the repository root, so npm is pointed at the package
+    DO_NOT_TRACK=1 MOBILEWRIGHT_DISABLE_TELEMETRY=1 python3 "$TOP/.claude/scripts/with-lock.py" devices -- npm --prefix "$mwroot" test > "$LOGS/mobilewright.log" 2>&1; rc=$?
     echo "MOBILEWRIGHT EXIT ($mwroot):$rc"
     [ "$rc" -eq 0 ] || { tail -15 "$LOGS/mobilewright.log"; FL_FAIL=1; }
   done 3<<EOF_MW

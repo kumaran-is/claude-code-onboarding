@@ -263,20 +263,53 @@ SCOPES = {  # stamps whose evidence covers only part of the tree; every other st
 GIT_BUDGET_S = 10  # each git call stays well under the hook timeouts (10-30 s), so a timeout reaches our handler
 
 
-def fingerprint(root: Path, scope: list[str] | None = None) -> str:
+def non_impacting(root: Path) -> list[str]:
+    """Markdown folders whose edits keep `verify` evidence valid: `non_impacting` in the lifecycle config committed on
+    the merge target, so the branch under review cannot exempt its own files. Any doubt means nothing is exempt."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lifecycle
+
+    try:
+        base = lifecycle.integration_branch(root, {})
+        text = lifecycle.run(root, "git", "--no-replace-objects", "show",
+                             f"refs/remotes/origin/{base}:{lifecycle.CONFIG}", ok=(0, 128), timeout=GIT_BUDGET_S)
+        patterns = json.loads(text or "{}").get("non_impacting", [])
+        # a literal first folder (never .claude), ending .md: never code, instructions or the whole tree
+        return [p for p in patterns if re.fullmatch(r"(?!\.)[\w.-]+/(?:[\w.*-]+/)*[\w.*-]*\.md", p)
+                and not {".", ".."} & set(p.split("/"))]
+    except (lifecycle.Refused, OSError, ValueError, AttributeError, TypeError, subprocess.TimeoutExpired):
+        return []
+
+
+def plain_docs(root: Path, patterns: list[str]) -> set[str]:
+    """Files matching `patterns` that impact selection also calls plain documentation. A pattern alone never exempts
+    an instruction file, a prompt, a design document or a symlink."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("impact", Path(__file__).resolve().parent / "check-verify-impact.py")
+    impact = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(impact)
+    listed = git("ls-files", "-z", "-c", "-o", "--exclude-standard", "--", *[f":(glob){p}" for p in patterns], cwd=root)
+    return {n for n in listed.split("\0")
+            if n and not (root / n).is_symlink() and impact.classify_file(n) == "docs"
+            and not impact.is_instruction_file(n) and not impact.DESIGN_SURFACE_RE.search(n.lower())}
+
+
+def fingerprint(root: Path, scope: list[str] | None = None, skip: list[str] | None = None) -> str:
     """sha256 over (path, executable bit, content | symlink target | submodule commit) for tracked + untracked
     files in scope (.gitignore respected). Hashed in Python from the -z list, so odd file names are exact.
     The index is never written."""
     import hashlib
     # docs/approvals holds the human-saved Security Lock: saving it must not invalidate verify/review evidence.
     spec = (scope or ["."]) + [":(exclude).claude/state", ":(exclude)docs/approvals"]
+    exempt = plain_docs(root, skip) if skip else set()
     out = subprocess.run(["git", "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", *spec], cwd=root,
                          capture_output=True, timeout=GIT_BUDGET_S)
     if out.returncode != 0:
         raise RuntimeError(f"git ls-files: {out.stderr.decode(errors='replace').strip()[:200]}")
     digest = hashlib.sha256()
     for raw in sorted(set(out.stdout.split(b"\0"))):
-        if not raw:
+        if not raw or os.fsdecode(raw) in exempt:
             continue
         path = root / os.fsdecode(raw)
         digest.update(raw + b"\0")
@@ -399,7 +432,7 @@ def stamp_write(root: Path, name: str, note: str = "", mode: str = "", exit_code
     scope = SCOPES.get(name)
     rec = {
         "name": name,
-        "tree": fingerprint(root, scope),
+        "tree": fingerprint(root, scope, non_impacting(root) if name == "verify" else None),
         "scope": scope,
         "at": time.time(),
         "note": note,
@@ -428,7 +461,7 @@ def stamp_check(root: Path, name: str, modes: tuple[str, ...] = ()) -> tuple[str
         return "INSUFFICIENT", (f"'{name}' was recorded by a {rec.get('mode') or 'mode-less'} run; "
                                 f"this gate needs {' or '.join(modes)}")
     try:
-        current = fingerprint(root, rec.get("scope"))
+        current = fingerprint(root, rec.get("scope"), non_impacting(root) if name == "verify" else None)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         return "UNKNOWN", f"cannot fingerprint the tree: {exc}"
     if current != tree:
@@ -659,6 +692,33 @@ def selftest() -> int:
             ok(stamp_check(root, "verify")[0] == "CHANGED", "positive: an edited file -> CHANGED (content, not mtime)")
             (root / "a.txt").write_text("1\n")
             ok(stamp_check(root, "verify")[0] == "VALID", "negative: content restored -> VALID again")
+            # non-impacting folders, on their own repo: this fixture's index must stay untouched
+            with tempfile.TemporaryDirectory() as other:
+                repo = Path(other)
+                git("init", "-q", cwd=repo)
+                (repo / ".gitignore").write_text(".claude/state/\n")
+                (repo / ".claude").mkdir()
+                (repo / ".claude" / "lifecycle.json").write_text(
+                    '{"non_impacting": ["notes/**/*.md", "**/*.md", "src/**/*.py", ".claude/**/*.md",'
+                    ' "./**/*.md", "./.claude/**/*.md", "notes/../.claude/**/*.md"]}\n')
+                ok(non_impacting(repo) == [], "positive: a list only the working tree declares is ignored")
+                who = ["-c", "user.email=t@t", "-c", "user.name=t"]
+                git("add", "-A", cwd=repo); git(*who, "commit", "-qm", "base", cwd=repo)
+                git("update-ref", "refs/remotes/origin/develop", "HEAD", cwd=repo)
+                ok(non_impacting(repo) == ["notes/**/*.md"], "positive: only folder-scoped Markdown patterns are accepted")
+                stamp_write(repo, "verify", "pytest 12 passed", mode="pre-pr")
+                stamp_write(repo, "lessons", "no new lesson")
+                (repo / "notes").mkdir(); (repo / "notes" / "day.md").write_text("n\n")
+                ok(stamp_check(repo, "verify")[0] == "VALID", "negative: a declared note keeps verify evidence")
+                ok(stamp_check(repo, "lessons")[0] == "CHANGED", "positive: other evidence still sees the note")
+                for name in ("notes/CLAUDE.md", "notes/prompts/sys.md", "notes/.claude/skills/x/SKILL.md",
+                             "notes/DESIGN.md"):
+                    (repo / name).parent.mkdir(parents=True, exist_ok=True)
+                    (repo / name).write_text("x\n")
+                    ok(stamp_check(repo, "verify")[0] == "CHANGED", f"positive: {name} is never exempt")
+                    (repo / name).unlink()
+                (repo / "notes" / "run.py").write_text("x = 1\n")
+                ok(stamp_check(repo, "verify")[0] == "CHANGED", "positive: code in a declared folder is never skipped")
             os.environ["REVIEW_STAMP_MAX_AGE_HOURS"] = "0"
             ok(stamp_check(root, "verify")[0] == "EXPIRED", "positive: older than the max age -> EXPIRED")
             os.environ.pop("REVIEW_STAMP_MAX_AGE_HOURS", None)

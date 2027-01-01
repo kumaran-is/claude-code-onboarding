@@ -23,7 +23,8 @@ Follow README "Upgrade, roll back, uninstall". New since the last entry: `auto_m
 
 **Worktrees in one place**
 - `/worktree-sync` creates worktrees under `.claude/worktrees/` (ignored by git), not beside the repository, so Claude Code can enter them without an approval prompt. Existing projects add `/.claude/worktrees/` to `.gitignore`; existing sibling worktrees keep working.
-- The testing-tool lint, verification stack detection, Alembic parity, doc references, UX traceability, monorepo discovery and the `/autoresearch` Python score no longer read other worktrees as part of the checkout. The `/ship-check` greps still do (follow-up).
+- The testing-tool lint, verification stack detection, Alembic parity, doc references, UX traceability, monorepo discovery and the `/autoresearch` Python score no longer read other worktrees as part of the checkout. Neither do the `/ship-check` greps.
+- `lifecycle.py finish` removes finished registered lanes, including squash-merged ones that `gh` confirms; it keeps a branch that another worktree holds instead of failing.
 
 **Guard gaps closed**
 - Abbreviated `--no-verify` is denied. `git push --force`, remote branch deletion, `git add --force` of secret names or broad paths, and a `switch`/`checkout` that brings in different guard files now ask.

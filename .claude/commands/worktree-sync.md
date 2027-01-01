@@ -40,7 +40,7 @@ python3 $L check .claude/worktrees/<name> handoff.json   # {"head": "<sha>", "co
 python3 $L status && python3 $L cleanup --apply    # after the merge; no --force, no branch deletion; unsure means keep
 ```
 
-A squash-merged lane is reported, not removed: a person removes it with `git worktree remove` after checking its PR.
+`lifecycle.py finish <pr>` runs the same cleanup after a merge. A squash-merged lane is removed only when `gh` confirms a merged PR of its branch contains its head and its handoff passed `check`. Worktrees that were never registered (including Claude Code's own) are left alone.
 
 One task, or tasks done one after another, need no lane: use a feature branch in this checkout.
 
@@ -62,11 +62,13 @@ repo_root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 git -C "$repo_root" check-ignore -q .claude/worktrees/x && gh pr list --json headRefName --jq '.[].headRefName' | while read -r branch; do
   safe_name="${branch//\//-}"
   branch_path="$repo_root/.claude/worktrees/$safe_name"
-  if git worktree list --porcelain | grep -qxF "branch refs/heads/$branch"; then
+  if [[ "$branch" == -* ]]; then
+    echo "Skipping a branch name that reads as an option: $branch"
+  elif git worktree list --porcelain | grep -qxF "branch refs/heads/$branch"; then
     echo "Already checked out: $branch (skipping)"
   elif [ ! -d "$branch_path" ]; then
     echo "Creating worktree: $branch → $branch_path"
-    git fetch origin "$branch" 2>/dev/null || true
+    git fetch origin "refs/heads/$branch" 2>/dev/null || true
     git worktree add "$branch_path" "$branch"
   else
     echo "Already exists: $branch_path (skipping)"
@@ -89,9 +91,9 @@ repo_root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 safe_branch="${branch_name//\//-}"
 worktree_path="$repo_root/.claude/worktrees/$safe_branch"
 
-python3 .claude/scripts/check-worktree-isolation.py --propose-branch "$branch_name" --propose-path "$worktree_path"
-# only if that exited 0:
-if ! git -C "$repo_root" check-ignore -q .claude/worktrees/x; then
+if ! python3 .claude/scripts/check-worktree-isolation.py --propose-branch "$branch_name" --propose-path "$worktree_path"; then
+  echo "STOP: collision reported above."
+elif ! git -C "$repo_root" check-ignore -q .claude/worktrees/x; then
   echo "STOP: add /.claude/worktrees/ to .gitignore first (ask the human)."
 elif git worktree add -b "$branch_name" "$worktree_path"; then
   echo "Worktree created at: $worktree_path"

@@ -441,6 +441,18 @@ def auto_merge(root: Path, number: int, sha: str, proof=evidence, coverage=None,
     return f"AUTO-MERGED PR #{number} at {head} into {target}; now run `finish {number}`"
 
 
+def clean_lanes(root: Path, base: str) -> list[str]:
+    """Remove finished lane worktrees after a merge. lanes.py keeps anything unsure; a failure here is only reported,
+    because the merge is already reconciled."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "next-issue" / "scripts"))
+    try:
+        import lanes  # noqa: PLC0415 - optional part of the kit
+
+        return [f"lanes: {line}" for line in lanes.cleanup(root, base, True) if line != "no registered lane"]
+    except Exception as exc:  # noqa: BLE001 - reported, never hidden
+        return [f"lanes NOT cleaned: {type(exc).__name__}: {exc}"]
+
+
 def finish(root: Path, number: int) -> str:
     pr = pr_view(root, number)
     need(pr["state"] == "MERGED" and pr.get("mergeCommit"), f"PR #{number} is {pr['state']}, not merged; nothing was changed")
@@ -454,9 +466,13 @@ def finish(root: Path, number: int) -> str:
     sync(root)
     run(root, "git", "merge-base", "--is-ancestor", pr["mergeCommit"]["oid"], "HEAD")
     lines = [f"PR #{number} is merged and {pr['baseRefName']} is synchronized"]
+    lines += clean_lanes(root, pr["baseRefName"])  # first: a branch held by a worktree cannot be deleted
     branch = pr["headRefName"]
     tip = run(root, "git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", ok=(0, 1))
-    if tip == pr["headRefOid"]:  # every local commit went through the PR (also true after a squash)
+    held_by_worktree = f"branch refs/heads/{branch}" in run(root, "git", "worktree", "list", "--porcelain").splitlines()
+    if tip and held_by_worktree:
+        lines.append(f"local branch {branch} KEPT: a worktree has it checked out")
+    elif tip == pr["headRefOid"]:  # every local commit went through the PR (also true after a squash)
         run(root, "git", "branch", "--quiet", "-D", branch)
         lines.append(f"local branch {branch} deleted")
     elif tip:
@@ -779,6 +795,41 @@ def selftest() -> int:
         true("still on the next branch", git(one, "branch", "--show-current") == "feature/8-next-thing")
         check("release drops the claim", call(one, "release", "8"), 0, "released #8")
         true("claim removed after release", not git(one, "ls-remote", "origin", "refs/claims/issue-8"))
+
+        done = one / ".claude" / "worktrees" / "done"
+        with (one / ".git" / "info" / "exclude").open("a", encoding="utf-8") as handle:
+            handle.write("/.claude/worktrees/\n")  # as the kit's .gitignore does; else the lane is uncommitted work
+        git(one, "fetch", "-q", "origin")
+        git(one, "worktree", "add", "-q", "-b", "lane-done", str(done), "origin/develop")
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "next-issue" / "scripts"))
+        import lanes  # noqa: PLC0415
+        lanes.register(one, str(done), ["src/"])
+        (done / "src").mkdir(exist_ok=True)
+        work = commit(done, "src/lane.txt")
+        lanes.check(one, str(done), {"head": work, "commits": [work], "files": ["src/lane.txt"]})
+        git(done, "push", "-q", "origin", "lane-done:develop")
+        check("finish removes a finished lane worktree", call(one, "finish", "3"), 0, "lanes: removed")
+        true("the lane folder is gone and its branch is kept",
+             not done.exists() and bool(git(one, "branch", "--list", "lane-done")))
+        squashed = one / ".claude" / "worktrees" / "squashed"
+        git(one, "worktree", "add", "-q", "-b", "lane-squashed", str(squashed), "origin/develop")
+        lanes.register(one, str(squashed), ["docs/"])
+        (squashed / "docs").mkdir(exist_ok=True)
+        tip = commit(squashed, "docs/squashed.txt")  # never pushed to develop: only a merged PR can vouch for it
+        lanes.check(one, str(squashed), {"head": tip, "commits": [tip], "files": ["docs/squashed.txt"]})
+        (box / "merged.json").write_text(json.dumps([{"number": 5, "headRefOid": "0" * 40}]))
+        check("a merged PR of other commits keeps the lane", call(one, "finish", "3"), 0, "no merged PR")
+        true("the lane is still there", squashed.is_dir())
+        (box / "merged.json").write_text(json.dumps([{"number": 5, "headRefOid": tip}]))
+        check("finish removes a squash-merged lane", call(one, "finish", "3"), 0, "lanes: removed")
+        true("the squashed lane folder is gone", not squashed.exists())
+        (box / "merged.json").unlink()
+
+        git(one, "switch", "-q", "--detach")
+        held_lane = one / ".claude" / "worktrees" / "held"
+        git(one, "worktree", "add", "-q", "-b", "feature/7-add-thing", str(held_lane), pr["headRefOid"])
+        check("finish keeps a branch another worktree holds", call(one, "finish", "3"), 0, "a worktree has it checked out")
+        true("the held worktree is untouched", held_lane.is_dir())
     finally:
         os.environ.clear()
         os.environ.update(saved)

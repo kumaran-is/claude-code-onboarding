@@ -91,9 +91,12 @@ worktree_path="$repo_root/.claude/worktrees/$safe_branch"
 
 python3 .claude/scripts/check-worktree-isolation.py --propose-branch "$branch_name" --propose-path "$worktree_path"
 # only if that exited 0:
-git -C "$repo_root" check-ignore -q .claude/worktrees/x && git worktree add -b "$branch_name" "$worktree_path"
-echo "Worktree created at: $worktree_path"
-echo "Open this directory in a separate editor window to work in parallel."
+if ! git -C "$repo_root" check-ignore -q .claude/worktrees/x; then
+  echo "STOP: add /.claude/worktrees/ to .gitignore first (ask the human)."
+elif git worktree add -b "$branch_name" "$worktree_path"; then
+  echo "Worktree created at: $worktree_path"
+  echo "Open this directory in a separate editor window to work in parallel."
+fi
 git worktree list
 ```
 

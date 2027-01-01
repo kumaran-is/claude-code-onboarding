@@ -108,7 +108,9 @@ def files(root, patterns):
 def all_files(root):
     # os.walk, not glob("**"): glob skips dot-directories, so .claude/ (every skill, agent and rule) was never scanned
     for d, dirs, fs in os.walk(root):
-        dirs[:] = [x for x in dirs if x not in (".git", "node_modules")]
+        # .claude/worktrees/ holds other checkouts of this repository: each is linted as its own root
+        dirs[:] = [x for x in dirs if x not in (".git", "node_modules")
+                   and not (x == "worktrees" and os.path.basename(d) == ".claude")]
         for name in fs:
             yield os.path.join(d, name)
 
@@ -287,6 +289,10 @@ def selftest():
         print(f"  {'ok  ' if hits else 'FAIL'} detects R9 exclusive Maestro-only policy")
         fail += (not hits)
         os.remove(os.path.join(t, "docs/r9-exclusive.md"))
+        w(".claude/worktrees/lane/docs/guide.md", "Test the app on the iOS simulator using Chrome DevTools MCP\n")
+        hits = [h for h in lint(t) if ".claude/worktrees/" in h]
+        print(f"  {'ok  ' if not hits else 'FAIL'} a lane under .claude/worktrees is not linted as part of this checkout")
+        fail += bool(hits)
         w("docs/r9-ok.md", "Flutter native Android/iOS E2E uses Maestro as the primary deterministic framework. Mobile Next MCP and Mobilewright provide complementary native mobile automation. Browser automation is not a substitute for native Flutter testing.\n")
         hits = [h for h in lint(t) if "r9-ok.md" in h]
         print(f"  {'ok  ' if not hits else 'FAIL'} allows Maestro-primary complementary policy" + (f": {hits}" if hits else ""))

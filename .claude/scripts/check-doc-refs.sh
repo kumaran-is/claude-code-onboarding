@@ -127,7 +127,9 @@ def scan_sources(root):
     problems = []
     tracked = set(out.stdout.splitlines())
     # a copy of .claude/ also carries gitignored files (git ls-files skips them): walk what an install would copy
-    for dirpath, _, names in os.walk(os.path.join(root, ".claude")):
+    for dirpath, dirnames, names in os.walk(os.path.join(root, ".claude")):
+        if dirpath == os.path.join(root, ".claude") and "worktrees" in dirnames:
+            dirnames.remove("worktrees")  # other checkouts of this repository, never installed from this one
         for fn in names:
             tracked.add(os.path.relpath(os.path.join(dirpath, fn), root))
     for rel in sorted(tracked):
@@ -247,6 +249,15 @@ def selftest():
         print(f"  {'ok  ' if ok else 'FAIL'} positive S2: a gitignored file inside .claude/ and a hyphen spelling are caught")
         fail |= not ok
         os.remove(os.path.join(tmp, ".claude/temp/ignored.md"))
+        write(".claude/worktrees/lane/leak.md", leak)
+        write(".gitignore", ".claude/temp/\n.claude/worktrees/\n")
+        buf4 = io.StringIO()
+        with contextlib.redirect_stdout(buf4):
+            run(tmp)
+        ok = ".claude/worktrees/" not in buf4.getvalue()
+        print(f"  {'ok  ' if ok else 'FAIL'} negative: a lane under .claude/worktrees is not part of this checkout")
+        fail |= not ok
+        os.remove(os.path.join(tmp, ".claude/worktrees/lane/leak.md"))
         os.remove(os.path.join(tmp, ".claude/skills/demo/leak.md"))
         os.remove(os.path.join(tmp, ".claude/scripts/shipped" + "/ui_design" + "_prompt_principles.md"))
         sec_leak = "See Enterprise" + " AI Security Principles v1.2.0.\n"

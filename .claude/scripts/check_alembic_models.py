@@ -54,9 +54,14 @@ def upgrade_body(text: str) -> str:
     return m.group(1) if m else ""
 
 
+def skipped(parts: tuple[str, ...]) -> bool:
+    """Build and test folders, and `.claude/worktrees/` (other checkouts of this repository)."""
+    return bool(set(parts) & SKIP_DIRS) or (".claude", "worktrees") in zip(parts, parts[1:])
+
+
 def find_versions(root: Path) -> Path | None:
     for cand in sorted(root.rglob("versions")):
-        if cand.is_dir() and (cand.parent / "env.py").is_file() and not set(cand.relative_to(root).parts) & SKIP_DIRS:
+        if cand.is_dir() and (cand.parent / "env.py").is_file() and not skipped(cand.relative_to(root).parts):
             return cand
     return None
 
@@ -68,7 +73,7 @@ def check(root: Path, versions: Path | None) -> tuple[int, list[str]]:
     models: dict[str, str] = {}
     for p in root.rglob("*.py"):
         rel = p.relative_to(root)
-        if set(rel.parts[:-1]) & SKIP_DIRS or versions in p.parents:
+        if skipped(rel.parts[:-1]) or versions in p.parents:
             continue
         for m in TABLENAME_RE.finditer(p.read_text(encoding="utf-8", errors="replace")):
             models.setdefault(m.group(1), f"{rel}")
@@ -127,6 +132,12 @@ def selftest() -> int:
         (root / "tests").mkdir()
         (root / "tests" / "fixtures.py").write_text("class T(Base):\n    __tablename__ = 'only_in_tests'\n")
         ok("only_in_tests" not in "\n".join(check(root, None)[1]), "test-only models are ignored")
+        lane = root / ".claude" / "worktrees" / "lane"
+        (lane / "alembic" / "versions").mkdir(parents=True)
+        (lane / "alembic" / "env.py").write_text("")
+        (lane / "model.py").write_text("class L(Base):\n    __tablename__ = 'only_in_a_lane'\n")
+        ok(find_versions(root) == root / "alembic" / "versions" and "only_in_a_lane" not in "\n".join(check(root, None)[1]),
+           "a lane under .claude/worktrees is not this checkout")
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         (root / "models.py").write_text("class A(Base):\n    __tablename__ = 'events'\n")

@@ -21,6 +21,10 @@ Follow README "Upgrade, roll back, uninstall". New since the last entry: `auto_m
 **Fewer approval prompts for routine work**
 - Editing the path-scoped stack rules (`flutter-engineering`, `genui-a2ui`, `polyglot-monorepo`, `python-backend`, `typescript-node-backend`, `web-frontend`) and the scripts of skills that no hook, gate or workflow uses no longer asks. Security and process rules, new rule files and all of `.claude/scripts/` still do.
 
+**Worktrees in one place**
+- `/worktree-sync` creates worktrees under `.claude/worktrees/` (ignored by git), not beside the repository, so Claude Code can enter them without an approval prompt. Existing projects add `/.claude/worktrees/` to `.gitignore`; existing sibling worktrees keep working.
+- The testing-tool lint, verification stack detection, Alembic parity, doc references, UX traceability, monorepo discovery and the `/autoresearch` Python score no longer read other worktrees as part of the checkout. The `/ship-check` greps still do (follow-up).
+
 **Guard gaps closed**
 - Abbreviated `--no-verify` is denied. `git push --force`, remote branch deletion, `git add --force` of secret names or broad paths, and a `switch`/`checkout` that brings in different guard files now ask.
 - Linked worktrees use the same tiers as the main checkout: guard files in a worktree outside the project now ask, and ordinary files under `.claude/worktrees/` no longer do.

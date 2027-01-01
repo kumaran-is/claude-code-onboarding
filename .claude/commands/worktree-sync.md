@@ -1,5 +1,5 @@
 ---
-description: "Sync git worktrees for all open PRs so each branch has its own directory for parallel work without stashing. Usage: /worktree-sync [--new <branch>] (default: sync all open PRs to sibling directories). Optional isolation — not mandatory."
+description: "Sync git worktrees for all open PRs so each branch has its own directory for parallel work without stashing. Usage: /worktree-sync [--new <branch>] (default: sync all open PRs under .claude/worktrees/). Optional isolation — not mandatory."
 argument-hint: "[--new <branch>]"
 ---
 
@@ -23,16 +23,24 @@ python3 .claude/scripts/check-worktree-isolation.py --propose-branch <branch>
 
 Exit 1 means a branch-name, directory, or overlapping-file collision. Stop. Do not create the worktree. Multiple agents must not edit the same files in parallel without an explicit human coordination note.
 
+## Location
+
+Every worktree goes in `.claude/worktrees/<name>`, one level deep: Claude Code's own location (`--worktree`, `isolation: "worktree"`). Claude Code asks before entering a worktree anywhere else and no "don't ask again" rule covers that, so a Remote Control session stops until someone answers. Switch a session into one with `EnterWorktree` and its `path`. Open a lane's PR from a session inside that lane: review evidence is judged for the session's project, not for the folder a command `cd`s into.
+
+The main checkout must ignore the folder, or it counts as uncommitted work there and blocks `/next`. Steps 2 and 3 test that first; if it fails, ask the human to add `/.claude/worktrees/` to `.gitignore`.
+
 ## Lanes for parallel workers
 
 A lane created for a concurrent worker is registered before work starts, and only registered lanes are ever cleaned up:
 
 ```bash
 L=.claude/skills/next-issue/scripts/lanes.py
-python3 $L register ../<repo>-<branch> --scope src/orders/,tests/orders/   # records branch, start SHA, owned paths; cleanup needs a passing check
-python3 $L check ../<repo>-<branch> handoff.json   # {"head": "<sha>", "commits": [...], "files": [...]} against Git
-python3 $L status && python3 $L cleanup --apply    # no --force, no branch deletion; unsure means keep
+python3 $L register .claude/worktrees/<name> --scope src/orders/,tests/orders/   # records branch, start SHA, owned paths; cleanup needs a passing check
+python3 $L check .claude/worktrees/<name> handoff.json   # {"head": "<sha>", "commits": [...], "files": [...]} against Git
+python3 $L status && python3 $L cleanup --apply    # after the merge; no --force, no branch deletion; unsure means keep
 ```
+
+A squash-merged lane is reported, not removed: a person removes it with `git worktree remove` after checking its PR.
 
 One task, or tasks done one after another, need no lane: use a feature branch in this checkout.
 
@@ -47,14 +55,16 @@ Otherwise: run Step 2 (sync all open PRs).
 # Verify GitHub CLI auth
 gh auth status
 
-# Lanes are siblings of the repository: a folder inside it shows up as uncommitted work and blocks `/next`.
-repo_root=$(git rev-parse --show-toplevel)
+# The main checkout, also when run from inside a worktree: worktrees are never nested.
+repo_root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 
 # Create a worktree for each open PR branch
-gh pr list --json headRefName --jq '.[].headRefName' | while read branch; do
+git -C "$repo_root" check-ignore -q .claude/worktrees/x && gh pr list --json headRefName --jq '.[].headRefName' | while read -r branch; do
   safe_name="${branch//\//-}"
-  branch_path="$(dirname "$repo_root")/$(basename "$repo_root")-$safe_name"
-  if [ ! -d "$branch_path" ]; then
+  branch_path="$repo_root/.claude/worktrees/$safe_name"
+  if git worktree list --porcelain | grep -qxF "branch refs/heads/$branch"; then
+    echo "Already checked out: $branch (skipping)"
+  elif [ ! -d "$branch_path" ]; then
     echo "Creating worktree: $branch → $branch_path"
     git fetch origin "$branch" 2>/dev/null || true
     git worktree add "$branch_path" "$branch"
@@ -66,7 +76,7 @@ done
 git worktree list
 ```
 
-After sync: open each `../<repo>-<branch>/` in a separate terminal or editor window. Each directory is a full independent working copy sharing the same `.git` object store.
+After sync: open each `.claude/worktrees/<name>/` in a separate terminal or editor window. Each directory is a full independent working copy sharing the same `.git` object store.
 
 ## Step 3 — Create New Branch + Worktree
 
@@ -75,14 +85,13 @@ Use when starting a new feature branch and wanting an isolated working directory
 ```bash
 # branch_name comes from --new argument (e.g. --new feature/auth)
 branch_name="<extract branch name from $ARGUMENTS after --new>"
-repo_root=$(git rev-parse --show-toplevel)
-parent_dir=$(dirname "$repo_root")
+repo_root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 safe_branch="${branch_name//\//-}"
-worktree_path="$parent_dir/$(basename "$repo_root")-$safe_branch"
+worktree_path="$repo_root/.claude/worktrees/$safe_branch"
 
 python3 .claude/scripts/check-worktree-isolation.py --propose-branch "$branch_name" --propose-path "$worktree_path"
 # only if that exited 0:
-git worktree add -b "$branch_name" "$worktree_path"
+git -C "$repo_root" check-ignore -q .claude/worktrees/x && git worktree add -b "$branch_name" "$worktree_path"
 echo "Worktree created at: $worktree_path"
 echo "Open this directory in a separate editor window to work in parallel."
 git worktree list

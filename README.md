@@ -211,7 +211,7 @@ chmod +x your-project/.git/hooks/pre-commit
 **6. Tidy up**
 
 - Delete skills, agents and commands you will not use.
-- Add `.qa-sessions/` and `.checkpoints.log` to `.gitignore`.
+- Add `.qa-sessions/`, `.checkpoints.log` and `/.claude/worktrees/` to `.gitignore`.
 - Integration branch not `develop` or your default? Set `{"integration_branch": "trunk"}` in `.claude/lifecycle.json` (also `merge_method`, `require_security_signoff`).
 
 **Done. No more manual steps.** Agents now maintain the kit. They ask your approval before changing settings, hooks, scripts, rules, MCP trust, `CLAUDE.md` or gate files, or granting permissions or weakening a check. Headless runs cannot approve.

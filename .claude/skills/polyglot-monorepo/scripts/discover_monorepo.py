@@ -208,6 +208,8 @@ def nx_cache_unsafe_targets(root: Path) -> list[str]:
     for path in candidates:
         if "node_modules" in path.parts or ".git" in path.parts:
             continue
+        if path.relative_to(root).parts[:2] == (".claude", "worktrees"):  # other checkouts of this repository
+            continue
         if path.is_file() and path.stat().st_size < 2_000_000:
             blobs.append(read(path))
     joined = "\n".join(blobs)

@@ -217,7 +217,7 @@ def mobile_rows(root: Path) -> tuple[int, list[str]]:
         return 0, ["table file missing"]
     names: dict[str, Path] = {}
     for f in (root / ".claude").rglob("*"):
-        if f.is_file():
+        if f.is_file() and f.relative_to(root / ".claude").parts[0] != "worktrees":  # a lane copy owns nothing
             names.setdefault(f.name, f)
     rows = [ln for ln in path.read_text(encoding="utf-8").splitlines() if re.match(r"^\| \d+ \|", ln)]
     bad: list[str] = []

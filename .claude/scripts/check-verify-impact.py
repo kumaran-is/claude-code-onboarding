@@ -203,10 +203,16 @@ def parse_path_deps(pubspec: Path, root: Path) -> list[Path] | None:
     return out
 
 
+def kept(dirpath: str, dirnames: list[str], skip: set[str]) -> list[str]:
+    """Folders to walk into. `.claude/worktrees/` holds other checkouts of this repository, never part of this one."""
+    inside = os.path.basename(dirpath) == ".claude"
+    return [d for d in dirnames if d not in skip and not (inside and d == "worktrees")]
+
+
 def flutter_packages(root: Path) -> list[Path]:
     found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", ".dart_tool", "build", ".venv"}]
+        dirnames[:] = kept(dirpath, dirnames, {".git", "node_modules", ".dart_tool", "build", ".venv"})
         if "pubspec.yaml" in filenames:
             pub = Path(dirpath, "pubspec.yaml")
             try:
@@ -322,7 +328,7 @@ def fan_out_openapi(root: Path, files: list[str]) -> list[str]:
     if not any(classify_file(f) == "openapi" or "openapi" in f.lower() for f in files):
         return extra
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in {".git", "node_modules", ".dart_tool", "build"}]
+        dirnames[:] = kept(dirpath, dirnames, {".git", "node_modules", ".dart_tool", "build"})
         for fn in filenames:
             if fn in {"schema.d.ts", "api.ts", "openapi.ts"} or fn.endswith(".client.ts"):
                 extra.append(str(Path(dirpath, fn).relative_to(root)))
@@ -351,7 +357,7 @@ def ts_consumers(root: Path, files: list[str]) -> tuple[set[str], list[str]]:
     packages: dict[Path, tuple[str, set[str]]] = {}
     unreadable: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_WALK]
+        dirnames[:] = kept(dirpath, dirnames, SKIP_WALK)
         if "package.json" not in filenames:
             continue
         here = Path(dirpath)
@@ -645,7 +651,7 @@ def detect_present_stacks(root: Path) -> list[str]:
     found: set[str] = set()
     skip_dirs = {".git", "node_modules", ".dart_tool", "build", ".venv", "target", "dist"}
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+        dirnames[:] = kept(dirpath, dirnames, skip_dirs)
         names = set(filenames)
         if "pom.xml" in names:
             found.add("java")
@@ -716,6 +722,16 @@ def selftest() -> int:
         else:
             fail += 1
             print(f"  FAIL {name} {detail}")
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        lane = tmp / ".claude" / "worktrees" / "lane" / "app"
+        lane.mkdir(parents=True)
+        (lane / "pubspec.yaml").write_text("name: x\nflutter:\n  sdk: flutter\n", encoding="utf-8")
+        (tmp / "pom.xml").write_text("<project/>\n", encoding="utf-8")
+        check("negative-lane-worktree-adds-no-stack",
+              detect_present_stacks(tmp) == ["java"] and flutter_packages(tmp) == [], str(detect_present_stacks(tmp)))
+        check("positive-scan-from-inside-a-lane-sees-its-files", detect_present_stacks(lane.parent) == ["flutter"])
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)

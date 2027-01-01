@@ -16,6 +16,8 @@ Thumbs.db
 *.env
 
 # Claude Code
+# Linked worktrees (parallel lanes, native isolation): checkouts of this repository, never content of it
+/.claude/worktrees/
 .claude/settings.local.json
 .claude/settings.local.json.bak*
 .claude/temp/

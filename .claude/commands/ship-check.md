@@ -93,16 +93,16 @@ grep -rn \
   -e "PRIVATE_KEY" \
   --include="*.java" --include="*.ts" --include="*.py" --include="*.dart" \
   --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=build --exclude-dir=target \
-  . 2>/dev/null | grep -v ".example" | grep -v "_test\." | head -20
+  . 2>/dev/null | grep -vE '^(\./)?\.claude/worktrees/' | grep -v ".example" | grep -v "_test\." | head -20
 
 # console.log in TypeScript (should use NestJS Logger, pino in Node/MCP servers, or Angular ErrorHandler)
 grep -rn "console\.log\b\|console\.debug\b" \
   --include="*.ts" \
   --exclude-dir=node_modules --exclude-dir=dist \
-  . 2>/dev/null | grep -v "// allowed" | head -10
+  . 2>/dev/null | grep -vE '^(\./)?\.claude/worktrees/' | grep -v "// allowed" | head -10
 
 # print() in Python (should use structured logger)
-grep -rn "^\s*print(" --include="*.py" . 2>/dev/null | head -10
+grep -rn "^\s*print(" --include="*.py" . 2>/dev/null | grep -vE '^(\./)?\.claude/worktrees/' | head -10
 
 # TODO / FIXME in files changed since last commit
 git diff --name-only HEAD~1 2>/dev/null | xargs grep -lnE "TODO|FIXME|HACK|XXX" 2>/dev/null | head -10
@@ -127,12 +127,12 @@ git diff --name-only HEAD~5 2>/dev/null | grep -E "CHANGELOG|README|docs/" | hea
 grep -rn "localhost\|127\.0\.0\.1" \
   --include="*.properties" --include="*.yml" --include="*.yaml" \
   --exclude-dir=.git . 2>/dev/null \
-  | grep -v "test\|dev\|local\|example" | head -10
+  | grep -vE '^(\./)?\.claude/worktrees/' | grep -v "test\|dev\|local\|example" | head -10
 
 # Debug flags
 grep -rn "DEBUG\s*=\s*true\|NODE_ENV\s*=\s*development" \
   --include="*.env*" --include="*.properties" \
-  --exclude-dir=.git . 2>/dev/null | head -5
+  --exclude-dir=.git . 2>/dev/null | grep -vE '^(\./)?\.claude/worktrees/' | head -5
 ```
 
 ## Step 5 — Render Ship Readiness Report

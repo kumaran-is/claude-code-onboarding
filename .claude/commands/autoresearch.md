@@ -68,8 +68,8 @@ echo "Angular console.log: $ANGULAR_CONSOLE"
 
 **If `$METRIC` is `python` or `all`:**
 ```bash
-PYTHON_TODOS=$(grep -r "TODO\|FIXME\|type: ignore" . --include="*.py" --exclude-dir=worktrees 2>/dev/null | wc -l | tr -d ' ' || echo 0)
-PYTHON_BARE_EXCEPT=$(grep -r "except:" . --include="*.py" --exclude-dir=worktrees 2>/dev/null | wc -l | tr -d ' ' || echo 0)
+PYTHON_TODOS=$(grep -r "TODO\|FIXME\|type: ignore" . --include="*.py" 2>/dev/null | grep -vE '^(\./)?\.claude/worktrees/' | wc -l | tr -d ' ' || echo 0)
+PYTHON_BARE_EXCEPT=$(grep -r "except:" . --include="*.py" 2>/dev/null | grep -vE '^(\./)?\.claude/worktrees/' | wc -l | tr -d ' ' || echo 0)
 echo "Python TODOs/type:ignore: $PYTHON_TODOS"
 echo "Python bare except: $PYTHON_BARE_EXCEPT"
 ```

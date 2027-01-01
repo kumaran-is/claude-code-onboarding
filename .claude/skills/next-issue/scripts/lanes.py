@@ -9,9 +9,12 @@
 
 Only worktrees registered here are ever removed, with `git worktree remove` and no --force. A lane stays when it is
 locked, has uncommitted or untracked files, has ignored files a tool cannot rebuild (.env, local data), has a process
-working in it (or that cannot be checked), or has commits that are not in origin/<base>. Branches are never deleted.
-A squash-merged lane is reported for a person: its commits are not in the base. Optional: without lanes, nothing here
-runs. Records live in the repository's common Git directory.
+working in it (or that cannot be checked), or has commits that are neither in origin/<base> nor in a merged PR of its
+branch (a squash merge; asked through `gh`, and kept when that cannot be answered). Branches are never deleted.
+`lifecycle.py finish` runs the cleanup after a merge. Optional: without lanes, nothing here runs. Records live in the
+repository's common Git directory.
+
+Lanes belong in `.claude/worktrees/<name>`, where Claude Code can enter and edit them without asking.
 """
 
 from __future__ import annotations
@@ -33,7 +36,8 @@ REBUILT = frozenset({"__pycache__", ".dart_tool", "build", "node_modules", ".ven
 
 
 OUTPUT = frozenset({"build", "dist", "target", "coverage"})  # package caches ship sample keys; outputs should not
-SECRETS = (".env*", "*.keystore", "*.jks", "*.pem", "*.key", "*.p12")
+SECRETS = (".env*", "*.keystore", "*.jks", "*.pem", "*.key", "*.p12", "*.sqlite", "*.sqlite3", "*.db",
+           "*service-account*.json", "*credentials*.json")
 
 
 class Refused(Exception):
@@ -148,10 +152,25 @@ def in_use(path: str) -> bool:
         return True
     done = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], capture_output=True, text=True, timeout=30)
     names = [line[1:] for line in done.stdout.splitlines() if line.startswith("n")]
+    if not path.isascii() and any("\\x" in n for n in names):
+        return True  # lsof escaped non-ASCII names (C locale), so they cannot be compared
     return not names or any(n == path or n.startswith(path + os.sep) for n in names)
 
 
-def keep_reason(root: Path, lane: str, info: dict | None, base: str, busy: Callable[[str], bool]) -> str:
+def in_merged_pr(root: Path, branch: str, base: str, tip: str) -> bool:
+    """True only when a merged PR of `branch` contains `tip`; any doubt, including no `gh`, is False."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+    import lifecycle  # noqa: PLC0415 - one owner of what "merged" means
+
+    try:
+        return lifecycle.merged_pr_for(root, branch, base, tip) is not None
+    except (lifecycle.Refused, ValueError, KeyError, TypeError) as exc:
+        print(f"lanes: merge state of {branch} is unknown: {exc}", file=sys.stderr)
+        return False
+
+
+def keep_reason(root: Path, lane: str, info: dict | None, base: str, busy: Callable[[str], bool],
+                merged: Callable[[Path, str, str, str], bool] = in_merged_pr) -> str:
     if info is None or not Path(lane).is_dir():
         return "gone"
     if info["main"]:
@@ -159,35 +178,53 @@ def keep_reason(root: Path, lane: str, info: dict | None, base: str, busy: Calla
     if "locked" in info:
         return "locked"
     where = Path(lane)
+    # The network question comes first, so that every local check below sees the lane as it is at removal time.
+    unmerged = ""
+    remote = f"refs/remotes/origin/{base}"
+    if git(root, "rev-parse", "--verify", "--quiet", remote, ok=(0, 1)).returncode:
+        unmerged = f"origin/{base} is unknown"
+    elif git(where, "merge-base", "--is-ancestor", "HEAD", remote, ok=(0, 1)).returncode:
+        branch = info.get("branch", "").removeprefix("refs/heads/")
+        if not (branch and merged(root, branch, base, info["HEAD"])):
+            unmerged = f"commits not in origin/{base} and no merged PR of this branch contains them"
     if git(where, "status", "--porcelain", "-uall").stdout.strip():
         return "uncommitted or untracked files"
+    # `status` and `worktree remove` are both blind to edits of skip-worktree (S) and assume-unchanged (lowercase) files
+    hidden = [entry[2:] for entry in git(where, "ls-files", "-v", "-z").stdout.split("\0")
+              if entry and (entry[0] == "S" or entry[0].islower()) and os.path.lexists(where / entry[2:])]
+    if hidden:
+        return f"files git status cannot see changes in (skip-worktree or assume-unchanged): {', '.join(hidden[:4])}"
     ignored = git(where, "ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z").stdout.split("\0")
     # only a whole ignored folder a tool rebuilds: a file inside a tracked build/ folder is someone's
     personal = [n for n in ignored if n and not (n.endswith("/") and n.rstrip("/").rsplit("/", 1)[-1] in REBUILT)]
-    for name in ignored:  # a whole build folder is rebuilt, but a key or env file parked in one is not
+    for name in ignored:  # a whole build folder is rebuilt, but a key, env or data file parked in one is not
         folder = where / name
-        if name.endswith("/") and folder.name in OUTPUT and any(
-                found for pattern in SECRETS for found in folder.rglob(pattern)):
-            personal.append(f"{name} (holds an env or key file)")
+        if not name.endswith("/") or folder.name not in REBUILT:
+            continue
+        if any(folder.glob(".env*")) or (folder.name in OUTPUT and any(
+                found for pattern in SECRETS for found in folder.rglob(pattern))):
+            personal.append(f"{name} (holds an env, data or key file)")
     if personal:
         return f"ignored files nothing rebuilds: {', '.join(personal[:4])}"
     if busy(lane):
         return "a process works in it, or that cannot be checked"
-    remote = f"refs/remotes/origin/{base}"
-    if git(root, "rev-parse", "--verify", "--quiet", remote, ok=(0, 1)).returncode:
-        return f"origin/{base} is unknown"
-    if git(where, "merge-base", "--is-ancestor", "HEAD", remote, ok=(0, 1)).returncode:
-        return f"commits not in origin/{base} (if it was squash-merged, a person removes it)"
-    return ""
+    if not unmerged and git(where, "rev-parse", "HEAD").stdout.strip() != info["HEAD"]:
+        return "HEAD moved while it was being checked"
+    return unmerged
 
 
-def cleanup(root: Path, base: str, apply: bool, busy: Callable[[str], bool] = in_use) -> list[str]:
+def cleanup(root: Path, base: str, apply: bool, busy: Callable[[str], bool] = in_use,
+            merged: Callable[[Path, str, str, str], bool] = in_merged_pr) -> list[str]:
     report = []
     with registry(root, write=apply) as data:
         trees = worktrees(root)
         for lane, rec in list(data.items()):
             info = trees.get(lane)
-            why = keep_reason(root, lane, info, base, busy)
+            try:
+                why = keep_reason(root, lane, info, base, busy, merged)
+            except (Refused, OSError, subprocess.SubprocessError) as exc:  # one broken lane must not hide the others
+                report.append(f"keep {lane}: could not be inspected: {exc}")
+                continue
             if info and why != "gone" and info.get("branch", "").removeprefix("refs/heads/") != rec["branch"]:
                 why = "another branch is checked out there than the one registered"
             if info and not why and info.get("HEAD") != rec.get("checked"):
@@ -199,9 +236,13 @@ def cleanup(root: Path, base: str, apply: bool, busy: Callable[[str], bool] = in
             elif why:
                 report.append(f"keep {lane}: {why}")
             elif apply:
-                git(root, "worktree", "remove", lane)  # no --force: git refuses what it considers dirty
+                try:
+                    git(root, "worktree", "remove", lane)  # no --force: git refuses what it considers dirty
+                except (Refused, subprocess.SubprocessError) as exc:  # one stuck lane must not hide the others
+                    report.append(f"keep {lane}: removal failed: {exc}")
+                    continue
                 del data[lane]
-                report.append(f"removed {lane} (branch {rec['branch'] or '(detached)'} kept)")
+                report.append(f"removed {lane} (branch {rec['branch'] or '(detached)'}: not deleted by lanes)")
             else:
                 report.append(f"removable {lane}")
     return report or ["no registered lane"]
@@ -283,8 +324,9 @@ def selftest() -> int:
         refused(lambda: register(root, str(two), ["src/"]), "an overlapping scope serializes")
         register(root, str(two), ["src/b/"])
 
-        def run(lane: Path) -> str:
-            return next(line for line in cleanup(root, "develop", False, lambda _p: False) if f" {lane}" in line)
+        def run(lane: Path, merged: bool = False) -> str:
+            report = cleanup(root, "develop", False, lambda _p: False, lambda *_a: merged)
+            return next(line for line in report if f" {lane}" in line)
 
         ok("no accepted handoff" in run(one), "a new lane is not removed")
         head = commit(one, "src/a/x.txt")
@@ -298,6 +340,13 @@ def selftest() -> int:
                "files": ["src/a/x.txt", "src/b/y.txt"]})), "a change outside the scope is rejected")
         ok(check(root, str(box / "none"), good) != [], "an unregistered lane has no trusted start")
         ok("not in origin/develop" in run(one), "unmerged commits keep the lane")
+        ok("no accepted handoff" in run(one, merged=True), "a merged PR alone does not finish an unchecked lane")
+        with registry(root, write=True) as data:
+            data[str(one)]["checked"] = stray
+        ok(run(one, merged=True).startswith("removable"), "a squash-merged, checked lane is removable")
+        with registry(root, write=True) as data:
+            del data[str(one)]["checked"]
+        ok(not in_merged_pr(root, "a", "develop", stray), "no answer from gh means not merged")
         ok(not within("src/a-legacy/f", "src/a"), "a sibling folder is outside the scope")
         git(root, "update-ref", "refs/remotes/origin/develop", stray)
         ok("no accepted handoff" in run(one), "a merged head without an accepted handoff stays")
@@ -317,6 +366,10 @@ def selftest() -> int:
         (one / "tools/build/.env").write_text("SECRET=1\n")
         ok("ignored files" in run(one), "a personal file inside a tracked build folder keeps the lane")
         (one / "tools/build/.env").unlink()
+        (one / "node_modules").mkdir()
+        (one / "node_modules/.env").write_text("SECRET=1\n")
+        ok("env, data or key" in run(one), "an env file at the top of a package folder keeps the lane")
+        shutil.rmtree(one / "node_modules")
         git(one, "reset", "-q", "--hard", stray)
         git(one, "switch", "-q", "-c", "other")
         ok("another branch" in run(one), "a different branch at the path keeps the lane")
@@ -337,7 +390,21 @@ def selftest() -> int:
         git(root, "worktree", "lock", str(one))
         ok("locked" in run(one), "a locked lane stays")
         git(root, "worktree", "unlock", str(one))
+        for flag in ("skip-worktree", "assume-unchanged"):
+            git(one, "update-index", f"--{flag}", "src/a/x.txt")
+            (one / "src/a/x.txt").write_text("hidden edit")
+            ok("cannot see" in run(one), f"an edit hidden by {flag} keeps the lane")
+            git(one, "update-index", f"--no-{flag}", "src/a/x.txt")
+            git(one, "checkout", "-q", "--", "src/a/x.txt")
         ok(run(one).startswith("removable") and one.is_dir(), "a dry run removes nothing")
+        def broken(path: str) -> bool:
+            if path == str(one):
+                raise OSError("no answer")
+            return False
+
+        report = cleanup(root, "develop", False, broken, lambda *_a: False)
+        ok(any("could not be inspected" in r for r in report) and any(f" {two}" in r for r in report),
+           "a lane that cannot be inspected does not stop the others")
         cleanup(root, "develop", True, lambda _p: False)
         ok(not one.exists() and two.is_dir(), "apply removes only the finished lane")
         ok(bool(git(root, "branch", "--list", "a").stdout.strip()), "its branch is kept")

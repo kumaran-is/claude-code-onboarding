@@ -11,6 +11,7 @@ Follow README "Upgrade, roll back, uninstall". New since the last entry: `auto_m
 
 ### Added
 
+- **Faster, safer verification.** Impact selection now follows Dart package dependents by name (pub workspaces) and transitively, and adds an `nx affected` gate when `nx.json` exists. `/verify` stops at a failing cheap check and runs independent stacks concurrently; `with-lock.py` serialises devices and other one-at-a-time resources across worktrees; `setup-worktree.py` installs a new worktree from its lockfiles. Optional `non_impacting` Markdown folders in `.claude/lifecycle.json` keep `verify` evidence valid.
 - `/next --auto`: opens a pull request once verification and review are current. A target branch that sets `"auto_merge": "enabled"` lets `lifecycle.py auto-merge` merge a qualified one (`auto_merge_checks` names the checks that must succeed, `[]` for a repository without CI); anything sensitive waits for a person. Fixture-tested, not run against a live repository.
 - `reconcile-blockers.py` (release blocked issues after verified merges) and `lanes.py` (registered parallel lanes, Git-checked handoffs, conservative cleanup).
 - `brand-assets` skill, and conditional first-use, navigation, offer and growth references.

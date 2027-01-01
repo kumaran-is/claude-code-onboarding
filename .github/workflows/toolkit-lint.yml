@@ -68,6 +68,11 @@ jobs:
           python3 .claude/scripts/check-aisec-traceability.py --check docs/plans/2026-12-05-ai-security-traceability.md
           python3 .claude/scripts/apply-aisec-hook-registration.py --check
 
+      - name: Worktree resource lock and setup step
+        run: |
+          python3 .claude/scripts/with-lock.py --selftest
+          python3 .claude/scripts/setup-worktree.py --selftest
+
       - name: IoT scaffolder and capability registry
         run: |
           python3 .claude/skills/iot-edge/scripts/scaffold_iot.py --selftest

@@ -72,6 +72,7 @@ jobs:
         run: |
           python3 .claude/scripts/with-lock.py --selftest
           python3 .claude/scripts/setup-worktree.py --selftest
+          python3 .claude/skills/next-issue/scripts/board.py --selftest
 
       - name: IoT scaffolder and capability registry
         run: |

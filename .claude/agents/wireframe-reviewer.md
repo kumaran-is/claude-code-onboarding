@@ -290,6 +290,8 @@ When the combined score is **≥ 80/100 (APPROVED)**, generate the following Loc
 ```markdown
 # WIREFRAME APPROVED — LOCK DOCUMENT
 
+> This records a reviewer agent's score. It is not a person's approval.
+
 ---
 
 ## Approval Stamp
@@ -322,7 +324,7 @@ When the combined score is **≥ 80/100 (APPROVED)**, generate the following Loc
 
 ---
 
-## Approved-By Personas
+## Reviewer Persona Scores
 
 **Elon Musk — Efficiency & Innovation**
 > Score: [X]/50

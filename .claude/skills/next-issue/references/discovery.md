@@ -64,7 +64,7 @@ If any of those are missing, skip this adapter (do not invent a project).
 
 Wave field: if the project has a field named `Wave` (or `wave`), resolve the **lowest-numbered wave that still has Todo items**. If `--wave N` was passed, use that wave. If there is no wave field, leave `wave` null.
 
-Status mapping (case-insensitive): `Todo` → `todo`, `In Progress` → `in_progress`, `In Review` → `in_review`, `Done` → `done`, `Blocked` → `blocked`. These are defaults: a project that names its statuses differently records its own mapping next to the project settings above, and that mapping wins.
+Status mapping (case-insensitive): `Todo` → `todo`, `In Progress` → `in_progress`, `In Review` → `in_review`, `Done` → `done`, `Blocked` → `blocked`. These are defaults: a project that names its statuses differently records its own mapping next to the project settings above (`STATUS_TODO=`, `STATUS_IN_PROGRESS=`, `STATUS_IN_REVIEW=`, `STATUS_DONE=`, `STATUS_BLOCKED=`), and that mapping wins.
 
 ## Adapter 2 — GitHub Issues (optional)
 
@@ -104,4 +104,4 @@ Any one of those with an **open** target keeps the item out of the Todo pool. So
 
 ## After a merge (yours or anyone's)
 
-Run `python3 .claude/skills/next-issue/scripts/reconcile-blockers.py --target <integration branch>` (dry run), check the list, then add `--apply`. It releases an issue only when every declared blocker was closed by a PR of this repository merged into that branch. GitHub records that link only for PRs into the default branch; where the integration branch is another one, the script keeps the issue and a person releases it. Where a Project board is configured, move the merged item to its Done status and each released item to its Todo status, using the mapping above; report anything you lack permission to change. A closed issue is not proof of delivery.
+Run `python3 .claude/skills/next-issue/scripts/reconcile-blockers.py --target <integration branch>` (dry run), check the list, then add `--apply`. It releases an issue only when every declared blocker was closed by a PR of this repository merged into that branch. GitHub records that link only for PRs into the default branch; where the integration branch is another one, the script keeps the issue and a person releases it. Then move the cards: `python3 .claude/skills/next-issue/scripts/board.py move <N> done` for the merged issue and `... move <M> todo` for each released one. It reads the card back and says NOT APPLICABLE when no board is configured; report `NOT MOVED` or `REFUSED` instead of claiming the board is current. A closed issue is not proof of delivery.

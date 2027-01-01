@@ -27,6 +27,7 @@ This SKILL.md is the spine. Detailed discovery and the implement/ship-check hand
 | `references/plan-and-handoff.md` | Preflight, plan gate, PR, approved merge, finish, reuse-first, AC-to-live-code, stack dispatch, impact `/verify` + `/ship-check` readiness + `/create-pr` (no duplicated merge pipeline; `/ship-check` does not merge). |
 | `references/loop-and-qualify.md` | Opt-in `--fix-loop`: GO/NO-GO, real `--verify-cmd`, max 5, no next-issue chaining. |
 | `references/auto-loop.md` | Opt-in `/next --auto` only. HITL `/next` must not load this. |
+| `references/parallel-wave.md` | `/next --wave N` with 2+ independent open stories: declared scopes, `lanes.py plan` groups, one worktree and PR each. |
 | `references/implementation-notes.md` | Sub-ADR decision log (`docs/plans/<N>-implementation-notes.md`). The `needs human review` flag is the product. |
 
 Mechanical ranking is `scripts/check-next-issue.py` — do not re-implement the sort in prose.
@@ -46,6 +47,8 @@ Mechanical ranking is `scripts/check-next-issue.py` — do not re-implement the 
 | `/next --auto --wave N` (or `--milestone` / `#N #M`) | Opt-in coordinator: bounded dependency-ordered stories. Load `references/auto-loop.md`. |
 
 Natural language ("what should I work on", "start next issue from Wave 3 with a plan") maps to the same flags. Natural language never enables `--auto`.
+
+**"merged" / "PR merged"** resumes: run `--finish #N` for the reported PR (reconcile only, no polling), then continue the wave or authorized scope with its next unblocked story, stopping at that plan.
 
 **Two human gates for `/next` without `--auto`:** plan approval and merge approval. After plan approval run implementation, tests, reviews, remediation of any severity, verification, commit, push and PR creation without pausing; stop only for a scope change, a control-plane change that needs native approval, a permission or credential change, a destructive or irreversible action, production, external publication beyond the PR, spending, legal attestation, or PR review. Nothing merges without the user's approval of that PR at that commit. `--auto` applies only when the `--auto` flag is present (only the `--auto` flag; never implied).
 

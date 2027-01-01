@@ -289,7 +289,8 @@ def pr_segments(cmd: str, depth: int = 0) -> list[str]:
                 rest = rest[2:] if rest[0] in GH_GLOBAL_FLAGS else rest[1:]
             verb = {"new": "create"}.get(rest[0], rest[0]) if rest else ""
             if verb in ("create", "merge"):
-                elsewhere = any(re.match(r"(-R|-H|--repo|--head)($|=|[^-])", t) for t in toks)
+                # short flags bundle (`-fH branch`), so any single-dash cluster holding R or H counts
+                elsewhere = any(re.match(r"-[A-Za-z]*[RH]|--(repo|head)($|=)", t) for t in toks)
                 hits.append(f"gh pr {verb}" + (" for another head or repository" if verb == "create" and elsewhere else ""))
         elif args[0] == "api":
             method = next((args[k + 1].upper() for k, a in enumerate(args[:-1]) if a in ("-X", "--method")), "")
@@ -566,7 +567,17 @@ def on_subagent_stop(root: Path, payload: dict) -> int:
 
 
 def on_agent(root: Path, payload: dict) -> int:
-    target = (payload.get("tool_input") or {}).get("subagent_type", "")
+    tool_input = payload.get("tool_input") or {}
+    target = tool_input.get("subagent_type", "")
+    # Subagents first: with Agent Teams on, a `name` without `isolation` or a fork starts a teammate (Claude Code docs)
+    if (os.environ.get("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS") == "1" and tool_input.get("name")
+            and not tool_input.get("isolation") and target != "fork"):
+        if is_reviewer(root, target):
+            return deny_tool(f"Dispatch {target} without `name`: with Agent Teams on, a named agent is a teammate, so it "
+                             "has no isolation and its review may not be recorded.")
+        return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
+                     "Subagents first: with Agent Teams on, this `name` starts a teammate (much higher token cost, no "
+                     "worktree of its own). Keep it only if you chose team work for direct collaboration."}})
     if not (rs.is_enabled(root) and is_reviewer(root, target)):
         return 0
     with rs.ledger(root) as data:  # same rule as Stop: from round 3 MEDIUM/LOW no longer hold up a re-review
@@ -956,6 +967,9 @@ def selftest() -> int:
             rc, out = run(root, bash(shape))
             ok(out == {}, f"negative: not a create/merge: {shape[:48]!r}", out)
 
+        for shape in ("gh pr create -fH other", "gh pr create -fR o/r"):
+            ok(pr_segments(shape) == ["gh pr create for another head or repository"], f"positive: bundled flag seen: {shape}", pr_segments(shape))
+
         # kit ON
         on = {"CLAUDE_ENFORCEMENT_KIT": "1"}
         agent = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {"subagent_type": "x-reviewer"}}
@@ -982,6 +996,21 @@ def selftest() -> int:
         ok(deny(out) and "F1" in json.dumps(out), "positive: re-dispatching a reviewer that owns an open finding is denied", out)
         rc, out = run(root, {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {"subagent_type": "builder"}}, on)
         ok(out == {}, "negative: other agents dispatch freely", out)
+        teams = {**on, "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"}
+
+        def spawn(**tool_input) -> dict:
+            return {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": tool_input}
+
+        rc, out = run(root, spawn(subagent_type="x-reviewer", name="rev"), teams)
+        ok(deny(out) and "teammate" in json.dumps(out), "positive: a named reviewer would be a teammate: denied", out)
+        rc, out = run(root, spawn(subagent_type="builder", name="b1"), teams)
+        ok(not deny(out) and "teammate" in json.dumps(out), "positive: any other named spawn is flagged, not blocked", out)
+        for quiet in (spawn(subagent_type="builder"), spawn(subagent_type="builder", name="b1", isolation="worktree"),
+                      spawn(subagent_type="fork", name="f")):
+            rc, out = run(root, quiet, teams)
+            ok(out == {}, f"negative: a plain subagent stays quiet: {sorted(quiet['tool_input'])}", out)
+        rc, out = run(root, spawn(subagent_type="builder", name="b1"), {**on, "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "0"})
+        ok(out == {}, "negative: with Agent Teams off a name changes nothing", out)
         rc, out = run(root, {"hook_event_name": "Stop", "stop_hook_active": False}, on)
         ok(out.get("decision") == "block" and "F1" in out.get("reason", ""), "positive: Stop blocks on an open HIGH finding", out)
         rc, out = run(root, {"hook_event_name": "Stop", "stop_hook_active": True}, on)
@@ -996,7 +1025,8 @@ def selftest() -> int:
         rc, out = run(root, {"hook_event_name": "Stop", "stop_hook_active": True}, on)
         ok("decision" not in out and "fresh blocker" in out.get("systemMessage", ""), "bounded: a NEW blocking set under stop_hook_active notifies, never blocks", out)
         with rs.ledger(root, write=True) as data:
-            rs.dismiss(data, f"F{data['next_id'] - 1}", "selftest fixture finding, not a real defect")
+            rs.dismiss(data, f"F{data['next_id'] - 1}", "selftest fixture finding, not a real defect",
+                       "selftest: the person dismisses the fixture")
         with rs.ledger(root, write=True) as data:
             rs.close(data, "F1", "CONTROL", "tests/auth.spec.ts failed before the guard, passes now")
         rc, out = run(root, {"hook_event_name": "Stop", "stop_hook_active": False}, on)

@@ -20,7 +20,7 @@ metadata:
 Turns an approved plan into working, reviewed code using a 3-role pipeline:
 **Implementer → Spec Reviewer → Quality Reviewer**.
 
-Works in two dispatch modes: subagent (Agent tool, sequential) and team (TeamCreate, concurrent).
+Works in two dispatch modes: subagent (Agent tool, the default) and team (TeamCreate, on demand).
 
 **Capabilities vary by session.** `TaskCreate` / `TaskUpdate` / `TaskList` and `TeamCreate` / `TeamDelete` may not be offered. No team tool → use subagent mode. No task tool → the execution ledger is the task list. Never report a step done through a tool that does not exist.
 
@@ -36,14 +36,14 @@ Mode selection:
 
 | Condition | Use |
 |-----------|-----|
-| ≤5 tasks OR tech stack has no specialized implementer agent | **Subagent mode** |
-| 6+ tasks OR Java / NestJS / Flutter / Python with tech-specific implementer adds value | **Team mode** |
+| Any task count, including tech-specific implementer agents (dispatched as subagents, without `name`) | **Subagent mode** (default) |
+| Tasks need workers to coordinate directly (shared contract still moving, competing hypotheses), and the developer chooses it | **Team mode** |
 
 Present to the developer at start:
 ```
 Plan: [file]. [N] tasks detected.
-1. Subagent mode — Agent tool, general-purpose agents, best for ≤5 tasks
-2. Team mode    — TeamCreate with tech-specific agents, best for 6+ tasks
+1. Subagent mode (default) — Agent tool, independent tasks in parallel, lowest token cost
+2. Team mode    — only when workers must coordinate directly; costs several times more
 ```
 
 ---
@@ -240,13 +240,13 @@ Agent tool:
 ```
 
 Do NOT dispatch implementer and spec reviewer in parallel — spec review depends on implementer output.
-Do NOT dispatch multiple implementers in parallel — file conflicts are guaranteed.
+Implementers run in parallel only with non-overlapping files, each in its own worktree; otherwise one at a time.
 
 ---
 
 ## Team Mode Dispatch
 
-Use when 6+ tasks or when a tech-specific implementer agent provides meaningful leverage.
+Use only when workers must coordinate directly and the developer chose it (see the mode table above).
 
 ### Setup
 
@@ -334,7 +334,7 @@ Each phase receives exactly what it needs — no more:
 
 - **Never carry Research agent conversation into Step 0** — `/clear` after research, pass only the doc path
 - **Never let Research agent propose improvements** — Research describes what exists; Spec decides what to build
-- **Never dispatch parallel implementers** — file conflicts are guaranteed
+- **Never dispatch parallel implementers on shared files or one worktree** — they overwrite each other
 - **Never skip the independence checklist** before parallel dispatch — assumption of independence is not sufficient
 - **Never skip spec review** — quality review does not check spec compliance
 - **Never reverse pipeline order** — spec compliance before quality review, always

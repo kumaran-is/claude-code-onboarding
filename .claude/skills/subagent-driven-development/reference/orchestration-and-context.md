@@ -204,10 +204,13 @@ Sub-agents (via the Agent tool or Agent Teams) are powerful but have blind spots
 | Single-file change, clear requirement | Do it yourself |
 | Multi-file change within one domain | Do it yourself |
 | 3+ tasks with an approved plan file | Use SDD pipeline (`subagent-driven-development` skill) |
-| Parallel independent work streams | Use Agent Teams (TeamCreate) |
+| Parallel independent work streams | Parallel subagents, sent in one message; `isolation: "worktree"` when they write |
+| Workers must challenge each other or share a task list (cross-layer debugging, competing hypotheses) | Agent Teams, on demand: say why first |
 | Specialized review (security, DB, a11y) | Dispatch reviewer agent |
 
 **Default:** Do it yourself. Sub-agents add coordination overhead — only use when parallelism or specialization justifies it.
+
+**Subagents first, teams on demand.** With Agent Teams enabled, an Agent call that passes `name` (and neither `isolation` nor a fork) starts a teammate in an interactive session: it gets no worktree, and Claude Code documents about 7x the tokens for teammates in plan mode. Leave `name` out unless you chose team work.
 
 ### Mandatory Pre-Dispatch Checklist
 

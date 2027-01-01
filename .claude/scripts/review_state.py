@@ -8,7 +8,7 @@ opt-in marker `enabled`. Hooks import this file; humans and Claude use the CLI.
   review_state.py findings add --reviewer R --severity S --summary T [--location L]
   review_state.py findings list [--state OPEN]
   review_state.py findings close ID --class CONTROL|MECHANISM|STATIC|NOCONTROL --evidence TEXT
-  review_state.py findings dismiss ID --reason TEXT
+  review_state.py findings dismiss ID --reason TEXT [--decision WORDS]   (required for HIGH and CRITICAL)
   review_state.py findings fail ID --note TEXT       (a close did not survive re-verification)
   review_state.py findings blocking                  (exit 1 when any finding blocks)
   review_state.py findings rereview                  (reviewers whose findings were closed since their last report)
@@ -227,11 +227,18 @@ def close(data: dict, fid: str, klass: str, evidence: str) -> dict:
     return f
 
 
-def dismiss(data: dict, fid: str, reason: str) -> dict:
+def dismiss(data: dict, fid: str, reason: str, decision: str = "") -> dict:
+    """One finding, one reason. HIGH and CRITICAL also need the person's own words (a record, not proof of them)."""
     f = find(data, fid)
-    if len(reason.strip()) < 20:
+    reason, decision = reason.strip(), decision.strip()
+    if len(reason) < 20:
         raise ValueError("a dismissal needs a reason (>= 20 chars)")
-    f.update(state="DISMISSED", resolution={"class": "DISMISSED", "evidence": reason.strip(), "at": time.time()})
+    if any(g is not f and (g.get("resolution") or {}).get("evidence") == reason for g in data["findings"]):
+        raise ValueError("that reason already dismissed or closed another finding: judge each one on its own")
+    if f["severity"] in ("CRITICAL", "HIGH") and len(decision) < 10:
+        raise ValueError(f"{fid} is {f['severity']}: fix it, or quote the person's decision with --decision '<words>'")
+    resolution = {"class": "DISMISSED", "evidence": reason, "at": time.time()}
+    f.update(state="DISMISSED", resolution={**resolution, "decision": decision} if decision else resolution)
     return f
 
 
@@ -560,6 +567,7 @@ def cli(argv: list[str]) -> int:
     ls = fp.add_parser("list"); ls.add_argument("--state")
     c = fp.add_parser("close"); c.add_argument("id"); c.add_argument("--class", dest="klass", required=True); c.add_argument("--evidence", required=True)
     dm = fp.add_parser("dismiss"); dm.add_argument("id"); dm.add_argument("--reason", required=True)
+    dm.add_argument("--decision", default="")
     fl = fp.add_parser("fail"); fl.add_argument("id"); fl.add_argument("--note", required=True)
     fp.add_parser("blocking"); fp.add_parser("rereview")
     sp = sub.add_parser("stamp").add_subparsers(dest="op", required=True)
@@ -609,7 +617,7 @@ def cli(argv: list[str]) -> int:
             elif args.op == "close":
                 close(data, args.id, args.klass, args.evidence); print(f"{args.id} CLOSED ({args.klass.upper()})")
             elif args.op == "dismiss":
-                dismiss(data, args.id, args.reason); print(f"{args.id} DISMISSED")
+                dismiss(data, args.id, args.reason, args.decision); print(f"{args.id} DISMISSED")
             elif args.op == "fail":
                 print(f"{args.id} {fail(data, args.id, args.note)['state']}")
             elif args.op == "blocking":
@@ -660,6 +668,17 @@ def selftest() -> int:
     ok(all(f["severity"] in ("CRITICAL", "HIGH") or f["state"] == "INVESTIGATION_REQUIRED" for f in blocking(data)),
        "round 3+: MEDIUM/LOW stop blocking")
     ok(sum(1 for f in data["findings"] if f["summary"] == "typo") == 1, "an open finding re-reported by its reviewer is not duplicated")
+
+    # dismissal is a judgement on one finding
+    ledger_data = {"next_id": 1, "findings": [], "reports": {}}
+    for number, severity in enumerate(("HIGH", "MEDIUM", "LOW")):
+        add_finding(ledger_data, "code-reviewer", severity, f"summary {number}", f"src/{number}.py")
+    why = "not reachable: the caller validates first"
+    raises(lambda: dismiss(ledger_data, "F1", why), "positive: a HIGH is not dismissed without a quoted decision")
+    ok(dismiss(ledger_data, "F2", why)["state"] == "DISMISSED", "negative: a MEDIUM needs only its reason")
+    raises(lambda: dismiss(ledger_data, "F3", why), "positive: one reason cannot dismiss two findings")
+    done = dismiss(ledger_data, "F1", "the reviewer misread generated output", "Founder: dismiss F1, it is generated")
+    ok(done["resolution"]["decision"].startswith("Founder"), "negative: a quoted decision is recorded with the dismissal")
 
     # stamps on a throwaway repo
     with tempfile.TemporaryDirectory() as tmp:

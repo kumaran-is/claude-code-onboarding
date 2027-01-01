@@ -5,6 +5,7 @@
   lanes.py status                                     every registered lane and why it is kept or removable
   lanes.py check PATH HANDOFF.json                    compare a worker's {"head", "commits", "files"} with Git
   lanes.py cleanup [--apply]                          remove finished lanes; dry run without --apply
+  lanes.py plan SCOPE.json [--done N,M]               order a wave: {"19": {"files": [...], "needs": [...]}}
   lanes.py --selftest
 
 Only worktrees registered here are ever removed, with `git worktree remove` and no --force. A lane stays when it is
@@ -95,12 +96,44 @@ def overlaps(a: list[str], b: list[str]) -> bool:
     return any(within(x.rstrip("/"), y) or within(y.rstrip("/"), x) for x in a for y in b)
 
 
+def bad_scope(scope: object) -> bool:
+    return not isinstance(scope, list) or not scope or any(
+        not isinstance(s, str) or not s or s.startswith(("/", ".")) or ".." in s or "*" in s for s in scope)
+
+
+def plan_groups(items: dict, done: set[str] = frozenset(), limit: int = 3) -> tuple[list[list[str]], list[str]]:
+    """Order a wave: each group holds at most `limit` stories with disjoint files whose needs are met by `done` or an
+    earlier group. Returns (groups, stories that wait and why). A bad or missing scope is refused, never guessed."""
+    todo = {}
+    for number, item in items.items():
+        if not isinstance(item, dict) or bad_scope(item.get("files")) or not isinstance(item.get("needs", []), list):
+            raise Refused(f"story {number} needs relative 'files' prefixes (no '*', none hidden) and a 'needs' list")
+        if number not in done:
+            todo[number] = item
+    met, groups = set(done), []
+    while todo:
+        group: list[str] = []
+        for number in sorted(todo, key=lambda n: (len(n), n)):
+            needs = {str(n) for n in todo[number].get("needs", [])}
+            if len(group) < limit and needs <= met and not any(
+                    overlaps(todo[number]["files"], todo[other]["files"]) for other in group):
+                group.append(number)
+        if not group:
+            break
+        groups.append(group)
+        met |= set(group)
+        for number in group:
+            del todo[number]
+    waiting = [f"{n} waits for {', '.join(sorted({str(x) for x in i.get('needs', [])} - met))}" for n, i in todo.items()]
+    return groups, waiting
+
+
 def register(root: Path, path: str, scope: list[str]) -> str:
     lane = str(Path(path).resolve())
     info = worktrees(root).get(lane)
     if not info or info["main"]:
         raise Refused(f"{lane} is not a linked worktree of this repository")
-    if not scope or any(not s or s.startswith(("/", ".")) or ".." in s for s in scope):
+    if bad_scope(scope):
         raise Refused("scope needs repository-relative path prefixes, none hidden or parent-relative")
     with registry(root, write=True) as data:
         if lane in data:
@@ -275,6 +308,15 @@ def main(argv: list[str], root: Path) -> int:
         elif cmd == "cleanup" and args in ([], ["--apply"]):
             git(root, "fetch", "--quiet", "origin", ok=(0, 1, 128))
             print("\n".join(cleanup(root, base_branch(root), bool(args))))
+        elif cmd == "plan" and (len(args) == 1 or (len(args) == 3 and args[1] == "--done")):
+            done = {n for n in args[2].split(",") if n} if len(args) == 3 else set()
+            items = json.loads(Path(args[0]).read_text(encoding="utf-8"))
+            if not isinstance(items, dict):
+                raise Refused("the scope file must be an object of story numbers")
+            groups, waiting = plan_groups(items, done)
+            for number, group in enumerate(groups, 1):
+                print(f"group {number}: {', '.join(group)}")
+            print("\n".join(waiting), end="\n" if waiting else "")
         else:
             print(__doc__, file=sys.stderr)
             return 2
@@ -318,6 +360,15 @@ def selftest() -> int:
         one, two = box / "one", box / "two"
         git(root, "worktree", "add", "-q", "-b", "a", str(one))
         git(root, "worktree", "add", "-q", "-b", "b", str(two))
+        wave = {"19": {"files": ["db/"]}, "22": {"files": ["app/"], "needs": [19]}, "23": {"files": ["db/x.sql"]},
+                "24": {"files": ["web/"]}, "30": {"files": ["docs/"], "needs": [7]}}
+        groups, waiting = plan_groups(wave)
+        ok(groups == [["19", "24"], ["22", "23"]], f"dependencies and shared files order the groups: {groups}")
+        ok(waiting == ["30 waits for 7"], f"an unmet need outside the wave waits: {waiting}")
+        ok(plan_groups(wave, {"19", "7"})[0] == [["22", "23", "24"], ["30"]], "merged stories free their dependents")
+        ok(len(plan_groups({str(n): {"files": [f"m{n}/"]} for n in range(5)})[0][0]) == 3, "a group holds at most 3")
+        for broken in ({"1": {"files": []}}, {"1": {"files": ["src/*"]}}, {"1": {}}):
+            refused(lambda: plan_groups(broken), f"a scope that cannot be judged is refused: {broken['1']}")
         refused(lambda: register(root, str(root), ["src/"]), "the main checkout is not a lane")
         refused(lambda: register(root, str(one), [".claude/"]), "a hidden scope is refused")
         register(root, str(one), ["src/a/"])

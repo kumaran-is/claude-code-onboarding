@@ -26,7 +26,7 @@ Default: do it yourself. Use sub-agents for parallel independent work, a plan wi
 3. Pick a `subagent_type` that can do the work: read-only agents cannot edit files.
 4. Use `isolation: "worktree"` for changes that may conflict with concurrent work.
 
-Agent output is invisible to the user: summarize it. Agent Teams (where offered): send each teammate `shutdown_request`, then `TeamDelete`.
+Agent output is invisible to the user: summarize it. **Subagents first, Agent Teams on demand:** with teams enabled a `name` on an Agent call starts a teammate, so omit it unless the work needs direct collaboration. Agent Teams (where offered): send each teammate `shutdown_request`, then `TeamDelete`.
 
 ## Live Browser in the Loop
 

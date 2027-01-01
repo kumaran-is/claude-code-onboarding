@@ -43,7 +43,7 @@ Reviewer findings recorded only at the end become bookkeeping; recorded on arriv
 
 - **Record each finding as it arrives**, one per entry, severity in its own column. In a hand-kept ledger, namespace ids per reviewer and round (`sec-r2-1`, `db-r1-3`), never a bare `H1`; the kit records reviewer and round itself.
 - **Close against the file:** grep the fix back out of the changed file and name the positive control (`removed the guard → test_x FAILED`). A finding about the environment closes with the output of the command that settles it.
-- Dismiss only with a citation (why it is not a defect), never by deleting the entry.
+- Dismiss only with a citation (why it is not a defect), never by deleting the entry: one finding at a time, each with its own reason. A HIGH or CRITICAL is fixed, or dismissed only on the person's decision, quoted with `--decision`.
 - Do not re-dispatch a reviewer while it owns a **blocking** finding (the kit denies it), and do not report done while any blocking finding is OPEN: every open finding in rounds 1–2, only CRITICAL/HIGH from round 3 (see "Bounded re-review"; MEDIUM/LOW then go in the PR body). Other reviewers may run meanwhile; a scoped re-review covers only that reviewer's findings.
 - A reviewer-suggested fix gets the same positive control as your own code.
 

@@ -11,6 +11,11 @@ Follow README "Upgrade, roll back, uninstall". New since the last entry: `auto_m
 
 ### Added
 
+- **Verification in CI.** `deployment-ci-cd/reference/verification-ci.md`: one required job that runs the local gate
+  runner on each pull request, after a secret scan of the whole change. The kit's own workflow now selects its jobs
+  with the same selector and always reports one required check.
+- **Safe upgrades.** `sync-toolkit.py` adds and updates only files a project never changed, reports conflicts, deletes
+  nothing and records the kit version in `.claude/toolkit-lock.json`. Dry run unless `--apply`.
 - **Verification evidence from real runs.** `review_state.py run` executes the gates impact selection names and records
   `verify` from their exit codes, with tool versions; `stamp write verify --mode pre-pr` is now refused. A gate with no
   recipe, tool or lockfile is BLOCKED.

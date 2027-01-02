@@ -2,20 +2,12 @@ name: Toolkit Lint
 
 # Gates the toolkit's own assets (skills, agents, commands, rules, hooks, scripts, docs) with the
 # same scripts contributors run locally. Each step reads the tool's own exit code; there is no
-# `|| true` on any gate. Runs only when those assets change.
+# `|| true` on any gate. It runs on every pull request so the required check always reports; the
+# impact selector that local verification uses decides which jobs a change needs.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    paths:
-      - 'CLAUDE.md'
-      - 'README.md'
-      - '.claude/**'
-      - 'git-hooks/**'
-      - 'docs/**'
-      - '.mcp.json'
-      - '.github/workflows/**'
-      - '.github/dependabot.yml'
   workflow_dispatch:
 
 permissions:
@@ -26,6 +18,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  select:
+    name: Select what this change needs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Same selector as local verification
+        id: scope
+        run: |
+          set -euo pipefail
+          docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 .claude/scripts/check-verify-impact.py --stage frozen > impact.json
+            cat impact.json
+            docs_only=$(python3 -c 'import json; print(str(json.load(open("impact.json"))["scope"] == "docs").lower())')
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
   lint:
     name: Lint skills, agents, commands, testing-tool routing
     runs-on: ubuntu-latest
@@ -73,6 +90,7 @@ jobs:
           python3 .claude/scripts/with-lock.py --selftest
           python3 .claude/scripts/setup-worktree.py --selftest
           python3 .claude/skills/next-issue/scripts/board.py --selftest
+          python3 .claude/scripts/sync-toolkit.py --selftest
 
       - name: IoT scaffolder and capability registry
         run: |
@@ -82,6 +100,8 @@ jobs:
 
   ai-asset-gates:
     name: AI asset validators (golden data, eval gate, prompts, governance, model registry, memory, attack classes)
+    needs: select
+    if: needs.select.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -160,6 +180,8 @@ jobs:
 
   hooks:
     name: Hook and script syntax + selftests
+    needs: select
+    if: needs.select.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -224,6 +246,8 @@ jobs:
 
   workflows:
     name: Workflow lint (actionlint) and content pins
+    needs: select
+    if: needs.select.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -248,6 +272,8 @@ jobs:
 
   clean-install:
     name: Clean install of the installed toolkit (no source documents, pinned DESIGN.md CLI, design gate)
+    needs: select
+    if: needs.select.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -303,3 +329,26 @@ jobs:
           cat drift.log
           [ "$rc" -eq 1 ] || { echo "::error::drift mutation must exit 1, got $rc"; exit 1; }
           grep -q 'DS-TOKEN-DRIFT' drift.log || { echo "::error::drift finding missing"; exit 1; }
+
+  # The one check branch protection requires. A job may be skipped only for a documentation-only change.
+  required:
+    name: Verification (required)
+    needs: [select, lint, ai-asset-gates, hooks, workflows, clean-install]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every selected job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          jobs = json.loads(os.environ["NEEDS"])
+          docs_only = jobs["select"].get("outputs", {}).get("docs_only") == "true"
+          bad = [f"{name}={job['result']}" for name, job in jobs.items()
+                 if job["result"] != "success"
+                 and not (docs_only and job["result"] == "skipped" and name not in ("select", "lint"))]
+          print("not passed: " + ", ".join(bad) if bad else "all selected jobs passed")
+          sys.exit(1 if bad else 0)
+          PY

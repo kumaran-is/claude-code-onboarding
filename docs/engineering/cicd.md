@@ -5,7 +5,7 @@ Moved from the public README so the landing page stays short. Content is unchang
 ## 19. CI/CD Automation — Deployment Engineer Agent
 
 **This toolkit's own CI:**
-- `.github/workflows/toolkit-lint.yml` runs on every PR that touches `.claude/**`, `docs/**`, `README.md` or `CLAUDE.md`. It runs the 4 lint scripts (skills, agents, commands, testing tools), the documentation-reference check (`check-doc-refs.sh`: links, anchors and toolkit paths resolve), the AI asset gates, `bash -n` on every hook and script, and every hook `--selftest`.
+- `.github/workflows/toolkit-lint.yml` runs on every PR. The impact selector decides which jobs a change needs (documentation only: the lint job alone), and `Verification (required)` is the check to require in branch protection. It runs the 4 lint scripts (skills, agents, commands, testing tools), the documentation-reference check (`check-doc-refs.sh`: links, anchors and toolkit paths resolve), the AI asset gates, `bash -n` on every hook and script, and every hook `--selftest`.
 - `.github/workflows/context-budget-gate.yml` runs when the always-loaded instructions change: it fails when CLAUDE.md plus the always-loaded rules exceed the total ceiling (62,000 bytes, lowered only) or when a critical rule pinned in `.claude/context-canaries.tsv` disappears from them.
 
 For a Flutter app's PR gate, see `.claude/skills/deployment-ci-cd/reference/flutter-ci.md`. Maestro device tests are advisory there and report BLOCKED when no device is available.

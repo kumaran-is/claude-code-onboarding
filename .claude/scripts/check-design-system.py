@@ -210,12 +210,13 @@ ICON_PKG = {
 }
 ANIM_PKG = {
     "dart": re.compile(r"^\s*import\s+['\"]package:(lottie|rive|flutter_animate)/"),
-    # static, side-effect and dynamic imports; `import type` has no runtime and is not one
-    "web": re.compile(r"(?:^(?!\s*import\s+type\b).*?\bfrom\s+|^\s*import\s+|\bimport\(\s*)['\"]"
+    # static, side-effect and dynamic imports; a line that is only an `import type` statement has no runtime
+    "web": re.compile(r"(?:^(?!\s*import\s+type\s+(?!from\b)[^;]*;?\s*(?://.*)?$).*?\bfrom\s+|^\s*import\s+|\bimport\(\s*)['\"]"
                       r"(lottie-web|lottie-react|@lottiefiles/[a-z-]+|ngx-lottie|@rive-app/[a-z-]+|rive-react"
                       r"|(?:@scripttype/)?ng-motion(?=['\"/])|@omnedia/[a-z0-9-]+|@react-three/[a-z-]+|(?:three|ogl)(?=['\"/]))"),
 }
-RX_LIB_HELPER = re.compile(r"(^|/)src/shared/ui/.+\.ts$")  # a wrapper's scene or loader helpers
+RX_LIB_HELPER = re.compile(r"(^|/)src/shared/ui/(?:.*/)?(?!index\.ts$)[^/]+\.ts$")  # a wrapper's helpers, not a barrel
+RE_EXPORT = re.compile(r"^\s*export\b")  # would hand the raw runtime to feature code
 DART_COLOR_LITERAL = re.compile(r"Color\(\s*0x[0-9A-Fa-f]+\s*\)|Color\.from(ARGB|RGBO)?\(")
 DART_AUTHORITY_DIR = re.compile(r"^(?P<root>.*?)/?(tokens|theme|themes|typography|foundations)/")
 LOADING_INDICATOR = re.compile(r"\bloading-(spinner|dots|ring|ball|bars|infinity)\b")
@@ -420,7 +421,8 @@ def scan_file(path: Path, rel: str, rel_in_app: str, kind: str) -> tuple[list[Fi
                                         "direct Icons.*/CupertinoIcons.* in feature UI: use the project icon wrapper "
                                         "(ignore-design: for documented framework/system chrome)", line))
         anim = ANIM_PKG[stack].search(line)
-        if anim and not (lib_or_wrapper or RX_LIB_HELPER.search(rel)) and not exempt(lines, idx):
+        helper = RX_LIB_HELPER.search(rel) and not RE_EXPORT.match(line)
+        if anim and not (lib_or_wrapper or helper) and not exempt(lines, idx):
             findings.append(Finding(rel, lineno, "DS-ANIM", "error",
                                     "animation runtime used directly: go through the shared animation wrapper "
                                     "(reduced-motion fallback, lifecycle)", line))
@@ -620,6 +622,10 @@ FIXTURES: dict[str, tuple[str, set[str]]] = {
     "web/src/app/features/fx/lazy.ts": ("const t = await import('three');\n", {"DS-ANIM"}),
     "site/src/features/orders/fiber.tsx": ("import { Canvas } from '@react-three/fiber';\n", {"DS-ANIM"}),
     "site/src/shared/ui/scene-setup.ts": ("import { Scene } from 'three';\n", set()),
+    "site/src/shared/ui/index.ts": ("export * from 'three';\n", {"DS-ANIM"}),
+    "site/src/shared/ui/reexport.ts": ("export { gsapLike } from 'lottie-web';\n", {"DS-ANIM"}),
+    "web/src/app/features/fx/default-type.ts": ("import type from 'lottie-web';\n", {"DS-ANIM"}),
+    "web/src/app/features/fx/mixed.ts": ("import type L from 'lottie-web'; import l from 'lottie-web';\n", {"DS-ANIM"}),
     # a second colour authority next to design_system/ (project-level DS-AUTHORITY; the file itself is a token file)
     "app/lib/theme/brand_colors.dart": ("const brand = Color(0xFF0A0B0C);\n", set()),
     "app/lib/features/promo/theme/promo_colors.dart": ("const c = Color(0xFF112233);\n", {"DS-COLOR"}),

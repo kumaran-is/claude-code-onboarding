@@ -11,6 +11,13 @@
 | Native CSS transitions / `@keyframes` / Tailwind `transition-*` | Current | Hover, press, state changes (open/closed, expanded) |
 | `@angular/animations` (`trigger`, `state`, `transition`, `query`, `stagger`) + `provideAnimations*()` | **Deprecated since v20.2** | Existing code only; migrate when touched. Do not add the package to new apps |
 
+Optional candidates (never defaults; selection order and checklist: `design-system/reference/token-governance.md` §3b;
+facts from January 2027, re-check before adopting):
+
+- **NGXUI** (`@omnedia/*`): animated components and effects. Check each package; the one sampled was MIT with an Angular 22 peer range.
+- **NG Motion** (`@scripttype/ng-motion` 0.5.0): do not adopt on Angular 22; its peer range is `^21.2.0` and npm lists no license.
+  The unscoped `ng-motion` is a different package.
+
 ## `animate.enter` / `animate.leave`
 
 ```typescript

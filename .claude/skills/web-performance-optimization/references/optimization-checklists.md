@@ -369,7 +369,7 @@ import { NgOptimizedImage } from '@angular/common';
   imports: [NgOptimizedImage],
   template: `
     <!-- priority = fetchpriority="high" + <link rel="preload"> automatically injected -->
-    <img ngSrc="/assets/images/optimized/hero.avif"
+    <img ngSrc="/assets/images/optimized/hero.webp"
          width="1200"
          height="600"
          sizes="(max-width: 768px) 100vw, 50vw"
@@ -395,7 +395,7 @@ import { ProductService } from './product.service';
   template: `
     @for (product of products(); track product.id) {
       <!-- No priority attribute = loading="lazy" applied automatically -->
-      <img ngSrc="/assets/images/optimized/{{ product.imageSlug }}.avif"
+      <img ngSrc="/assets/images/optimized/{{ product.imageSlug }}.webp"
            width="400"
            height="300"
            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
@@ -453,7 +453,7 @@ With a CDN loader, you only set `ngSrc="/hero.jpg"` — the loader appends forma
 - [ ] Heavy libraries replaced: `moment` → `date-fns`, full `lodash` → cherry-picked `lodash-es`
 
 ### Images
-- [ ] Every `<img>` uses `ngSrc` (NgOptimizedImage directive) — no raw `src` on images
+- [ ] Images use `ngSrc` (NgOptimizedImage); the only raw `src` is the fallback `<img>` inside an AVIF `<picture>`
 - [ ] All `ngSrc` images have explicit `width` and `height` attributes
 - [ ] LCP image has `priority` attribute
 - [ ] Non-LCP images have NO `priority` attribute (browser lazy-loads automatically)

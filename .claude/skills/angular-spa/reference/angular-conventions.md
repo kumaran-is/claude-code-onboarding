@@ -94,7 +94,7 @@ Name handlers for the **action performed**, not the triggering event: `saveUserD
 - Use `signal()` / `computed()` / `linkedSignal()` for state; `effect()` only to push state out to non-reactive code (never to set another signal). Canonical rules: `angular/references/signals-core.md`
 - Use `inject()` function over constructor injection
 - Use `input()` and `output()` functions — NOT `@Input`/`@Output` decorators
-- Use `NgOptimizedImage` for all static images (it does not work for inline base64 images)
+- Use `NgOptimizedImage` for static images (not inline base64, and not inside `<picture>`: for AVIF with a WebP fallback and no image loader, see `web-performance-optimization`)
 - Use `model()` for two-way bound properties (`[(prop)]`) instead of pairing `input()` with `output()`
 - Do NOT import `CommonModule` — import only the directives and pipes the template uses (`AsyncPipe`, `DatePipe`)
 - External templates/styles: `templateUrl` / `styleUrl` paths relative to the component TS file (`./orders-page.html`)

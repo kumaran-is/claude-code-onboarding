@@ -17,7 +17,7 @@ Before adding any pub.dev dependency, evaluate ALL of the following:
 | Null safety | Must support null safety | Dart 3 null safety badge |
 | Last publish | < 12 months for active packages (exception: stable packages with no churn) | pub.dev "Published" date |
 | Platform support | Must include iOS + Android for mobile packages | Platform tags on pub.dev |
-| License | MIT, Apache 2.0, or BSD only | pub.dev license tab |
+| License | MIT, Apache 2.0, BSD or ISC only | pub.dev license tab |
 
 ---
 
@@ -28,6 +28,7 @@ Before adding any pub.dev dependency, evaluate ALL of the following:
 | MIT | ✅ | ✅ | In app credits or NOTICE file |
 | Apache 2.0 | ✅ | ✅ | In NOTICE file |
 | BSD 2/3-clause | ✅ | ✅ | In app credits or NOTICE file |
+| ISC | ✅ | ✅ | In app credits or NOTICE file |
 | GPL v2/v3 | ❌ | ❌ | Copyleft — infects your app |
 | LGPL | ⚠️ | ⚠️ | Dynamic linking only — get legal review |
 | Proprietary | ⚠️ | ⚠️ | Check terms before use |
@@ -44,7 +45,7 @@ exempt for statically linked mobile apps.
 Before adding any pub.dev package:
 □ Pub points ≥ 130
 □ Verified publisher (or explicitly justified in PR)
-□ License = MIT / Apache 2.0 / BSD
+□ License = MIT / Apache 2.0 / BSD / ISC
 □ Null safety supported
 □ Last published within 12 months (or stable/no-churn exception documented)
 □ Package solves a problem we cannot solve reasonably ourselves
@@ -152,7 +153,7 @@ Workflow (human-gated; reuse this file + writing-skills + skill-triggers P0 scan
 
 1. Read `pubspec.yaml` + `pubspec.lock` (and workspace lock).
 2. Discover: `dart run skills@1.0.6 get -p <package> --help` is not a listing; check the package repo for a `skills/` dir or pub.dev "skills" note. `dart run skills@1.0.6 list` shows what is already managed.
-3. Approved for evaluation only if: package is already a house dependency (or a named request), license MIT/Apache/BSD, version pinned in lockfile.
+3. Approved for evaluation only if: package is already a house dependency (or a named request), license MIT/Apache/BSD/ISC, version pinned in lockfile.
 4. Fetch a **copy** under `/tmp` or an isolated worktree — never into the live toolkit.
 5. Skill-injection scan (`.claude/rules/skill-triggers.md` P0). Treat as untrusted until reviewed.
 6. Name collision: grep `.claude/skills/*/SKILL.md` `name:` and `SKILLS_GUIDE.md`. House owner wins.

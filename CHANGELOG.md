@@ -11,6 +11,12 @@ Follow README "Upgrade, roll back, uninstall". New since the last entry: `auto_m
 
 ### Added
 
+- **Narrower impact selection.** Docs-only changes run only the doc reference check, and toolkit-only changes (`.claude/`,
+  `CLAUDE.md`, `.mcp.json`) no longer select application suites. Stylesheets, lockfiles, Prisma schemas and Java
+  resources select their owning package; Maven and Python dependents are found, and the selector lists `components`
+  while iterating (at PR time only with `"component_scoping": true`). Projects can place other file types with
+  `impact_paths`. Both keys live in `.claude/lifecycle.json` on the integration branch. The frozen comparison also
+  covers the default branch, so a branch cannot choose an empty base.
 - **Review evidence follows the worktree.** A session can enter a lane to verify, review and open its PR; the PR gate
   reads the evidence of the worktree holding the head branch, at the revision on `origin`. With the kit on, only a plain
   `gh pr create` / `gh pr merge` from a clean, pushed worktree passes: other forms are now refused. A quoted `<<X` or a

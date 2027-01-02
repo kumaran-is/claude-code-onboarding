@@ -23,6 +23,7 @@ Exit: 0 ok, 2 usage / broken selftest. Stdlib only. Never weakens a reached gate
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -162,11 +163,26 @@ def frozen_base(root: Path, stage: str) -> str | None:
 
 
 def stage_files(root: Path, base: str | None, stage: str) -> list[str]:
+    explicit = base is not None
     base = base or frozen_base(root, stage)
     if stage == "frozen" and (not base or git(["merge-base", base, "HEAD"], root).returncode != 0):
         # No baseline to compare with: every tracked file counts as changed, never none.
         return sorted({*git(["ls-files"], root).stdout.splitlines(), *changed_files(root, None)})
-    return changed_files(root, base)
+    files = set(changed_files(root, base))
+    if stage == "frozen" and not explicit:
+        # the configured branch comes from the tree under review: it may add to the default comparison, never replace it
+        import lifecycle  # noqa: PLC0415 - sibling script
+
+        try:
+            default = f"origin/{lifecycle.integration_branch(root, {})}"
+        except lifecycle.Refused:
+            default = ""
+        if default != base:
+            if default and git(["merge-base", default, "HEAD"], root).returncode == 0:
+                files.update(changed_files(root, default))
+            else:  # nothing trustworthy to compare with: every tracked file counts
+                files.update(git(["ls-files"], root).stdout.splitlines())
+    return sorted(files)
 
 
 def nearest_pubspec(root: Path, rel: str) -> Path | None:
@@ -267,10 +283,23 @@ def mobilewright_roots(root: Path, packages: list[Path]) -> list[Path]:
     return hits
 
 
+def is_toolkit_file(rel: str) -> bool:
+    """The agent toolkit itself: its checks are the kit's lints and selftests, never the application's suites."""
+    low = rel.replace("\\", "/").casefold()
+    # only the repository's own toolkit, or instruction prose: a `plugins/` or nested `.claude/` folder also holds code
+    return (low.startswith((".claude/", "git-hooks/")) or low == ".mcp.json"
+            or low.rsplit("/", 1)[-1] in INSTRUCTION_NAMES or (low.endswith(".md") and is_instruction_file(rel)))
+
+
 def classify_file(rel: str) -> str:
     name = Path(rel).name.lower()
     low = rel.replace("\\", "/").lower()
     suf = Path(rel).suffix.lower()
+    runtime_text = bool(RUNTIME_TEXT & set(low.split("/")[:-1]))
+    if runtime_text and not low.startswith(".claude/"):
+        return "unknown"  # runtime-consumed text wins over every folder that looks like toolkit
+    if is_toolkit_file(rel):
+        return "toolkit"
     if name in OPENAPI_NAMES or "openapi" in name:
         return "openapi"
     if any(h in name or h in low for h in (".g.dart", ".freezed.dart", ".mocks.dart", "schema.d.ts")):
@@ -351,6 +380,73 @@ def fan_out_flutter(root: Path, touched_pkgs: set[Path]) -> tuple[set[Path], lis
     return consumers, notes
 
 
+WEB_ASSETS = {".scss", ".sass", ".less", ".css", ".html", ".prisma"}
+JS_LOCKS = {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock"}
+PY_LOCKS = {"uv.lock", "poetry.lock"}
+JVM_RESOURCE_RE = re.compile(r"(^|/)src/(main|test)/resources/")
+OVERRIDE_STACKS = {"angular", "react", "node", "nestjs", "python", "java", "flutter"}  # each one has gates
+RUNTIME_TEXT = {"prompts", "golden"}
+STYLE_ONLY = {".scss", ".sass", ".less", ".css"}
+INERT_SUFFIXES = DOC_SUFFIX | STYLE_ONLY | {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
+
+
+def owned_stacks(root: Path, rel: str) -> set[str]:
+    """Stacks of a file type that only its owning package can read. Empty when no owner proves it: stays unknown."""
+    path = root / rel
+    name, suf = path.name.lower(), path.suffix.lower()
+    parents = [p for p in path.parents if p == root or root in p.parents]
+    if RUNTIME_TEXT & set(rel.lower().split("/")[:-1]):
+        return set()
+    if JVM_RESOURCE_RE.search(rel) and any((p / "pom.xml").is_file() for p in parents):
+        return {"java"}
+    if name in PY_LOCKS:
+        return {"python"} if any((p / "pyproject.toml").is_file() for p in parents) else set()
+    if name == "pubspec.lock":
+        return {"flutter"} if any((p / "pubspec.yaml").is_file() for p in parents) else set()
+    if name not in JS_LOCKS and suf not in WEB_ASSETS:
+        return set()
+    # a backend or Flutter app reads its own templates and stylesheets: never hand those to a JavaScript package
+    if suf in WEB_ASSETS and any(
+        (p / m).is_file() for p in parents for m in ("pom.xml", "pyproject.toml", "requirements.txt")
+    ):
+        return set()
+    # a pub workspace root only lists members: it is not an app that could read the file
+    pubs = [p / "pubspec.yaml" for p in parents if (p / "pubspec.yaml").is_file()]
+    if suf in WEB_ASSETS and any(not re.search(r"(?m)^workspace:", p.read_text(encoding="utf-8", errors="replace"))
+                                 for p in pubs):
+        return set()
+    stacks = {web_stack(p) for p in parents if (p / "package.json").is_file() or (p / "angular.json").is_file()}
+    if stacks == {"node"} and suf in WEB_ASSETS - {".prisma"}:
+        stacks |= set(detect_present_stacks(root)) & {"angular", "react"}  # nothing says which app imports it
+    return stacks
+
+
+def target_config(root: Path) -> dict[str, Any]:
+    """The lifecycle config committed on the merge target, so a branch cannot narrow its own verification.
+    Any doubt means empty: nothing is narrowed."""
+    import lifecycle  # noqa: PLC0415 - sibling script
+
+    try:
+        base = lifecycle.integration_branch(root, {})
+        text = lifecycle.run(root, "git", "--no-replace-objects", "show",
+                             f"refs/remotes/origin/{base}:{lifecycle.CONFIG}", ok=(0, 128), timeout=10)
+        data = json.loads(text or "{}")
+        return data if isinstance(data, dict) else {}
+    except (lifecycle.Refused, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(f"check-verify-impact: no merge-target config ({type(exc).__name__})", file=sys.stderr)
+        return {}
+
+
+def impact_overrides(root: Path) -> dict[str, list[str]]:
+    """`impact_paths` (glob -> stacks) from the merge target."""
+    entries = target_config(root).get("impact_paths", {})
+    if not isinstance(entries, dict):
+        return {}
+    return {glob: list(stacks) for glob, stacks in entries.items()
+            if isinstance(stacks, list) and stacks and all(isinstance(s, str) for s in stacks)
+            and set(stacks) <= OVERRIDE_STACKS}
+
+
 def fan_out_openapi(root: Path, files: list[str]) -> list[str]:
     extra: list[str] = []
     if not any(classify_file(f) == "openapi" or "openapi" in f.lower() for f in files):
@@ -367,6 +463,7 @@ BACKENDS = {"pom.xml": "java", "pyproject.toml": "python", "requirements.txt": "
 SKIP_WALK = {".git", "node_modules", ".dart_tool", "build", ".venv", "target", "dist"}
 BUILD_TXT_RE = re.compile(r"(^|[-_.])(requirements|constraints)([-_.].*)?\.txt$")
 KIT_LINTS = ".claude/scripts/lint-skills.sh"
+DOC_LINT = ".claude/scripts/check-doc-refs.sh"
 
 
 def sql_backends(root: Path, rel: str) -> set[str]:
@@ -380,56 +477,153 @@ def sql_backends(root: Path, rel: str) -> set[str]:
     return (set(detect_present_stacks(root)) & set(BACKENDS.values())) or {"python"}
 
 
-def ts_consumers(root: Path, files: list[str]) -> tuple[set[str], list[str]]:
-    """Stacks of every package.json package that depends, directly or not, on a package with a changed file."""
-    packages: dict[Path, tuple[str, set[str]]] = {}
-    unreadable: list[str] = []
+MANIFESTS = {"package.json": "node", "pyproject.toml": "python", "requirements.txt": "python", "pom.xml": "java"}
+ROOT_WIDE = set(MANIFESTS) | {"package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "pnpm-workspace.yaml",
+                              "yarn.lock", "uv.lock", "poetry.lock"}
+REQUIREMENT_NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def python_name(raw: str) -> str:
+    return re.sub(r"[-_.]+", "-", raw).lower()
+
+
+def read_manifest(path: Path) -> tuple[str, set[str], set[Path]]:
+    """(name, names it depends on, folders it depends on by path). Raises when the file cannot be understood."""
+    here = path.parent
+    if path.name == "package.json":
+        data = json.loads(path.read_text(encoding="utf-8"))
+        keys = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+        entries = {name: str(spec) for key in keys for name, spec in data.get(key, {}).items()}
+        aliased = {s.removeprefix("npm:").rsplit("@", 1)[0] for s in entries.values() if s.startswith("npm:")}
+        linked = {(here / s.split(":", 1)[1]).resolve() for s in entries.values()
+                  if s.startswith(("file:", "link:", "portal:"))}
+        return str(data.get("name", "")), set(entries) | aliased, linked
+    if path.name == "pom.xml":
+        import xml.etree.ElementTree as ET  # noqa: PLC0415
+
+        tree = ET.fromstring(path.read_text(encoding="utf-8"))
+        local = lambda e: e.tag.rsplit("}", 1)[-1]  # noqa: E731
+        artifact = lambda e: next((c.text.strip() for c in e if local(c) == "artifactId" and c.text), "")  # noqa: E731
+        # artifactId alone: a groupId may be a property, and matching too many modules only verifies more
+        used = {artifact(e) for e in tree.iter() if local(e) in {"dependency", "parent", "plugin", "extension"}}
+        if any("${" in name for name in used):
+            raise ValueError("a dependency is named by a property")
+        return artifact(tree), used, set()
+    if path.name == "requirements.txt":
+        lines = [ln.split("#")[0].strip() for ln in path.read_text(encoding="utf-8").splitlines()]
+        if any(ln.startswith(("-r", "-c", "--requirement", "--constraint")) for ln in lines):
+            raise ValueError("includes another requirements file")
+        linked = {(here / re.sub(r"^(--editable[= ]|-e)", "", ln).strip()).resolve() for ln in lines
+                  if ln.startswith(("-e", "--editable", ".")) and "://" not in ln}
+        return "", {python_name(m[1]) for ln in lines if (m := REQUIREMENT_NAME.match(ln))}, linked
+    import tomllib  # noqa: PLC0415 - Python 3.11+; without it the manifest counts as unreadable
+
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    project, tool = data.get("project", {}), data.get("tool", {})
+    if "dependencies" in project.get("dynamic", []):
+        raise ValueError("dependencies are computed at build time")
+    specs = list(project.get("dependencies", []))
+    for groups in (project.get("optional-dependencies", {}), data.get("dependency-groups", {})):
+        specs += [item for group in groups.values() for item in group if isinstance(item, str)]
+    poetry = tool.get("poetry", {})
+    tables = [poetry.get("dependencies", {}), poetry.get("dev-dependencies", {}), tool.get("uv", {}).get("sources", {}),
+              *(group.get("dependencies", {}) for group in poetry.get("group", {}).values())]
+    names = {python_name(m[1]) for spec in specs if (m := REQUIREMENT_NAME.match(spec))}
+    names |= {python_name(key) for table in tables for key in table}
+    linked = {(here / v["path"]).resolve() for table in tables for v in table.values()
+              if isinstance(v, dict) and "path" in v}
+    return python_name(str(project.get("name") or poetry.get("name") or "")), names, linked
+
+
+def web_stack(folder: Path) -> str:
+    if (folder / "angular.json").is_file():
+        return "angular"
+    if any(folder.glob("vite.config*")):
+        return "react"
+    try:
+        _, deps, _ = read_manifest(folder / "package.json")
+    except (OSError, ValueError, AttributeError, TypeError):
+        return "node"  # the graph reports an unreadable manifest
+    return "react" if deps & {"react", "next"} else "node"
+
+
+def affected_components(root: Path, files: list[str]) -> tuple[list[dict[str, str]], set[str], list[str]]:
+    """Node, Python and Maven components reached by `files`, directly or through any chain of dependencies.
+    Returns (components, stacks reached beyond the changed files' own, notes). The component list is empty
+    unless it is provably complete: an empty list means "run the whole stack"."""
+    packages: dict[tuple[str, Path], tuple[str, set[str], set[Path]]] = {}
+    broken: dict[str, list[str]] = {}
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = kept(dirpath, dirnames, SKIP_WALK)
-        if "package.json" not in filenames:
-            continue
-        here = Path(dirpath)
-        try:
-            data = json.loads((here / "package.json").read_text(encoding="utf-8"))
-            deps = {d for key in ("dependencies", "devDependencies", "peerDependencies") for d in data.get(key, {})}
-            packages[here] = (str(data.get("name", "")), deps)
-        except (OSError, ValueError, AttributeError, TypeError) as exc:
-            unreadable.append(f"unreadable package.json: {here.relative_to(root)} ({type(exc).__name__})")
-            packages[here] = ("", set())
-    changed: set[str] = set()
+        dirnames[:] = kept(dirpath, dirnames, SKIP_WALK | {".claude"})
+        for manifest in sorted(set(filenames) & set(MANIFESTS)):
+            here, eco = Path(dirpath), MANIFESTS[manifest]
+            name, names, linked = packages.get((eco, here), ("", set(), set()))
+            try:
+                found = read_manifest(here / manifest)
+                name, names, linked = name or found[0], names | found[1], linked | found[2]
+            except Exception as exc:  # noqa: BLE001 - any unreadable manifest broadens, never narrows
+                broken.setdefault(eco, []).append(
+                    f"unreadable {manifest}: {here.relative_to(root)} ({type(exc).__name__})")
+            packages[eco, here] = (name, names, linked)
+        extra = {n for n in filenames if BUILD_TXT_RE.search(n.lower())} - {"requirements.txt"}
+        if extra or {"setup.py", "setup.cfg"} & set(filenames) or "requirements" in dirnames:
+            broken.setdefault("python", []).append(
+                f"dependencies the graph does not read in {Path(dirpath).relative_to(root)}")
+        for name in filenames:
+            if name.startswith("tsconfig") and name.endswith(".json"):
+                text = Path(dirpath, name).read_text(encoding="utf-8", errors="replace")
+                if re.search(r'"(paths|references)"\s*:', text):
+                    broken.setdefault("node", []).append(f"{name} links sources outside the package graph")
+
+    folders = {here for _, here in packages}
+    direct: set[tuple[str, Path]] = set()
+    under: set[tuple[str, Path]] = set()  # members governed by a changed lockfile or manifest
+    whole: set[str] = set()  # ecosystems whose every component is reached
+    complete = True
     for rel in files:
-        if Path(rel).suffix.lower() in {".ts", ".tsx", ".js", ".json"}:
-            owner = next((p for p in (root / rel).parents if p in packages), None)
-            if owner and owner != root:
-                # an unreadable manifest has no name: keep a marker so its unknown consumers still broaden
-                changed.add(packages[owner][0] or str(owner))
-    changed.discard("")
-    # a removed package.json takes the package's name with it: its consumers are as unknown as with an unreadable one
-    gone = [f for f in files if Path(f).name == "package.json" and not (root / f).exists()]
-    unreadable += [f"removed package.json: {f}" for f in gone]
-    changed.update(gone)
+        path = root / rel
+        if path.name in MANIFESTS:  # a renamed or removed package: who depended on its old name is unknown
+            whole.add(MANIFESTS[path.name])
+            if not path.exists():
+                broken.setdefault(MANIFESTS[path.name], []).append(f"removed {path.name}: {rel}")
+        if path.name in ROOT_WIDE:
+            complete = False
+            under |= {key for key in packages if path.parent == key[1] or path.parent in key[1].parents}
+        owner = next((p for p in path.parents if p in folders), None)
+        if owner is None or owner == root:
+            complete = False  # shared or unowned: other components may read it
+        direct |= {key for key in packages if key[1] == owner}
+    whole |= {eco for eco, _ in direct if eco in broken}
+
+    reached = direct | under | {key for key in packages if key[0] in whole}
+    while True:
+        names = {(eco, packages[eco, here][0]) for eco, here in reached} - {(eco, "") for eco in MANIFESTS.values()}
+        dirs = {(eco, here.resolve()) for eco, here in reached}
+        grown = {
+            (eco, here) for (eco, here), (_, deps, linked) in packages.items()
+            if (eco, here) not in reached
+            and (any((eco, d) in names for d in deps) or any((eco, d) in dirs for d in linked))
+        }
+        if not grown:
+            break
+        reached |= grown
+
+    components: list[dict[str, str]] = []
     stacks: set[str] = set()
     notes: list[str] = []
-    seen: set[Path] = set()
-    grew = True
-    while grew:
-        grew = False
-        for pkg, (name, deps) in packages.items():
-            if pkg in seen or not deps & changed:
-                continue
-            seen.add(pkg)
-            grew = True
-            changed.add(name)
-            if (pkg / "angular.json").is_file():
-                stacks.add("angular")
-            elif any(pkg.glob("vite.config*")):
-                stacks.add("react")
-            else:
-                stacks.add("node")
-            notes.append(f"{name or pkg.name} depends on a changed package")
-    if unreadable and changed:  # who depends on the change is unknown: every present web stack
+    for eco, here in sorted(reached, key=lambda k: (str(k[1]), k[0])):
+        stack = web_stack(here) if eco == "node" else eco
+        rel = here.relative_to(root).as_posix()
+        components.append({"path": rel, "stack": stack})
+        if (eco, here) not in direct:
+            stacks.add(stack)
+            notes.append(f"{rel} depends on a changed component")
+    ecosystems = {eco for eco, _ in direct | under} | whole
+    for eco in sorted(ecosystems):
+        notes += broken.get(eco, [])
+    if "node" in whole and "node" in broken:
         stacks |= set(detect_present_stacks(root)) & {"angular", "react", "node"}
-    return stacks, notes + (unreadable if changed else [])
+    return (components if complete and not ecosystems & set(broken) else []), stacks, notes
 
 
 INSTRUCTION_NAMES = {"claude.md", "agents.md", "gemini.md", "copilot-instructions.md"}
@@ -457,16 +651,29 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
     root = root.resolve()
     # a symlink is whatever it points at, not what its name says
     kinds = {f: "unknown" if (root / f).is_symlink() else classify_file(f) for f in files}
-    instructions = [f for f in files if is_instruction_file(f)]
+    # file types only their owning package (or the project's override) can place
+    placed: dict[str, set[str]] = {}
+    unplaced = [f for f, k in kinds.items() if k == "unknown" and not (root / f).is_symlink()]
+    overrides = impact_overrides(root) if unplaced else {}
+    for f in unplaced:
+        if RUNTIME_TEXT & set(f.lower().split("/")[:-1]):
+            continue
+        found = owned_stacks(root, f) or {s for glob, names in overrides.items() if fnmatch.fnmatchcase(f, glob)
+                                          for s in names}
+        if found:
+            placed[f], kinds[f] = found, "owned"
     unknown = sorted(f for f, k in kinds.items() if k == "unknown")
-    docs_only = bool(files) and all(k == "docs" for k in kinds.values())
     empty = not files
-    design_files = sorted(f for f in files if DESIGN_SURFACE_RE.search(f.replace("\\", "/").lower()))
-    docs_only = docs_only and not design_files and not instructions
+    app_files = [f for f, k in kinds.items() if k != "toolkit"]
+    design_files = sorted(f for f in app_files if DESIGN_SURFACE_RE.search(f.replace("\\", "/").lower()))
+    docs_only = bool(files) and all(k == "docs" for k in kinds.values()) and not design_files
 
     stacks: set[str] = set()
     for f, k in kinds.items():
-        if k in {"docs", "unknown", "generated", "security", "ci", "infra"}:
+        if k in {"docs", "unknown", "generated", "security", "ci", "infra", "toolkit"}:
+            continue
+        if k == "owned":
+            stacks.update(placed[f])
             continue
         stacks.add("flutter" if k == "flutter" else k)
         if k == "openapi":
@@ -474,12 +681,13 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
         if k == "sql":
             stacks.update(sql_backends(root, f))
             stacks.add("sql")
-    consumer_stacks, consumer_notes = ts_consumers(root, files)
+    code_files = [f for f, k in kinds.items() if k not in {"docs", "toolkit"}]
+    components, consumer_stacks, consumer_notes = affected_components(root, code_files)
     stacks.update(consumer_stacks)
 
     flutter_touched: set[Path] = set()
     for f, k in kinds.items():
-        if k in {"flutter", "generated"} or f.endswith(".dart"):
+        if k != "toolkit" and (k in {"flutter", "generated"} or f.endswith(".dart") or "flutter" in placed.get(f, ())):
             ps = nearest_pubspec(root, f)
             if ps:
                 flutter_touched.add(ps.parent)
@@ -506,11 +714,16 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
             stacks.add("flutter")
 
     # a changed manifest can rename or remove a package its dependents still name: then every package is reached
-    if any(Path(f).name == "pubspec.yaml" for f in files) and (every := dart_packages(root)):
+    if any(Path(f).name in {"pubspec.yaml", "pubspec.lock"} for f in files) and (every := dart_packages(root)):
         flutter_all = set(flutter_all) | set(every)
         stacks.add("flutter")
 
     openapi_extra = fan_out_openapi(root, files)
+    # Manifests cannot show undeclared imports between packages, so PR evidence covers the whole stack unless the
+    # project, on its merge target, says its package boundaries can be trusted.
+    if components and (design_files or unknown or openapi_extra
+                       or (stage == "frozen" and target_config(root).get("component_scoping") is not True)):
+        components = []
     if openapi_extra:
         stacks.add("openapi")
         for rel in openapi_extra:
@@ -613,12 +826,11 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
         cheap_gates.extend(["actionlint", "action pin check (check-pins.sh)"])
     if "infra" in kinds.values():
         cheap_gates.append("docker config check")
-    if (root / KIT_LINTS).is_file() and any(f == "CLAUDE.md" or f.startswith(".claude/") for f in files):
-        cheap_gates.append("kit lints and selftests (toolkit-lint.yml)")
-    elif instructions:
-        cheap_gates.append("instruction review (code-reviewer and security-reviewer)")
-    if instructions and "kit lints and selftests (toolkit-lint.yml)" not in cheap_gates and (root / KIT_LINTS).is_file():
-        cheap_gates.append("kit lints and selftests (toolkit-lint.yml)")
+    if "toolkit" in kinds.values() or any(is_instruction_file(f) for f in files):
+        cheap_gates.append("kit lints and selftests (toolkit-lint.yml)" if (root / KIT_LINTS).is_file()
+                           else "instruction review (code-reviewer and security-reviewer)")
+    if "docs" in kinds.values() and (root / DOC_LINT).is_file():
+        cheap_gates.append("doc reference check (check-doc-refs.sh)")
     if "openapi" in stacks:
         cheap_gates.append("openapi consumer check")
     if "terraform" in stacks:
@@ -628,7 +840,14 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
     ):
         cheap_gates.append("AISEC hook registration (apply-aisec-hook-registration.py --check)")
         cheap_gates.append("AISEC traceability (check-aisec-traceability.py --check)")
-    if (any(kinds.get(f) == "security" or AUTH_RE.search(f) or needs_security_audit(root, f) for f in files)
+    # lockfiles, packaged resources, markup and toolkit scripts carry supply-chain or runtime configuration
+    sensitive = any(
+        (kinds[f] == "owned" and Path(f).suffix.lower() not in STYLE_ONLY)
+        or Path(f).name in JS_LOCKS | PY_LOCKS | {"pubspec.lock"}
+        or (kinds[f] == "toolkit" and Path(f).suffix.lower() not in INERT_SUFFIXES)
+        for f in files
+    )
+    if (sensitive or any(kinds.get(f) == "security" or AUTH_RE.search(f) or needs_security_audit(root, f) for f in files)
             or selection == "FULL") and stage == "frozen":
         test_gates.append("security audit (pre-pr)")
 
@@ -649,8 +868,21 @@ def select(root: Path, files: list[str], stage: str) -> dict[str, Any]:
     test_gates = _uniq(test_gates)
     uniq_gates = _uniq(cheap_gates + (test_gates if stage in {"iteration", "frozen"} else []))
 
+    if selection == "DOCS":
+        scope = "docs"
+    elif files and not design_files and all(k in {"docs", "toolkit"} for k in kinds.values()):
+        scope = "toolkit"
+    else:
+        scope = "app"
+    tools = [tool for tool, marker in (("nx", "nx.json"), ("melos", "melos.yaml"), ("maven", "pom.xml"),
+                                       ("npm-workspaces", "package-lock.json"), ("pnpm", "pnpm-workspace.yaml"),
+                                       ("uv", "uv.lock")) if (root / marker).is_file()]
+
     return {
         "stage": stage,
+        "scope": scope,
+        "components": components,
+        "tools": tools,
         "selection": selection,
         "files": files,
         "kinds": kinds,
@@ -1026,6 +1258,185 @@ def selftest() -> int:
         git(["commit", "-qm", "rename"], tmp)
         check("positive-rename-keeps-the-source", "svc/a.py" in changed_files(tmp, "HEAD~1"),
               str(changed_files(tmp, "HEAD~1")))
+
+    with tempfile.TemporaryDirectory() as td:  # impact matrix: docs, toolkit, component, contract, mixed, unknown
+        tmp = Path(td)
+        pom = "<project><groupId>g</groupId><artifactId>{}</artifactId>{}</project>\n"
+        dep = "<dependencies><dependency><groupId>g</groupId><artifactId>{}</artifactId></dependency></dependencies>"
+        files = {
+            "java/core/pom.xml": pom.format("core", ""),
+            "java/core/src/A.java": "class A {}\n",
+            "java/mid/pom.xml": pom.format("mid", dep.format("core")),
+            "java/app/pom.xml": pom.format("app", dep.format("mid")),
+            "java/other/pom.xml": pom.format("other", ""),
+            "java/core/src/main/resources/application.properties": "a=1\n",
+            "py/lib/pyproject.toml": "[project]\nname = 'shared_lib'\n",
+            "py/lib/m.py": "A = 1\n",
+            "py/svc/pyproject.toml": "[project]\nname = 'svc'\ndependencies = ['shared-lib>=1']\n",
+            "py/solo/pyproject.toml": "[project]\nname = 'solo'\n",
+            "web/angular.json": "{}\n",
+            "web/package.json": '{"name":"web"}\n',
+            "web/src/a.scss": "a {}\n",
+            "web/package-lock.json": "{}\n",
+            "api/package.json": '{"name":"api","dependencies":{"@nestjs/core":"1"}}\n',
+            "api/prisma/schema.prisma": "model A {}\n",
+            "go/main.go": "package main\n",
+            ".claude/scripts/lint-skills.sh": "#!/bin/bash\n",
+            ".claude/scripts/check-doc-refs.sh": "#!/bin/bash\n",
+            ".claude/hooks/x.py": "X = 1\n",
+            ".claude/settings.json": "{}\n",
+            ".mcp.json": "{}\n",
+            "docs/guide.md": "# g\n",
+        }
+        for rel, body in files.items():
+            (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / rel).write_text(body, encoding="utf-8")
+        app_gates = ("ruff", "mypy", "pytest", "mvnw test", "unit tests", "node unit tests", "flutter analyze", "tsc")
+
+        def sel(*changed: str, stage: str = "") -> dict[str, Any]:
+            # toolkit cases need the frozen gates; component cases are the development loop unless they say otherwise
+            component_case = changed[0].startswith(("java/", "py/", "web/")) and not stage
+            return select(tmp, list(changed), stage or ("iteration" if component_case else "frozen"))
+
+        def paths(r: dict[str, Any]) -> list[str]:
+            return [c["path"] for c in r.get("components", [])]
+
+        r = sel("docs/guide.md")
+        check("matrix-docs-only-runs-only-doc-checks",
+              r.get("scope") == "docs" and r["gates"] == ["doc reference check (check-doc-refs.sh)"], str(r["gates"]))
+        for rel in (".claude/hooks/x.py", ".claude/settings.json", ".mcp.json"):
+            r = sel(rel)
+            check(f"matrix-toolkit-only-runs-no-application-gate {rel}",
+                  r.get("scope") == "toolkit" and not set(r["gates"]) & set(app_gates) and not r["stacks"]
+                  and "kit lints and selftests (toolkit-lint.yml)" in r["gates"], str(r["gates"]))
+        check("matrix-toolkit-enforcement-keeps-security-audit",
+              "security audit (pre-pr)" in sel(".claude/hooks/x.py")["gates"])
+        r = sel("web/src/a.scss")
+        check("matrix-stylesheet-selects-its-app-only",
+              r["selection"] == "SCOPED" and r["stacks"] == ["angular"] and paths(r) == ["web"], str(r["stacks"]))
+        r = sel("web/package-lock.json")
+        check("matrix-lockfile-selects-its-package", r["selection"] == "SCOPED" and r["stacks"] == ["angular"],
+              str(r["stacks"]))
+        r = sel("api/prisma/schema.prisma")
+        check("matrix-prisma-selects-its-node-package", r["selection"] == "SCOPED" and r["stacks"] == ["node"],
+              str(r["stacks"]))
+        r = sel("java/core/src/main/resources/application.properties")
+        check("matrix-java-resource-selects-java", r["selection"] == "SCOPED" and r["stacks"] == ["java"], str(r["stacks"]))
+        r = sel("java/core/src/A.java")
+        check("matrix-maven-dependents-are-transitive",
+              paths(r) == ["java/app", "java/core", "java/mid"], str(paths(r)))
+        r = sel("py/lib/m.py")
+        check("matrix-python-dependents-found", paths(r) == ["py/lib", "py/svc"], str(paths(r)))
+        r = sel("py/lib/m.py", "web/src/a.scss", "docs/guide.md")
+        check("matrix-mixed-and-cross-layer", r.get("scope") == "app" and r["stacks"] == ["angular", "python"]
+              and "web" in paths(r) and "py/svc" in paths(r), str((r["stacks"], paths(r))))
+        r = sel("go/main.go")
+        check("matrix-unsupported-file-is-FULL", r["selection"] == "FULL" and r.get("scope") == "app", r["selection"])
+        (tmp / "java" / "mid" / "pom.xml").write_text("<project>", encoding="utf-8")
+        r = sel("java/core/src/A.java")
+        check("mutation-unreadable-pom-runs-the-whole-stack", "java" in r["stacks"] and not paths(r), str(paths(r)))
+        (tmp / "java" / "mid" / "pom.xml").write_text(pom.format("mid", dep.format("core")), encoding="utf-8")
+
+        # project settings: only the copy committed on the merge target counts
+        (tmp / ".claude" / "lifecycle.json").write_text('{"impact_paths":{"go/**":["node"]}}\n', encoding="utf-8")
+        for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"],
+                     ["add", "-A"], ["commit", "-qm", "base"]):
+            git(args, tmp)
+        check("negative-working-tree-override-is-ignored", sel("go/main.go")["selection"] == "FULL")
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD"], tmp)
+        r = sel("go/main.go")
+        check("positive-override-on-merge-target-scopes-unknown-file",
+              r["selection"] == "SCOPED" and r["stacks"] == ["node"], str(r["stacks"]))
+        check("negative-component-evidence-needs-the-opt-in", not paths(sel("py/lib/m.py", stage="frozen")))
+        (tmp / ".claude" / "lifecycle.json").write_text('{"component_scoping":true}\n', encoding="utf-8")
+        git(["commit", "-aqm", "opt in"], tmp)
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD"], tmp)
+        opted = paths(sel("py/lib/m.py", stage="frozen"))
+        check("positive-opted-in-project-narrows-pr-evidence", opted == ["py/lib", "py/svc"], str(opted))
+
+    with tempfile.TemporaryDirectory() as td:  # review findings: every case here narrowed a run on partial knowledge
+        tmp = Path(td)
+
+        def put(rel: str, body: str = "x\n") -> None:
+            (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / rel).write_text(body, encoding="utf-8")
+
+        def sel(*changed: str, stage: str = "iteration") -> dict[str, Any]:
+            return select(tmp, list(changed), "frozen" if stage == "frozen" or changed[0] in audited else stage)
+
+        audited = {"j/src/main/resources/application.yml", "frontend/apps/web/src/index.html",
+                   "frontend/package-lock.json", "api/uv.lock"} | {
+            f".claude/skills/x/{n}" for n in ("scripts/run.sh", "scripts/run", "scripts/run.bash", "hooks.json", "c.yaml")}
+
+        for rel in ("api/pyproject.toml", "be/pyproject.toml", "be/m/pyproject.toml", "lib/pyproject.toml"):
+            put(rel, f"[project]\nname = '{Path(rel).parent.name}'\n")
+        put("svc/pyproject.toml", "[project]\nname='svc'\n[tool.poetry.group.test.dependencies]\nlib={path='../lib'}\n")
+        put("frontend/package.json", '{"name":"fe"}\n')
+        put("frontend/apps/web/angular.json", "{}\n")
+        put("frontend/apps/web/package.json", '{"name":"web","optionalDependencies":{"s":"file:../../../shared-ui"}}\n')
+        put("shared-ui/package.json", '{"name":"@x/s"}\n')
+        put("site/package.json", '{"name":"site","dependencies":{"next":"1"}}\n')
+        put("dj/pyproject.toml", "[project]\nname='dj'\n")
+        put("dj/theme/package.json", '{"name":"theme"}\n')
+        put("j/pom.xml", "<project><artifactId>j</artifactId></project>\n")
+        put("pubspec.yaml", "name: root\nworkspace:\n  - apps/a\n")
+        put("apps/a/pubspec.yaml", "name: a\nflutter:\n  sdk: flutter\n")
+
+        for rel in ("api/app/plugins/orders/hooks/submit.py", "api/src/plugins/commands/create.ts",
+                    "api/.claude/impl.py"):
+            r = sel(rel)
+            check(f"review-app-code-is-not-toolkit {rel}", r["scope"] == "app" and bool(r["stacks"]), str(r["stacks"]))
+        check("review-unowned-file-drops-the-component-list", not sel("scripts/u.py", "lib/m.py")["components"])
+        check("review-FULL-has-no-component-list", not sel("x.go", "lib/m.py")["components"])
+        check("review-changed-manifest-drops-the-component-list", not sel("lib/pyproject.toml")["components"])
+        check("review-poetry-group-dependent-is-found",
+              "svc" in [c["path"] for c in sel("lib/m.py")["components"]], str(sel("lib/m.py")["components"]))
+        put("svc/requirements.txt", "-r ../lib/requirements.txt\n")
+        check("review-requirements-include-is-unresolved", not sel("lib/m.py")["components"])
+        (tmp / "svc" / "requirements.txt").unlink()
+        r = sel("frontend/pnpm-lock.yaml")
+        check("review-nested-workspace-lockfile-reaches-members", "angular" in r["stacks"], str(r["stacks"]))
+        r = sel("shared-ui/a.scss")
+        check("review-aliased-file-dependency-is-found", "angular" in r["stacks"], str(r["stacks"]))
+        r = sel("site/app/card.scss")
+        check("review-next-app-stylesheet-selects-react", "react" in r["stacks"], str(r["stacks"]))
+        check("review-nested-theme-under-a-backend-is-FULL", sel("dj/theme/t/base.html")["selection"] == "FULL")
+        r = sel("pubspec.lock")
+        check("review-pub-workspace-lockfile-reaches-members", "apps/a" in r["flutter_packages"], str(r["flutter_packages"]))
+        for rel in ("j/src/main/resources/application.yml", "frontend/apps/web/src/index.html",
+                    "frontend/package-lock.json", "api/uv.lock",
+                    *sorted(a for a in audited if a.startswith(".claude/"))):
+            r = sel(rel)
+            check(f"review-security-audit-kept {rel}", "security audit (pre-pr)" in r["gates"], str(r["gates"]))
+        for rel in ("j/src/main/resources/prompts/s.st", "api/app/plugins/agents/prompts/system.md",
+                    "api/plugins/skills/golden/a.md"):
+            check(f"review-prompt-resource-is-never-narrowed {rel}", sel(rel)["selection"] == "FULL", sel(rel)["scope"])
+        for name, body in (("svc/setup.py", "setup()\n"), ("svc/requirements/base.txt", "lib\n"),
+                           ("svc/requirements-dev.txt", "lib\n")):
+            put("svc/package.json", '{"name":"svc-js"}\n')
+            put(name, body)
+            check(f"review-unparsed-python-dependencies-drop-the-list {name}", not sel("lib/m.py")["components"])
+            (tmp / name).unlink()
+        (tmp / "svc" / "package.json").unlink()
+        put("frontend/apps/web/tsconfig.json", '{"compilerOptions":{"paths":{"@c/*":["../../../c/*"]}}}\n')
+        check("review-tsconfig-paths-drop-the-list", not sel("shared-ui/x.ts")["components"])
+        (tmp / "frontend" / "apps" / "web" / "tsconfig.json").unlink()
+        check("review-pr-evidence-runs-the-whole-stack", not sel("lib/m.py", stage="frozen")["components"])
+
+        for args in (["init", "-q"], ["config", "user.email", "t@t"], ["config", "user.name", "t"],
+                     ["add", "-A"], ["commit", "-qm", "base"]):
+            git(args, tmp)
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD"], tmp)
+        put("api/auth.py")
+        put(".claude/lifecycle.json", '{"integration_branch":"mine"}\n')
+        git(["add", "-A"], tmp)
+        git(["commit", "-qm", "work"], tmp)
+        git(["update-ref", "refs/remotes/origin/mine", "HEAD"], tmp)
+        check("review-branch-cannot-pick-an-empty-base", "api/auth.py" in stage_files(tmp, None, "frozen"),
+              str(stage_files(tmp, None, "frozen")))
+        git(["update-ref", "-d", "refs/remotes/origin/develop"], tmp)
+        check("review-unresolvable-default-base-is-not-empty", "api/auth.py" in stage_files(tmp, None, "frozen"),
+              str(stage_files(tmp, None, "frozen")))
 
     docs = scan_docs()
     check("scan-docs clean", docs == [], str(docs))

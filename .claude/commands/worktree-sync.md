@@ -25,7 +25,7 @@ Exit 1 means a branch-name, directory, or overlapping-file collision. Stop. Do n
 
 ## Location
 
-Every worktree goes in `.claude/worktrees/<name>`, one level deep: Claude Code's own location (`--worktree`, `isolation: "worktree"`). Claude Code asks before entering a worktree anywhere else and no "don't ask again" rule covers that, so a Remote Control session stops until someone answers. Switch a session into one with `EnterWorktree` and its `path`. Review and open a lane's PR from a session started inside that lane (`claude` run from its folder): review evidence is judged for the project the session started in, not for a folder entered later.
+Every worktree goes in `.claude/worktrees/<name>`, one level deep: Claude Code's own location (`--worktree`, `isolation: "worktree"`). Claude Code asks before entering a worktree anywhere else and no "don't ask again" rule covers that, so a Remote Control session stops until someone answers. Switch a session into one with `EnterWorktree` and its `path`. Review evidence follows the worktree: enter it before verifying and dispatching reviewers, then push and open its PR with a plain `gh pr create` on its own line.
 
 The main checkout must ignore the folder, or it counts as uncommitted work there and blocks `/next`. Steps 2 and 3 test that first; if it fails, ask the human to add `/.claude/worktrees/` to `.gitignore`.
 

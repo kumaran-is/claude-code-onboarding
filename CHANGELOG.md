@@ -11,6 +11,10 @@ Follow README "Upgrade, roll back, uninstall". New since the last entry: `auto_m
 
 ### Added
 
+- **Review evidence follows the worktree.** A session can enter a lane to verify, review and open its PR; the PR gate
+  reads the evidence of the worktree holding the head branch, at the revision on `origin`. With the kit on, only a plain
+  `gh pr create` / `gh pr merge` from a clean, pushed worktree passes: other forms are now refused. A quoted `<<X` or a
+  continued line no longer hides a `gh` command from the gate.
 - **One approval path and board updates.** Plan approval plus the PR merge covers routine design and scope decisions: no approval files or approval-only PRs (the security Lock Document and high-risk sign-offs are unchanged). `board.py` moves a card on a configured GitHub Project and reads it back.
 - **Parallel waves and subagents-first.** `/next --wave N` orders a wave with `lanes.py plan` (dependencies and shared files) and runs each group in its own worktree and PR; "merged" resumes it. `--auto` stays one story at a time. With Agent Teams on, a named reviewer spawn is denied and other named spawns are flagged. Bundled flags such as `-fH` no longer hide another head from the PR gate. Dismissing a finding needs its own reason, and a HIGH or CRITICAL needs `--decision`.
 - **Faster, safer verification.** Impact selection now follows Dart package dependents by name (pub workspaces) and transitively, and adds an `nx affected` gate when `nx.json` exists. `/verify` stops at a failing cheap check and runs independent stacks concurrently; `with-lock.py` serialises devices and other one-at-a-time resources across worktrees; `setup-worktree.py` installs a new worktree from its lockfiles. Optional `non_impacting` Markdown folders in `.claude/lifecycle.json` keep `verify` evidence valid.

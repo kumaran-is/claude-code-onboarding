@@ -74,7 +74,8 @@ def emit(obj: dict) -> int:
 def is_reviewer(root: Path, agent_type: str) -> bool:
     if not re.fullmatch(r"[A-Za-z0-9_-]+", agent_type or ""):
         return False
-    path = root / ".claude" / "agents" / f"{agent_type}.md"
+    # the project's definitions, so a lane on an older base cannot drop a reviewer's report
+    path = Path(os.environ.get("CLAUDE_PROJECT_DIR") or root) / ".claude" / "agents" / f"{agent_type}.md"
     if not path.is_file():
         return False
     lines = path.read_text(encoding="utf-8").split("\n")
@@ -100,21 +101,91 @@ HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
 
 def drop_heredocs(cmd: str) -> str:
-    out, delim = [], None
-    for line in cmd.split("\n"):
+    """Remove heredoc bodies. A line is dropped only when both readings call it a body: the first `<<X` anywhere on a
+    line, and the quote-aware one. Either alone can be talked into hiding a command (`"a <<X"`, `1<<n ... <<Y`)."""
+    lines = cmd.split("\n")
+    hidden = _bodies_by_text(lines) & _bodies_by_quotes(lines)
+    return "\n".join(line for n, line in enumerate(lines) if n not in hidden)
+
+
+def _bodies_by_text(lines: list[str]) -> set[int]:
+    hidden, delim = set(), None
+    for n, line in enumerate(lines):
         if delim is not None:
+            hidden.add(n)
             if line.strip() == delim:
                 delim = None
             continue
-        out.append(line)
         m = HEREDOC_RE.search(line.replace("<<<", "   "))
         delim = m.group(2) if m else None
-    return "\n".join(out)
+    return hidden
+
+
+def _bodies_by_quotes(lines: list[str]) -> set[int]:
+    """`<<X` inside a quoted string is text, unless it sits in a `$(...)` inside the quotes."""
+    hidden, delim, quote, depth = set(), None, "", 0
+    for n, line in enumerate(lines):
+        if delim is not None:
+            hidden.add(n)
+            if line.strip() == delim:
+                delim = None
+            continue
+        i = 0
+        while i < len(line):
+            ch = line[i]
+            if ch == "\\" and quote != "'":
+                i += 2
+                continue
+            if line.startswith("<<<", i):
+                i += 3
+                continue
+            if (not quote or depth) and line.startswith("<<", i):
+                m = HEREDOC_RE.match(line, i)
+                if m:
+                    delim, i = m.group(2), m.end()
+                    continue
+            if not quote:
+                if ch in "'\"":
+                    quote = ch
+                elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+                    break
+            elif quote == '"' and line.startswith("$(", i):
+                depth += 1
+                i += 2
+                continue
+            elif depth and ch == ")":
+                depth -= 1
+            elif ch == quote and not depth:
+                quote = ""
+            i += 1
+    return hidden
+
+
+def without_first_reading_bodies(cmd: str) -> str:
+    lines = cmd.split("\n")
+    hidden = _bodies_by_text(lines)
+    return "\n".join(line for n, line in enumerate(lines) if n not in hidden)
 
 
 def split_commands(cmd: str) -> list[str]:
-    """Split a shell command into simple commands: heredoc bodies dropped, quotes respected."""
-    text, segs, cur, quote, i = drop_heredocs(cmd), [], [], "", 0
+    """Split a shell command into simple commands: heredoc bodies dropped, quotes respected.
+
+    Shell text cannot be read exactly without a shell, so it is read several ways and a command any reading shows is
+    returned. The first pair is the better reading; the others can only add commands, never hide one."""
+    readings = [(drop_heredocs(cmd), "", True), (drop_heredocs(cmd), "", False),
+                (without_first_reading_bodies(cmd), "", True), (without_first_reading_bodies(cmd), " ", False)]
+    segs = _split(*readings[0])
+    known = set(segs)
+    for reading in readings[1:]:
+        extra = [s for s in _split(*reading) if s not in known]
+        segs += extra
+        known.update(extra)
+    return segs
+
+
+def _split(text: str, continued: str, comments: bool) -> list[str]:
+    """`continued` is what a backslash-newline becomes; `comments` skips `#` to the end of the line, as the shell does."""
+    segs, cur, quote, i = [], [], "", 0
     while i < len(text):
         ch = text[i]
         if quote:
@@ -129,8 +200,11 @@ def split_commands(cmd: str) -> list[str]:
             quote = ch
             cur.append(ch)
         elif ch == "\\" and i + 1 < len(text):
-            cur.append(" " if text[i + 1] == "\n" else text[i:i + 2])
+            cur.append(continued if text[i + 1] == "\n" else text[i:i + 2])
             i += 1
+        elif comments and ch == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+            while i + 1 < len(text) and text[i + 1] != "\n":
+                i += 1
         elif ch in ";&|\n()`":
             segs.append("".join(cur))
             cur = []
@@ -255,8 +329,9 @@ def read_only_api(args: list[str]) -> bool:
 def plain_create(cmd: str) -> bool:
     """One `gh pr create` and nothing else: no `cd`, branch switch, environment prefix or substitution in front of
     it, so the head it opens is the checkout whose evidence was read."""
-    parts = split_commands(cmd.replace("\\\n", " "))
-    if len(parts) != 1 or substitutions(parts[0]):
+    parts = split_commands(cmd.replace("\\\n", ""))
+    # `'\''` is the shell's apostrophe inside single quotes: dropped so what follows it still reads as quoted
+    if len(parts) != 1 or substitutions(parts[0].replace("'\\''", "")):
         return False
     return parts[0].split()[:1] == ["gh"]
 
@@ -271,7 +346,9 @@ def pr_segments(cmd: str, depth: int = 0) -> list[str]:
     branch protection are the real gate): script files, interpreter one-liners (`python -c`), aliases."""
     if depth > 6:
         return ["gh (command nesting too deep to analyse)"]
-    found = [f"gh pr {m.group(1)} (computed command name)" for m in DYNAMIC_GH_RE.finditer(drop_heredocs(cmd))]
+    bodies_dropped = dict.fromkeys((drop_heredocs(cmd), without_first_reading_bodies(cmd)))
+    found = list(dict.fromkeys(f"gh pr {m.group(1)} (computed command name)"
+                               for text in bodies_dropped for m in DYNAMIC_GH_RE.finditer(text)))
     for seg in split_commands(cmd):
         try:
             toks = shlex.split(seg)
@@ -319,6 +396,7 @@ FIXES = {
     "review": getattr(rs, "REVIEW_FIX", ""),
     "lessons": "run the end-of-PR lessons review (/create-pr Step 2.3 or /ship-check) and record it with "
                "`python3 .claude/scripts/review_state.py stamp write lessons --note \"<N routed | no new lesson>\"`",
+    "revision": "check the branch out in a worktree, commit, push, then run the plain `gh` command from there",
 }
 
 
@@ -359,7 +437,9 @@ def _writes_state(root: Path, cmd: str) -> bool:
         return False
     s = _normalise(cmd)
     # both spellings of this root (macOS: /var -> /private/var), so a resolved absolute path still counts as ours
-    roots = {_normalise(str(r)).rstrip("/") + "/" for r in (root, root.resolve())}
+    repo = worktree_of(root)  # the evidence is shared: the main checkout's git folder is ours from inside a lane too
+    ours = [root, root.resolve(), *([repo[1].parent] if repo else [])]
+    roots = {_normalise(str(r)).rstrip("/") + "/" for r in ours}
     # `cd .claude && ... > state/review/...` names the evidence directory without the `.claude/state` spelling
     if ".claude" in s and re.search(r"(?:^|[\s'\"=(<>,/])state/(?:review|stamps)\b", s):
         return True
@@ -453,13 +533,198 @@ def on_edit(root: Path, payload: dict) -> int:
     return 0 if relative.parts[:1] == ("docs",) else deny_tool(PLAN_FIX)
 
 
-def on_bash(root: Path, payload: dict) -> int:
+def worktree_of(folder: Path) -> tuple[Path, Path] | None:
+    """(top of the checkout holding `folder`, the repository's shared git folder), or None."""
+    try:
+        done = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+                              cwd=folder, capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"enforcement-kit: git could not place {folder} ({type(exc).__name__})", file=sys.stderr)
+        return None
+    if done.returncode != 0:
+        return None
+    top, common = done.stdout.split("\n")[:2]
+    return Path(top).resolve(), Path(common).resolve()
+
+
+def session_tree(root: Path, cwd: str) -> Path:
+    """The linked worktree of this repository that the caller works in, else the project checkout. `cwd` comes from the
+    harness, never from command text. A subagent's own throwaway worktree (`agent-*`) is not a review target."""
+    home, there = worktree_of(root), worktree_of(Path(cwd)) if cwd else None
+    if not (home and there and there[1] == home[1] and there[0] != home[0]) or there[0].name.startswith("agent-"):
+        return root
+    return there[0]
+
+
+def reviews_elsewhere(root: Path, cwd: str) -> bool:
+    """True when the caller works in a checkout that `session_tree` does not select (a throwaway worktree or another
+    repository): what it reads there is not what the selected branch holds, so its report is no evidence for it."""
+    there = worktree_of(Path(cwd)) if cwd else None
+    return bool(cwd) and (there is None or there[0] != session_tree(root, cwd).resolve())
+
+
+class Unbound(Exception):
+    """The command cannot be tied to one branch, worktree and revision. `tree` is set once the branch's worktree is
+    known."""
+
+    def __init__(self, why: str, tree: Path | None = None):
+        super().__init__(why)
+        self.tree = tree
+
+
+# The only flags the gate accepts, as (take a value, take none). Any other word cannot be judged, so it is refused.
+GH_PR_FLAGS = {
+    "create": ({"-t", "--title", "-b", "--body", "-F", "--body-file", "-B", "--base", "-H", "--head", "-a", "--assignee",
+                "-l", "--label", "-m", "--milestone", "-p", "--project", "-r", "--reviewer", "-T", "--template"},
+               {"-d", "--draft", "-f", "--fill", "--fill-first", "--fill-verbose", "--no-maintainer-edit"}),
+    "merge": ({"-t", "--subject", "-b", "--body", "-F", "--body-file", "-A", "--author-email", "--match-head-commit"},
+              {"-m", "--merge", "-r", "--rebase", "-s", "--squash", "-d", "--delete-branch", "--auto", "--admin",
+               "--disable-auto"}),
+}
+
+
+def expands(cmd: str) -> bool:
+    """True when the shell could rewrite or drop words: an expansion, glob, brace, redirect, comment, escape or second
+    line outside single quotes (inside double quotes only `$`, backticks and backslashes still act). `\\'` and `\\"`
+    outside quotes are literal quote characters."""
+    if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", cmd):
+        return True  # a carriage return splits words for this parser but not for the shell
+    quote, i = "", 0
+    while i < len(cmd):
+        ch = cmd[i]
+        if quote:
+            if ch == quote:
+                quote = ""
+            elif quote == '"' and ch in "$`\\":
+                return True
+        elif ch == "\\" and cmd[i + 1:i + 2] in ("'", '"'):
+            i += 1
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "$`{\\\n<>*?[" or (ch == "#" and (i == 0 or cmd[i - 1].isspace())):
+            return True
+        i += 1
+    return False
+
+
+def pr_words(cmd: str) -> tuple[bool, str, str]:
+    """(is a merge, the `--head` branch, the PR selector) of one plain `gh pr create` or `gh pr merge`."""
+    cmd = cmd.replace("\\\n", "").strip()  # a continued line joins before it is judged
+    if not plain_create(cmd) or expands(cmd):
+        raise Unbound("run one plain `gh pr create` or `gh pr merge` on its own line: no `cd`, pipe, redirect, comment, "
+                      "variable, substitution or heredoc (write values literally; pass the body with --body-file)")
+    words = shlex.split(cmd)
+    verb = {"new": "create"}.get(words[2], words[2]) if words[1:2] == ["pr"] and len(words) > 2 else ""
+    if verb not in GH_PR_FLAGS:
+        raise Unbound("write it as `gh pr create ...` or `gh pr merge ...`")
+    valued, bare = GH_PR_FLAGS[verb]
+    head, selector, rest = "", "", words[3:]
+    while rest:
+        word = rest.pop(0)
+        name, joined, value = word.partition("=") if word.startswith("--") else (word, "", "")
+        if name in valued:
+            if not joined and not rest:
+                raise Unbound(f"`{name}` has no value")
+            value = value if joined else rest.pop(0)
+            if verb == "create" and name in ("-H", "--head"):
+                if head or not value:
+                    raise Unbound("name one head branch")
+                head = value
+        elif word in bare:
+            continue
+        elif word.startswith("-") or verb == "create" or selector or "://" in word:
+            raise Unbound(f"`{word}` is not something the gate can judge: use separate, known flags (no -R/--repo, no "
+                          "bundled or attached short flags) and a PR number or branch")
+        else:
+            selector = word
+    return verb == "merge", head, selector
+
+
+def published_tree(root: Path, folder: Path, cmd: str) -> Path:
+    """The worktree whose evidence backs this command: the one holding the branch it publishes or merges, clean and at
+    exactly the revision on GitHub. `folder` is where the command runs. Anything else raises Unbound."""
+    merge, head, selector = pr_words(cmd)
+
+    def git_out(*args: str, cwd: Path, tree: Path | None = None) -> str:
+        try:
+            done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=8)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise Unbound(f"`git {args[0]}` did not answer ({type(exc).__name__})", tree) from None
+        if done.returncode != 0:
+            raise Unbound(f"`git {args[0]}` failed", tree)
+        return done.stdout.strip()
+
+    home, there = worktree_of(root), worktree_of(folder)
+    if not (home and there and home[1] == there[1]):
+        raise Unbound("the command runs outside this repository")
+    wanted = ""
+    if merge:
+        query = ["gh", "pr", "view", *([selector] if selector else []), "--json", "headRefName,headRefOid,isCrossRepository"]
+        try:
+            done = subprocess.run(query, cwd=folder, capture_output=True, text=True, timeout=10)
+            pr = json.loads(done.stdout) if done.returncode == 0 else None
+            branch, wanted = pr["headRefName"], pr["headRefOid"]
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+            raise Unbound("GitHub did not say which branch and revision this PR is") from None
+        if pr.get("isCrossRepository"):
+            raise Unbound("a PR from a fork cannot be verified here")
+    else:
+        branch = head or git_out("rev-parse", "--abbrev-ref", "HEAD", cwd=folder)
+    if not branch or branch == "HEAD" or ":" in branch:
+        raise Unbound("no single local branch is named")
+    blocks = git_out("worktree", "list", "--porcelain", cwd=folder).split("\n\n")
+    trees = [b.split("\n")[0].removeprefix("worktree ") for b in blocks if f"branch refs/heads/{branch}" in b.split("\n")]
+    if len(trees) != 1 or not Path(trees[0]).is_dir():
+        raise Unbound(f"branch {branch} is not checked out in a worktree: check it out, then verify and review there")
+    tree = Path(trees[0])
+    # the same exemptions as the evidence fingerprint: a person saves the Security Lock after the commit
+    if git_out("status", "--porcelain", "--untracked-files=normal", "--", ".", ":(exclude).claude/state",
+               ":(exclude)docs/approvals", cwd=tree, tree=tree):
+        raise Unbound(f"{tree.name} has uncommitted or untracked files, so its evidence is not for the published revision", tree)
+    # `git status` does not show edits to assume-unchanged or skip-worktree files, but the fingerprint reads them
+    flagged = [entry[2:] for entry in git_out("ls-files", "-v", "-z", cwd=tree, tree=tree).split("\0")
+               if entry[:1].islower() or entry[:1] == "S"]
+    for path in flagged:
+        if (tree / path).is_file():
+            staged = git_out("ls-files", "-s", "--", path, cwd=tree, tree=tree).split()[1:2]
+            if [git_out("hash-object", "--", path, cwd=tree, tree=tree)] != staged:
+                raise Unbound(f"{path} in {tree.name} was edited but is hidden from git status (assume-unchanged or "
+                              "skip-worktree)", tree)
+    if not wanted:  # asked of the remote itself: the cached origin/<branch> can be behind it
+        wanted = (git_out("ls-remote", "origin", f"refs/heads/{branch}", cwd=tree, tree=tree).split() or [""])[0]
+    if not wanted or git_out("rev-parse", "HEAD", cwd=tree, tree=tree) != wanted:
+        raise Unbound(f"{branch} in {tree.name} is not at the revision on GitHub: push or pull it first", tree)
+    return tree
+
+
+def opted_in(tree: Path) -> bool:
+    """The tree's branch asked for blocking, or git could not say."""
+    try:
+        return rs.is_enabled(tree)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        print(f"enforcement-kit: opt-in of {tree.name} not readable ({type(exc).__name__}); treated as on", file=sys.stderr)
+        return True
+
+
+def any_lane_opted_in(root: Path) -> bool:
+    """Whether any checked-out branch asked for blocking: used when a command cannot be tied to one branch."""
+    try:
+        listed = rs.git("worktree", "list", "--porcelain", cwd=root).splitlines()
+        trees = [Path(line.removeprefix("worktree ")) for line in listed if line.startswith("worktree ")]
+        return any(tree.is_dir() and opted_in(tree) for tree in trees)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        print(f"enforcement-kit: worktrees not readable ({type(exc).__name__}); treated as opted in", file=sys.stderr)
+        return True
+
+
+def on_bash(root: Path, payload: dict, here: Path | None = None) -> int:
     cmd = (payload.get("tool_input") or {}).get("command", "")
     session = payload.get("session_id", "")
     if git_writes(cmd) and rs.plan_pending(root, session):
         return deny_tool(PLAN_FIX)
-    enabled = rs.is_enabled(root) or rs.is_auto(root, session)
-    if enabled and state_tamper(root, cmd):
+    here = here or root
+    enabled = opted_in(root) or opted_in(here) or rs.is_auto(root, session)  # the opt-in is per branch
+    if (enabled or any(opted_in(tree) for tree in reviewed_trees(root, payload))) and state_tamper(root, cmd):
         return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                      "permissionDecisionReason": "Enforcement kit: .git/claude-state holds the review evidence; only review_state.py and the "
                                                  "kit's hooks write it. Use `review_state.py` (findings close/dismiss, stamp write, disable)."}})
@@ -477,10 +742,25 @@ def on_bash(root: Path, payload: dict) -> int:
     if unattended or any("merge" in h for h in hits):  # the lessons review is the backstop before the branch context is gone
         needs.append(("lessons", ()))
     missing = []
+    try:
+        tree, unbound = published_tree(root, Path(str(payload.get("cwd") or root)), cmd), ""
+    except Unbound as exc:
+        tree, unbound = exc.tree or here, str(exc)
+        # with no branch to ask, any checked-out branch's opt-in counts; a known branch answers for itself below
+        enabled = enabled or (exc.tree is None and any_lane_opted_in(root))
+    except ValueError as exc:  # unbalanced quoting
+        tree, unbound = here, str(exc)
+        enabled = enabled or any_lane_opted_in(root)
+    enabled = enabled or opted_in(tree)  # a branch that opted in is gated from any folder
     for name, modes in needs:
-        status, why = rs.review_check(root) if name == "review" else rs.stamp_check(root, name, modes)
+        try:
+            status, why = rs.review_check(tree) if name == "review" else rs.stamp_check(tree, name, modes)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            status, why = "UNKNOWN", f"could not be read ({type(exc).__name__})"
         if status != "VALID":
-            missing.append((name, status, why))
+            missing.append((name, status, why if tree == root else f"{why}; in {tree.name}"))
+    if unbound:
+        missing.append(("revision", "UNBOUND", unbound))
     if not missing:
         return 0
     what = "; ".join(f"`{n}` {'evidence' if n == 'review' else 'stamp'} is {s} ({w})" for n, s, w in missing)
@@ -499,12 +779,53 @@ def on_bash(root: Path, payload: dict) -> int:
 
 
 # ── reviewer contract, recording and dispatch gate ────────────────────────────────────────────────
+def tree_list(root: Path, payload: dict) -> Path:
+    return rs.state_base(root) / "session-trees" / re.sub(r"[^A-Za-z0-9._-]", "_", str(payload.get("session_id") or "none"))
+
+
+def remember_tree(root: Path, payload: dict) -> None:
+    """Which worktrees this session has had reviewed, so Stop still names their open findings after it moves on."""
+    listing = tree_list(root, payload)
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    if not listing.is_file() or str(root) not in listing.read_text(encoding="utf-8").splitlines():
+        with listing.open("a", encoding="utf-8") as out:
+            out.write(f"{root}\n")
+
+
+def project_dir(root: Path) -> Path:
+    return Path(os.environ.get("CLAUDE_PROJECT_DIR") or root)
+
+
+def reviewed_trees(root: Path, payload: dict) -> list[Path]:
+    listing = tree_list(root, payload)
+    seen = listing.read_text(encoding="utf-8").splitlines() if listing.is_file() else []
+    trees = [root, project_dir(root), *(Path(p) for p in seen)]
+    return list({tree.resolve(): tree for tree in trees if tree.is_dir()}.values())
+
+
+def pinned_tree(root: Path, payload: dict, here: Path) -> Path:
+    """A reviewer's start and report are filed against the worktree it started in, even if it changes folder."""
+    agent_id = re.sub(r"[^A-Za-z0-9._-]", "_", str(payload.get("agent_id") or ""))
+    if not agent_id:
+        return here
+    pin = rs.state_base(root) / "agent-trees" / agent_id
+    if payload.get("hook_event_name") == "SubagentStart":
+        if is_reviewer(here, str(payload.get("agent_type") or "")):
+            pin.parent.mkdir(parents=True, exist_ok=True)
+            pin.write_text(str(here), encoding="utf-8")
+        return here
+    saved = pin.read_text(encoding="utf-8") if pin.is_file() else ""
+    return Path(saved) if saved and Path(saved).is_dir() else here
+
+
 def on_subagent_start(root: Path, payload: dict) -> int:
     agent = payload.get("agent_type", "")
     if agent != PLAN_REVIEWER and is_reviewer(root, agent):
+        remember_tree(root, payload)
         if payload.get("agent_id"):
-            try:
-                tree = rs.fingerprint(root)
+            try:  # a reviewer reading another checkout binds no evidence; its findings are still filed
+                elsewhere = reviews_elsewhere(project_dir(root), str(payload.get("cwd") or ""))
+                tree = "" if elsewhere else rs.fingerprint(root)
             except (RuntimeError, OSError, rs.subprocess.TimeoutExpired):
                 tree = ""
             with rs.ledger(root, write=True) as data:
@@ -578,18 +899,27 @@ def on_agent(root: Path, payload: dict) -> int:
         return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
                      "Subagents first: with Agent Teams on, this `name` starts a teammate (much higher token cost, no "
                      "worktree of its own). Keep it only if you chose team work for direct collaboration."}})
-    if not (rs.is_enabled(root) and is_reviewer(root, target)):
+    # Inside a lane: its findings and the project checkout's. From the project checkout: every branch this session has
+    # reviewed. So lanes are reviewed independently of each other, and leaving a lane does not drop what it owes.
+    home = project_dir(root)
+    trees = reviewed_trees(root, payload) if root.resolve() == home.resolve() else list(dict.fromkeys([root, home]))
+    trees = [tree for tree in trees if rs.is_enabled(tree)]
+    if not (trees and is_reviewer(root, target)):
         return 0
-    with rs.ledger(root) as data:  # same rule as Stop: from round 3 MEDIUM/LOW no longer hold up a re-review
-        owned = [f for f in rs.blocking(data) if f["reviewer"] == target]
-        first_round = not data["reports"]
+    owned, first_round = [], True
+    for tree in trees:
+        with rs.ledger(tree) as data:  # same rule as Stop: from round 3 MEDIUM/LOW no longer hold up a re-review
+            where = "" if tree.resolve() == home.resolve() else f" in {tree.name}"  # ids restart on every branch
+            owned += [(f, where) for f in rs.blocking(data) if f["reviewer"] == target]
+            first_round = first_round and (tree != root or not data["reports"])
     if not owned:
         return first_review_notice(root, target) if first_round else 0
-    ids = ", ".join(f"{f['id']} ({f['severity']}, {f['state']})" for f in owned[:8])
+    ids = ", ".join(f"{f['id']} ({f['severity']}, {f['state']}){where}" for f, where in owned[:8])
     return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                  "permissionDecisionReason": f"Enforcement kit: {target} still owns open findings {ids}. Fix each and close it with evidence "
                                              "(`review_state.py findings close ID --class CONTROL|MECHANISM|STATIC|NOCONTROL --evidence ...`), "
-                                             "record a failed fix (`findings fail ID --note ...`) or dismiss it with a reason; then re-dispatch for verification."}})
+                                             "record a failed fix (`findings fail ID --note ...`) or dismiss it with a reason; then re-dispatch for verification. "
+                                             "A finding marked `in <worktree>` is closed from inside that worktree."}})
 
 
 def first_review_notice(root: Path, target: str) -> int:
@@ -686,22 +1016,23 @@ def on_stop(root: Path, payload: dict) -> int:
     enabled = rs.is_enabled(root)
     reasons: list[str] = []
     notices: list[str] = []
-    if enabled and (rs.state_dir(root) / "ledger.json").is_file():
-        with rs.ledger(root) as data:
+    for tree in reviewed_trees(root, payload):
+        if not (rs.is_enabled(tree) and (rs.state_dir(tree) / "ledger.json").is_file()):
+            continue
+        where = "" if tree.resolve() == project_dir(root).resolve() else f"in {tree.name} "
+        with rs.ledger(tree) as data:
             rows = rs.blocking(data)
             rnd = rs.review_round(data)
-        seen = rs.state_dir(root) / "stop-blocked.txt"  # block once per set of blocking findings, not every turn
+        seen = rs.state_dir(tree) / "stop-blocked.txt"  # block once per set of blocking findings, not every turn
         ids = ",".join(sorted(f["id"] + f["state"] for f in rows))
         already = seen.is_file() and seen.read_text() == ids
         if rows and not already:
             seen.write_text(ids)
         if rows and already:
-            notices = [f"{len(rows)} finding(s) still block (unchanged since the last stop): `review_state.py findings list`."]
-        else:
-            notices = []
-        if rows and not already:
+            notices.append(f"{len(rows)} finding(s) {where}still block (unchanged since the last stop): `review_state.py findings list`.")
+        elif rows:
             listing = "; ".join(f"{f['id']} {f['severity']} {f['reviewer']}: {f['summary'][:80]}" for f in rows[:6])
-            reasons.append(f"{len(rows)} finding(s) still block (review round {rnd}): {listing}. Close each with evidence, "
+            reasons.append(f"{len(rows)} finding(s) {where}still block (review round {rnd}): {listing}. Close each with evidence, "
                            "record a failed fix, or dismiss with a reason (`python3 .claude/scripts/review_state.py findings list`).")
     try:
         files = changed_files(root)
@@ -792,10 +1123,17 @@ def main() -> int:
             tool = payload.get("tool_name", "")
             if tool in ("Write", "Edit", "NotebookEdit"):
                 return on_edit(root, payload)
-            return on_bash(root, payload) if tool == "Bash" else on_agent(root, payload) if tool in ("Agent", "Task") else 0
+            if tool == "Bash":
+                return on_bash(root, payload, session_tree(root, str(payload.get("cwd") or "")))
+            return on_agent(session_tree(root, str(payload.get("cwd") or "")), payload) if tool in ("Agent", "Task") else 0
         handler = {"SubagentStart": on_subagent_start, "SubagentStop": on_subagent_stop, "Stop": on_stop,
                    "UserPromptSubmit": on_prompt, "PostToolUse": on_handback}.get(event)
-        return handler(root, payload) if handler else 0
+        if event == "UserPromptSubmit":
+            return on_prompt(root, payload)
+        if not handler:
+            return 0
+        here = session_tree(root, str(payload.get("cwd") or ""))
+        return handler(pinned_tree(root, payload, here), payload)
     except Exception as exc:  # noqa: BLE001 - a hook must not crash the session; report it instead of failing silently
         if unattended_write_blocked(root, payload, bash_cmd):
             return deny_tool(f"Enforcement kit failed ({type(exc).__name__}: {exc}), so the unattended plan gate stays closed.")
@@ -813,11 +1151,18 @@ def main() -> int:
 
 # ── selftest ──────────────────────────────────────────────────────────────────────────────────────
 def selftest() -> int:
+    import shutil
     import tempfile
     fails = 0
 
+    fake = tempfile.TemporaryDirectory()  # stands in for GitHub: `gh pr view` answers with the caller's checkout
+    (Path(fake.name) / "gh").write_text(
+        '#!/bin/sh\n[ -n "$FAKE_GH_FAILS" ] && exit 1\nprintf \'{"headRefName":"%s","headRefOid":"%s","isCrossRepository":false}\' '
+        '"${FAKE_PR_BRANCH:-$(git rev-parse --abbrev-ref HEAD)}" "${FAKE_PR_OID:-$(git rev-parse HEAD)}"\n')
+    (Path(fake.name) / "gh").chmod(0o755)
+
     def run(root: Path, payload: dict, env: dict | None = None) -> tuple[int, dict]:
-        e = {**os.environ, "CLAUDE_PROJECT_DIR": str(root), **(env or {})}
+        e = {**os.environ, "CLAUDE_PROJECT_DIR": str(root), "PATH": f"{fake.name}{os.pathsep}{os.environ['PATH']}", **(env or {})}
         if "REVIEW_GATE_OVERRIDE" not in (env or {}):
             e.pop("REVIEW_GATE_OVERRIDE", None)  # the caller's own override must not leak into the controls
         e.pop("CLAUDE_ENFORCEMENT_KIT", None) if not (env and "CLAUDE_ENFORCEMENT_KIT" in env) else None
@@ -844,7 +1189,9 @@ def selftest() -> int:
         (agents / "x-reviewer.md").write_text("---\nname: x-reviewer\ndisallowedTools: Write, Edit\n---\nbody\n")
         (agents / "builder.md").write_text("---\nname: builder\ntools: Read, Write, Edit\n---\nbody\n")
         (root / "README.md").write_text("x\n"); g("add", "-A"); g("commit", "-qm", "init")
-        bash = lambda c: {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": c}}  # noqa: E731
+        bare = Path(fake.name) / "origin.git"
+        g("init", "-q", "--bare", str(bare)); g("remote", "add", "origin", str(bare)); g("push", "-q", "origin", "HEAD")
+        bash =lambda c: {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": c}}  # noqa: E731
 
         # kit OFF
         rc, out = run(root, {"hook_event_name": "SubagentStart", "agent_type": "x-reviewer", "agent_id": "s0"})
@@ -1083,15 +1430,22 @@ def selftest() -> int:
         run(root, {"hook_event_name": "SubagentStart", "agent_type": "x-reviewer", "agent_id": "ok1"}, on)
         rc, out = run(root, {"hook_event_name": "SubagentStop", "agent_type": "x-reviewer", "agent_id": "ok1", "stop_hook_active": False,
                              "last_assistant_message": "Re-review done.\nFINDINGS: none"}, on)
-        rc, out = run(root, bash("cd sub && gh pr create --fill"), on)
+        def publish() -> None:
+            g("add", "-A"); g("commit", "-qm", "work", "--allow-empty")
+            g("push", "-q", "origin", "HEAD")
+        publish()
+        rc, out = run(root, bash("gh pr create --fill"), on)
         ok(out == {}, "negative: VALID pre-pr stamp -> gh pr create passes (no lessons stamp needed to open a PR)", out)
+        rc, out = run(root, bash("cd sub && gh pr create --fill"), on)
+        ok(deny(out) and "UNBOUND" in json.dumps(out), "positive: the same create behind `cd` cannot be tied to a revision -> denied", out)
         rc, out = run(root, bash("gh pr merge 7 --squash"), on)
         ok(deny(out) and "lessons" in json.dumps(out) and "verify" not in json.dumps(out).split("To fix")[0].replace("`lessons`", ""),
            "positive: merge with verify VALID but no lessons review -> denied, naming only the lessons stamp", out)
         rc, out = run(root, bash("gh api -X PUT repos/o/r/pulls/7/merge"))
         ok(not deny(out) and "lessons" in json.dumps(out), "kit off: a merge without the lessons review is advisory", out)
         rc, out = run(root, bash("gh api graphql -f query='mutation{createPullRequest(input:{}){clientMutationId}}'"), on)
-        ok(out == {}, "negative: a GraphQL PR create needs no lessons stamp", out)
+        ok(deny(out) and "UNBOUND" in json.dumps(out) and "`lessons`" not in json.dumps(out),
+           "positive: a GraphQL PR create names no branch the evidence can be tied to -> denied", out)
         rc, out = run(root, bash("gh api graphql -f query='mutation{mergePullRequest(input:{}){clientMutationId}}'"), on)
         ok(deny(out) and "lessons" in json.dumps(out), "positive: a GraphQL merge needs the lessons stamp", out)
         stamp("lessons", "--note", "no new lesson")
@@ -1154,7 +1508,181 @@ def selftest() -> int:
         rc, out = run(root, {"hook_event_name": "Stop", "stop_hook_active": False}, on)
         ok(out.get("decision") == "block" and "Scope check" in out.get("reason", ""),
            "positive: crossing again after dropping under re-notifies, carried inside a Stop block", out)
-    for label, raw, want in (("malformed", "not json", 2), ("empty", "", 2), ("empty object", "{}", 2),
+    with tempfile.TemporaryDirectory() as tmp:  # worktree lanes: evidence belongs to one branch, worktree and revision
+        root = Path(tmp).resolve()
+        lane = root / ".claude" / "worktrees" / "1-lane"
+        g = lambda *a, at=root: rs.git(*a, cwd=at)  # noqa: E731
+        g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.invalid"); g("config", "user.name", "t")
+        (root / ".gitignore").write_text(".claude/state/\n.claude/worktrees/\n")
+        agents = root / ".claude" / "agents"; agents.mkdir(parents=True)
+        (agents / "x-reviewer.md").write_text("---\nname: x-reviewer\ndisallowedTools: Write, Edit\n---\nbody\n")
+        g("add", "-A"); g("commit", "-qm", "init")
+        remote = tempfile.TemporaryDirectory()
+        g("init", "-q", "--bare", remote.name); g("remote", "add", "origin", remote.name); g("push", "-q", "origin", "main")
+        g("worktree", "add", "-q", "-b", "lane", str(lane))
+        (lane / ".claude" / "agents" / "x-reviewer.md").unlink()  # a lane on an older base without the definition
+        (lane / "a.txt").write_text("lane\n"); g("add", "-A", at=lane); g("commit", "-qm", "work", at=lane)
+        g("push", "-q", "origin", "lane")
+
+        def hook(command: str, cwd: Path = root, env: dict | None = None) -> dict:
+            return run(root, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+                              "cwd": str(cwd), "session_id": "lanes"}, {"CLAUDE_ENFORCEMENT_KIT": "1", **(env or {})})[1]
+
+        def review(cwd: Path, agent_id: str, report: str, stop_cwd: Path | None = None) -> None:
+            base = {"agent_type": "x-reviewer", "agent_id": agent_id, "session_id": "lanes"}
+            run(root, {**base, "hook_event_name": "SubagentStart", "cwd": str(cwd)})
+            run(root, {**base, "hook_event_name": "SubagentStop", "cwd": str(stop_cwd or cwd), "last_assistant_message": report})
+
+        def evidence(at: Path, agent_id: str) -> None:
+            review(at, agent_id, "Checked.\nFINDINGS: none")
+            rs.stamp_write(at, "verify", "tests 1 passed", mode="pre-pr")
+            rs.stamp_write(at, "lessons", "no new lesson")
+
+        create = "gh pr create --head lane --title t --body-file b.md"
+        evidence(root, "m1")
+        ok(hook("gh pr create --title t --body-file b.md") == {}, "negative: the checkout's own branch with its own evidence")
+        out = hook(create)
+        ok(deny(out) and "MISSING" in json.dumps(out), "positive: evidence of the main branch never backs `--head lane`", out)
+        evidence(lane, "l1")
+        ok(hook(create) == {}, "negative: the lane's own evidence backs `--head lane` from the project checkout", hook(create))
+        ok(hook("gh pr create --fill", cwd=lane) == {}, "negative: and a plain create from inside the lane")
+        ok(hook("gh pr create \\\n  --head lane --fill") == {}, "negative: a continued line is still a plain create")
+        ok(hook("gh pr create --head lane --title 'add {id}, costs $5' --body-file b.md") == {},
+           "negative: shell characters inside single quotes are only text")
+        pr = {"FAKE_PR_BRANCH": "lane", "FAKE_PR_OID": g("rev-parse", "lane")}
+        ok(hook("gh pr merge 7 --squash", env=pr) == {}, "negative: a merge reads the PR's head branch and revision",
+           hook("gh pr merge 7 --squash", env=pr))
+        for label, env in (("GitHub does not answer", {"FAKE_GH_FAILS": "1"}),
+                           ("the PR head is another revision", {**pr, "FAKE_PR_OID": g("rev-parse", "main")}),
+                           ("no worktree holds the PR branch", {**pr, "FAKE_PR_BRANCH": "elsewhere"})):
+            out = hook("gh pr merge 7 --squash", env=env)
+            ok(deny(out) and "UNBOUND" in json.dumps(out), f"positive: merge denied when {label}", out)
+        for command in ("env -C . gh pr create --fill", '"cd" x && gh pr create --fill', "c\\d x; gh pr create --fill",
+                        "gh pr create --fill &", "GIT_DIR=x gh pr create --fill", "git switch -c z; gh pr create --fill",
+                        "gh pr create -fHlane", "gh pr create -R o/r --fill", "gh pr create {--head,lane} --fill",
+                        "gh pr create $'--head' lane", "gh pr create --title \"a'\" $X \"'b\" --fill", 'gh pr create --title "$X" --fill',
+"gh pr create --he\\\nad elsewhere", "gh pr create --head o:lane",
+                        "gh pr create --head elsewhere --fill", "gh pr create --fill 2>&1", 'gh pr create --body "$(cat b.md)"',
+                        'echo "a <<X"\ngh pr create --fill', "echo 'a <<X'\ngh pr create --fill",
+                        'echo a # <<X\ngh pr create --fill'):
+            out = hook(command)
+            ok(deny(out), f"positive: never backed by the wrong tree: {command!r}", out)
+        (lane / "untracked.txt").write_text("x\n")
+        out = hook(create)
+        ok(deny(out) and "uncommitted or untracked" in json.dumps(out), "positive: a dirty lane is not the published revision", out)
+        (lane / "untracked.txt").unlink()
+        g("commit", "-qm", "more", "--allow-empty", at=lane)
+        out = hook(create)
+        ok(deny(out) and "not at the revision on GitHub" in json.dumps(out), "positive: an unpushed commit is not published", out)
+        g("update-ref", "refs/remotes/origin/lane", "lane")  # only the cached ref says it is pushed
+        out = hook(create)
+        ok(deny(out) and "not at the revision on GitHub" in json.dumps(out), "positive: the cached origin ref is not trusted", out)
+        g("push", "-q", "origin", "lane")
+        evidence(lane, "l1b")
+        lock = lane / "docs" / "approvals"; lock.mkdir(parents=True); (lock / "security-x.md").write_text("ok\n")
+        ok(hook(create) == {}, "negative: a person's uncommitted Security Lock does not block the PR", hook(create))
+        (lock / "security-x.md").unlink()
+        ok(hook("gh pr create --head lane --title 'it'\\''s done' --body-file b.md") == {},
+           "negative: the documented apostrophe form is literal text")
+        quoted = "gh pr create --head lane --title 'don'\\''t drop `x` or $(y)' --body-file b.md"
+        ok(hook(quoted) == {}, "negative: backticks after that apostrophe are still literal", hook(quoted))
+        for command in ("gh pr merge -m 7", "gh pr merge -r 7"):
+            out = hook(command, env={"FAKE_PR_BRANCH": "elsewhere"})
+            ok(deny(out) and "elsewhere" in json.dumps(out), f"positive: `{command}` still asks GitHub about PR 7", out)
+        for command in ("gh pr create -H=other --fill", "gh pr create -H9-story --fill", "gh pr merge --squash #7",
+                        "gh pr merge 7 > x", "gh pr merge https://github.com/o/r/pull/7", "gh pr create --head lane --head other"):
+            out = hook(command, env=pr)
+            ok(deny(out) and "UNBOUND" in json.dumps(out), f"positive: refused as unjudgeable: {command!r}", out)
+        for command in ("echo $((1<<n)) <<EOF\nx\nEOF\ngh pr create --fill", "cat <<A <<B\nA\nB\ngh pr create --fill",
+                        "echo a ;#<<X\ngh pr create --fill", 'echo "<<Y" <<X\nb\nX\ngh pr create --fill'):
+            if "gh pr create" in drop_heredocs(command):
+                continue
+            ok(_bodies_by_text(command.split("\n")) >= {command.count("\n")},
+               f"positive: no command is hidden that the text reading showed: {command!r}")
+        slow = Path(remote.name) / "slow"; slow.mkdir()
+        (slow / "git").write_text('#!/bin/sh\ncase "$1" in status) sleep 20;; esac\nexec ' + (shutil.which("git") or "git") + ' "$@"\n')
+        (slow / "git").chmod(0o755)
+        rs.state_dir(lane).mkdir(parents=True, exist_ok=True); (rs.state_dir(lane) / "enabled").write_text("t\n")
+        out = run(root, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": create}, "cwd": str(root)},
+                  {"PATH": f"{slow}{os.pathsep}{os.environ['PATH']}"})[1]
+        ok(deny(out) and "did not answer" in json.dumps(out), "positive: a git timeout never opens an opted-in lane", out)
+        (rs.state_dir(lane) / "enabled").unlink()
+        out = run(root, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": create}, "cwd": str(root)},
+                  {"PATH": f"{slow}{os.pathsep}{os.environ['PATH']}"})[1]
+        ok(not deny(out) and "did not answer" in json.dumps(out), "negative: a slow git blocks no branch that never opted in", out)
+        (rs.state_dir(lane) / "enabled").write_text("t\n")
+        (slow / "git").write_text('#!/bin/sh\ncase "$*" in *abbrev-ref*) sleep 25;; esac\nexec ' + (shutil.which("git") or "git") + ' "$@"\n')
+        ok(opted_in(lane), "positive: a readable opt-in is read")
+        path, os.environ["PATH"] = os.environ["PATH"], f"{slow}{os.pathsep}{os.environ['PATH']}"
+        try:
+            ok(opted_in(lane), "positive: an opt-in git cannot read counts as on")
+        finally:
+            os.environ["PATH"] = path
+        out = run(root, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "gh pr create --fill"},
+                         "cwd": str(root)})[1]
+        ok(not deny(out), "negative: one opted-in lane does not turn blocking on for another branch", out)
+        (rs.state_dir(lane) / "enabled").unlink()
+        for command in ('v="$(date +"%Y (UTC)")"\ncat > b.md <<\'EOF\'\nDon\'t merge yet\nEOF\ngh pr merge 7 --squash',
+                        "# don't wait\ngh pr merge 7", "echo x #don't\ngh pr merge 7", "echo y;# don't\ngh pr merge 7",
+                        "# see <<EOF\n# don't\ncat <<X\nb\nX\ngh pr merge 7",
+                        'echo "a <<EOF"\n# don\'t\ncat <<X\nb\nX\ngh pr merge 7'):
+            ok("gh pr merge" in pr_segments(command), f"positive: no apostrophe or heredoc hides the merge: {command!r}",
+               pr_segments(command))
+        ok(pr_segments("cat > b.md <<'EOF'\ngh pr merge 7\nEOF") == [] and pr_segments("echo a # gh pr merge 7") != ["gh pr create"],
+           "negative: a plain heredoc body is still only text")
+        out = hook("gh pr create --head lane --title t\r--head\rlane")
+        ok(deny(out) and "UNBOUND" in json.dumps(out), "positive: a carriage return cannot invent a --head", out)
+        g("update-index", "--assume-unchanged", "a.txt", at=lane)
+        (lane / "a.txt").write_text("hidden edit\n")
+        evidence(lane, "l1c")
+        out = hook(create)
+        ok(deny(out) and "hidden from git status" in json.dumps(out), "positive: a hidden edit is not the published revision", out)
+        (lane / "a.txt").write_text("lane\n")
+        ok("hidden from git status" not in json.dumps(hook(create)), "negative: an untouched assume-unchanged file is fine")
+        g("update-index", "--no-assume-unchanged", "a.txt", at=lane)
+        inside = run(lane, {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                            "tool_input": {"command": f"rm -rf {root}/.git/claude-state/review/lane"}},
+                     {"CLAUDE_ENFORCEMENT_KIT": "1"})[1]
+        ok(deny(inside), "positive: from inside a lane, the main checkout's evidence is still protected", inside)
+        rs.state_dir(lane).mkdir(parents=True, exist_ok=True); (rs.state_dir(lane) / "enabled").write_text("t\n")
+        with rs.ledger(lane, write=True) as data:
+            rs.add_finding(data, "x-reviewer", "CRITICAL", "open in the lane", "a.txt:1")
+        for command in ("gh pr merge 7 --squash 2>&1", "gh pr create --head lane --fill 2>&1 | tail -3",
+                        "cd .claude/worktrees/1-lane && gh pr create --fill", "gh pr merge 7 --squash"):
+            out = run(root, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+                             "cwd": str(root)}, {"FAKE_GH_FAILS": "1"})[1]
+            ok(deny(out), f"positive: an opted-in lane is never only advisory: {command!r}", out)
+        (rs.state_dir(lane) / "enabled").unlink()
+        stray = root / ".claude" / "worktrees" / "agent-x"
+        g("worktree", "add", "-q", "--detach", str(stray))
+        review(stray, "s1", "FINDINGS: none")
+        with rs.ledger(root) as data:
+            ok(not data["reports"]["s1"]["tree"], "positive: a review read from a throwaway worktree is no evidence", data["reports"]["s1"])
+        out = hook("gh pr create --fill", cwd=stray)
+        ok(deny(out) and "no single local branch" in json.dumps(out), "positive: a create from a throwaway worktree is judged there", out)
+        g("push", "-q", "origin", "lane")
+        review(lane, "l2", "FINDING: CRITICAL | a.txt:1 | broken", stop_cwd=root)
+        with rs.ledger(lane) as data:
+            ok(any(f["severity"] == "CRITICAL" for f in data["findings"]), "positive: a reviewer that changed folder still files on the lane", data)
+        for command in (create, "gh pr merge 7 --squash"):
+            ok(deny(hook(command, env=pr)), f"positive: a lane finding blocks `{command.split()[2]}` from the project checkout")
+        stop = run(root, {"hook_event_name": "Stop", "cwd": str(root), "session_id": "lanes"}, {"CLAUDE_ENFORCEMENT_KIT": "1"})[1]
+        ok(stop.get("decision") == "block" and "broken" in stop.get("reason", ""), "positive: Stop still names it after leaving the lane", stop)
+        ask = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {"subagent_type": "x-reviewer"}, "session_id": "lanes"}
+        for where, blocked in ((lane, True), (root, True)):
+            out = run(root, {**ask, "cwd": str(where)}, {"CLAUDE_ENFORCEMENT_KIT": "1"})[1]
+            ok(deny(out) is blocked, f"positive: re-dispatch from {where.name} is held by the open lane finding", out)
+        other = root / ".claude" / "worktrees" / "2-other"
+        g("worktree", "add", "-q", "-b", "other", str(other))
+        out = run(root, {**ask, "cwd": str(other)}, {"CLAUDE_ENFORCEMENT_KIT": "1"})[1]
+        ok(not deny(out), "negative: another lane is reviewed independently", out)
+        throwaway = root / ".claude" / "worktrees" / "agent-abc"
+        g("worktree", "add", "-q", "--detach", str(throwaway))
+        ok(session_tree(root, str(throwaway)) == root and session_tree(root, "/") == root and session_tree(root, "") == root
+           and session_tree(root, str(lane / ".claude")) == lane,
+           "positive: only a lane of this repository is a review target")
+
+    for label, raw, want in (("malformed", "not json", 2),("empty", "", 2), ("empty object", "{}", 2),
                              ("Bash without a command", '{"hook_event_name":"PreToolUse","tool_name":"Bash"}', 2),
                              ("malformed Stop never blocks", '{"hook_event_name":"Stop",', 0)):
         rc = subprocess.run([sys.executable, __file__], input=raw, capture_output=True, text=True, timeout=60).returncode

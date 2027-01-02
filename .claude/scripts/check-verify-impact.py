@@ -182,6 +182,13 @@ def stage_files(root: Path, base: str | None, stage: str) -> list[str]:
                 files.update(changed_files(root, default))
             else:  # nothing trustworthy to compare with: every tracked file counts
                 files.update(git(["ls-files"], root).stdout.splitlines())
+    # CI passes the pull request's own base (a release into main): it adds files to compare, never removes any
+    extra = os.environ.get("VERIFY_BASE_SHA", "") if stage == "frozen" else ""
+    if extra:
+        if git(["merge-base", extra, "HEAD"], root).returncode == 0:
+            files.update(changed_files(root, extra))
+        else:
+            files.update(git(["ls-files"], root).stdout.splitlines())
     return sorted(files)
 
 
@@ -982,6 +989,7 @@ def build_fixture(tmp: Path) -> None:
 
 
 def selftest() -> int:
+    os.environ.pop("VERIFY_BASE_SHA", None)  # a CI run exports it; the fixtures have their own history
     fail = 0
 
     def check(name: str, cond: bool, detail: str = "") -> None:
@@ -1437,6 +1445,12 @@ def selftest() -> int:
         git(["update-ref", "-d", "refs/remotes/origin/develop"], tmp)
         check("review-unresolvable-default-base-is-not-empty", "api/auth.py" in stage_files(tmp, None, "frozen"),
               str(stage_files(tmp, None, "frozen")))
+        git(["update-ref", "refs/remotes/origin/develop", "HEAD"], tmp)  # a release: nothing differs from develop
+        check("release-without-pr-base-is-empty", "api/auth.py" not in stage_files(tmp, None, "frozen"))
+        for sha, label in (("HEAD~1", "release-pr-base-adds-its-changes"), ("no-such", "unknown-pr-base-selects-all")):
+            os.environ["VERIFY_BASE_SHA"] = sha
+            check(label, "api/auth.py" in stage_files(tmp, None, "frozen"), str(stage_files(tmp, None, "frozen")))
+        os.environ.pop("VERIFY_BASE_SHA")
 
     docs = scan_docs()
     check("scan-docs clean", docs == [], str(docs))

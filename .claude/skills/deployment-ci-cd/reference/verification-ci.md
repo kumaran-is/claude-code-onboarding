@@ -12,15 +12,21 @@ blocks the merge, and a skipped job counts as passing.
 request can edit the kit or this workflow, so require code owner review for `.claude/`, `.github/` and `git-hooks/`.
 A gate that needs a device (Maestro) is BLOCKED on a hosted runner: add the device step or run that job where one exists.
 
-**Secrets.** Commit `git-hooks/pre-commit-secrets.sh` (the local pre-commit scan); the job runs it over the whole change.
+**Secrets.** Commit `git-hooks/pre-commit-secrets.sh` (the local pre-commit scan); the job runs it over every commit of
+the pull request, so a secret added and then removed still fails it: rotate the secret and rewrite the branch.
+
+**Release pull requests.** The gates compare with the integration branch and, through `VERIFY_BASE_SHA`, with the pull
+request's own base, so a `develop` to `main` pull request verifies what it brings in.
 
 **Toolchains.** Keep the setup steps your project needs and delete the rest. A missing tool is BLOCKED, never skipped.
+Node projects need `.nvmrc` and npm lockfiles: the web and Node gates run `npm audit`, so pnpm is not supported here.
 Add the ones your gates use that are not listed (Terraform, actionlint, browsers: `npx playwright install --with-deps`).
 
 ```yaml
 name: Verify
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]  # edited: a retargeted pull request is checked again
   merge_group:
 
 permissions:
@@ -35,6 +41,8 @@ jobs:
     name: Verification (required)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      VERIFY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,23 +50,13 @@ jobs:
           persist-credentials: false
 
       - name: Secret scan of the whole change
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-        run: |
-          set -euo pipefail
-          test -f git-hooks/pre-commit-secrets.sh
-          head=$(git rev-parse HEAD)
-          base=$(git merge-base "$BASE_SHA" HEAD)
-          git config diff.renames false  # a renamed and edited file is scanned too
-          git reset -q --soft "$base"
-          bash git-hooks/pre-commit-secrets.sh
-          git reset -q --soft "$head"
+        run: bash git-hooks/pre-commit-secrets.sh --range "$VERIFY_BASE_SHA"
 
-      - if: hashFiles('**/package-lock.json', '**/pnpm-lock.yaml') != ''
+      - if: hashFiles('**/package-lock.json', '!.claude/**') != ''  # the kit ships lockfiles of its own
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
-      - if: hashFiles('**/uv.lock') != ''
+      - if: hashFiles('**/uv.lock', '!.claude/**') != ''
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.9"

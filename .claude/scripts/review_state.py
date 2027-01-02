@@ -997,6 +997,8 @@ def run_gates(root: Path, mode: str, force: bool = False) -> int:
             continue
         log = work / f"{number:02d}.log"
         env = gate_env(dict(os.environ), mode)
+        if step["label"].startswith("kit:"):
+            env.pop("VERIFY_BASE_SHA", None)  # selftests build their own repositories
         started = time.time()
         try:
             with open(log, "w", encoding="utf-8") as sink:

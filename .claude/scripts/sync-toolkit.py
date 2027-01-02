@@ -3,6 +3,7 @@
 
   sync-toolkit.py --target DIR            dry run: list what would change
   sync-toolkit.py --target DIR --apply    write the additions and safe updates, and record the version
+  sync-toolkit.py --target DIR --apply --resolved PATH    record that you merged this conflict by hand
   sync-toolkit.py --selftest
 
 A file is updated only when the project's copy is what was installed before: the version recorded in
@@ -54,8 +55,8 @@ def managed(rel: str) -> bool:
 
 def source_files(source: Path) -> dict[str, tuple[str, int]]:
     """rel -> (blob id, permissions) for every committed kit file; refuses uncommitted kit changes."""
-    dirty = [line[3:] for line in git(source, "status", "--porcelain", "--untracked-files=all").splitlines()
-             if managed(line[3:])]
+    changes = git(source, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all").split("\0")
+    dirty = [line[3:] for line in changes if managed(line[3:])]
     if dirty:
         raise Refused(f"the kit has uncommitted changes, so it has no version to record: {', '.join(dirty[:3])}")
     out = {}
@@ -102,9 +103,13 @@ def linked(target: Path, rel: str) -> bool:
     return False
 
 
-def plan(source: Path, target: Path) -> tuple[dict[str, str], dict[str, str], dict]:
+def plan(source: Path, target: Path, resolved: list[str]) -> tuple[dict[str, str], dict[str, str], dict]:
     """(status per file, lock to record, kit files)."""
     kit, lock, past = source_files(source), read_lock(target), history(source)
+    for rel in resolved:  # merged by hand: this kit version is now the base, so only a newer one conflicts again
+        if rel not in kit or not (target / rel).is_file():
+            raise Refused(f"--resolved {rel}: not a kit file present in the project")
+        lock[rel] = kit[rel][0]
     status, record = {}, dict(lock)
     for rel, (new, _) in sorted(kit.items()):
         dest, base = target / rel, lock.get(rel)
@@ -130,13 +135,13 @@ def plan(source: Path, target: Path) -> tuple[dict[str, str], dict[str, str], di
     return status, record, kit
 
 
-def sync(source: Path, target: Path, apply: bool) -> int:
+def sync(source: Path, target: Path, apply: bool, resolved: list[str]) -> int:
     source, target = source.resolve(), target.resolve()
     if not target.is_dir() or target == source or source in target.parents:
         raise Refused(f"{target} is not a separate project folder")
     if linked(target, LOCK):
         raise Refused(f"{LOCK} is a link")
-    status, record, kit = plan(source, target)
+    status, record, kit = plan(source, target, resolved)
     version = git(source, "rev-parse", "HEAD").strip()
     for kind, title in (("add", "add"), ("update", "update"), ("custom", "kept: changed by the project"),
                         ("removed", "kept removed by the project"), ("gone", "no longer in the kit (left in place)"),
@@ -148,6 +153,9 @@ def sync(source: Path, target: Path, apply: bool) -> int:
     for rel in BY_HAND:
         if (source / rel).is_file() and (target / rel).is_file() and blob(source / rel) != blob(target / rel):
             print(f"never written, differs from the kit: {rel}")
+    hook, scan = target / ".git/hooks/pre-commit", source / "git-hooks/pre-commit-secrets.sh"
+    if hook.is_file() and scan.is_file() and blob(hook) != blob(scan):
+        print("your .git/hooks/pre-commit differs from the kit's secret scan: copy or merge it, the sync never writes it")
     conflicts = sum(got == "conflict" for got in status.values())
     writes = [rel for rel, got in status.items() if got in ("add", "update")]
     if apply:
@@ -173,13 +181,14 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--selftest", action="store_true")
+    parser.add_argument("--resolved", action="append", default=[], metavar="PATH")
     args = parser.parse_args(argv)
     if args.selftest:
         return selftest()
     if not args.target:
         parser.error("--target is required")
     try:
-        return sync(args.source, args.target, args.apply)
+        return sync(args.source, args.target, args.apply, args.resolved)
     except (Refused, OSError) as exc:
         print(f"sync-toolkit: {exc}", file=sys.stderr)
         return 2
@@ -264,6 +273,19 @@ def selftest() -> int:
         ok(read(".claude/skills/same.md") == "reverted\n", "changed by the project only: kept")
         ok(not (app / ".claude/skills/dropped.md").exists(), "a file the project removed stays removed")
         ok((app / ".claude/rules/lessons.md").exists(), "nothing is deleted when the kit drops a file")
+
+        put(app, ".claude/skills/new.md", "v3 plus ours\n")  # the conflict, merged by hand
+        merged = (".claude/skills/new.md",)
+        code, said = run(kit, app, "--apply", "--resolved", *merged, "--resolved", ".claude/skills/mine.md")
+        ok(code == 0 and read(merged[0]) == "v3 plus ours\n", "a hand merge is recorded and the conflict clears")
+        put(kit, merged[0], "v4\n")
+        commit(kit)
+        ok(run(kit, app, "--apply")[0] == 1 and read(merged[0]) == "v3 plus ours\n", "a newer kit version conflicts again")
+        ok(run(kit, app, "--apply", "--resolved", "README.md")[0] == 2, "only a kit file can be marked merged")
+        put(app, ".git/hooks/pre-commit", "old scan\n")
+        put(kit, "git-hooks/pre-commit-secrets.sh", "new scan\n")
+        commit(kit)
+        ok(".git/hooks/pre-commit differs" in run(kit, app)[1], "a stale installed scan is reported")
 
         put(kit, ".claude/skills/old.md", "v1\n")
         code, said = run(kit, app, "--apply")

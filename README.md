@@ -242,7 +242,7 @@ git diff --no-index your-project/<file> claude-code-onboarding/<file>           
 python3 your-project/.claude/scripts/apply-aisec-hook-registration.py --root your-project --dry-run   # new hook registrations
 ```
 
-It adds new files and updates only files you never changed, reports the rest and deletes nothing. It records the kit version in `.claude/toolkit-lock.json` (commit it). The first run also brings back kit files you had deleted; delete them again and later runs leave them out. `CLAUDE.md`, `settings.json`, `.mcp.json` and the MCP allowlist stay yours to merge.
+It adds new files and updates only files you never changed, reports the rest and deletes nothing. It records the kit version in `.claude/toolkit-lock.json` (commit it). The first run also brings back kit files you had deleted; delete them again and later runs leave them out. `CLAUDE.md`, `settings.json`, `.mcp.json` and the MCP allowlist stay yours to merge. After merging a conflict by hand, run again with `--apply --resolved <file>` so only a newer kit version reports it. The sync never writes `.git/hooks/pre-commit`; it tells you when yours differs from the kit's secret scan.
 
 - **Roll back:** `git revert` the upgrade commit, or restore the backup folder.
 - **Uninstall:** restore the backed-up `.claude/`, `CLAUDE.md`, `.mcp.json` and `pre-commit`, or delete the ones the kit added.

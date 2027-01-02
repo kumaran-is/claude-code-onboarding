@@ -31,15 +31,24 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Secret scan of every commit in the change
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash git-hooks/pre-commit-secrets.sh --range "$BASE_SHA"
+
       - name: Same selector as local verification
         id: scope
+        env:
+          VERIFY_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           docs_only=false
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            python3 .claude/scripts/check-verify-impact.py --stage frozen > impact.json
-            cat impact.json
-            docs_only=$(python3 -c 'import json; print(str(json.load(open("impact.json"))["scope"] == "docs").lower())')
+            out="$RUNNER_TEMP/impact.json"  # outside the checkout: an untracked file there counts as a change
+            python3 .claude/scripts/check-verify-impact.py --stage frozen > "$out"
+            cat "$out"
+            docs_only=$(python3 -c 'import json, sys; print(str(json.load(open(sys.argv[1]))["scope"] == "docs").lower())' "$out")
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
@@ -53,6 +62,10 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      # in this job because a README-only change runs no other: CI templates in Markdown teach the same pin rule
+      - name: Every uses in Markdown templates is SHA-pinned (placeholders like @<40-hex-sha> allowed)
+        run: git ls-files -z -- '.claude/**/*.md' README.md | xargs -0 bash .claude/scripts/check-pins.sh
 
       - name: Skills
         run: bash .claude/scripts/lint-skills.sh
@@ -267,8 +280,6 @@ jobs:
           bash .claude/scripts/check-pins.sh --selftest
           shopt -s nullglob
           bash .claude/scripts/check-pins.sh .github/workflows/*.yml .github/workflows/*.yaml .github/actions/*/action.yml .github/actions/*/action.yaml
-          # CI templates in skills, commands and agents teach the same rule (placeholders like @<40-hex-sha> allowed)
-          git ls-files -z -- '.claude/**/*.md' README.md | xargs -0 bash .claude/scripts/check-pins.sh
 
   clean-install:
     name: Clean install of the installed toolkit (no source documents, pinned DESIGN.md CLI, design gate)

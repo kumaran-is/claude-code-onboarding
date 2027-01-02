@@ -18,7 +18,7 @@ python3 .claude/scripts/check-verify-impact.py --stage iteration
 python3 .claude/scripts/check-verify-impact.py --stage frozen
 ```
 
-Read the JSON. `/verify quick` runs `cheap_gates` only. `/verify full` and `/verify pre-pr` run `gates` (cheap + tests + Maestro/security of the stage). Never execute a generic `flutter test` at repo root when `flutter_packages` is non-empty — run per package. `selection=FULL` (unclassified files) → every **present** stack, same commands as today (`gates` is populated). `selection=DOCS` → app suites NOT APPLICABLE. Shared `path:` / OpenAPI consumers are already fanned out. Preserve a VALID `review_state.py` stamp only when `stamp check` still prints VALID (fingerprint unchanged); otherwise re-run. `python3 .claude/scripts/check-verify-impact.py --selftest` is the positive/negative/mutation control.
+Read the JSON. `/verify quick` runs `cheap_gates` only. `/verify full` and `/verify pre-pr` run `gates` (cheap + tests + Maestro/security of the stage). Never execute a generic `flutter test` at repo root when `flutter_packages` is non-empty — run per package. `selection=FULL` (unclassified files) → every **present** stack, same commands as today (`gates` is populated). `scope=docs` or `scope=toolkit` → run **only** the listed `gates`: every stack, design-system, AI-asset and parity block below is NOT APPLICABLE. `components` lists the affected Node, Python and Maven package folders, dependents included, only when the manifests account for all of them: run that stack's recipe in those folders (Maven from the reactor root: `./mvnw test -pl <paths> -am`). Empty, or nothing listed for a reached stack → run the whole stack. At `--stage frozen` it stays empty unless the project has set `"component_scoping": true` (committed on the integration branch): set it only when packages import each other solely through declared dependencies. A project places file types the selector cannot in `.claude/lifecycle.json` (`"impact_paths": {"proto/**": ["java"]}`, committed on the integration branch). Shared `path:` / OpenAPI consumers are already fanned out. Preserve a VALID `review_state.py` stamp only when `stamp check` still prints VALID (fingerprint unchanged); otherwise re-run. `python3 .claude/scripts/check-verify-impact.py --selftest` is the positive/negative/mutation control.
 
 | Caller | Stage | What runs |
 |---|---|---|
@@ -133,7 +133,8 @@ STAGE=iteration; [ "$MODE" = pre-pr ] && STAGE=frozen
 IMPACT=$(python3 "$TOP/.claude/scripts/check-verify-impact.py" --stage "$STAGE") || { echo "FLUTTER VERDICT: BLOCKED (check-verify-impact.py failed)"; exit 1; }
 jq_py() { printf '%s' "$IMPACT" | python3 -c "import json,sys; d=json.load(sys.stdin); ${1}"; }
 PACKAGES=$(jq_py 'print("\n".join(d.get("flutter_packages") or []))')
-if [ -z "$PACKAGES" ]; then # fallback: every pubspec.yaml that depends on the Flutter SDK
+SCOPE=$(jq_py 'print(d.get("scope") or "app")')
+if [ -z "$PACKAGES" ] && [ "$SCOPE" = app ]; then # fallback (never for docs or toolkit changes): every Flutter pubspec
   PACKAGES=$(find . -maxdepth 4 \( -name .dart_tool -o -name build -o -name .git -o -name node_modules \) -prune -o -name pubspec.yaml -print \
     | while IFS= read -r p; do grep -q 'sdk: flutter' "$p" && dirname "$p"; done)
 fi

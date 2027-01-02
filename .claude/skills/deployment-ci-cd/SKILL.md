@@ -65,6 +65,7 @@ CI/CD pipeline design and deployment automation specialist covering GitHub Actio
 
 | File | Load when |
 |------|-----------|
+| `reference/verification-ci.md` | The pull request verification check for any stack: the same gate selection as local `/verify pre-pr`, one required job, secret scan (start here) |
 | `reference/python-ci-supply-chain.md` | Python CI gate design, SHA/digest pins, `--locked` installs, dependency audit commands, path filters, uv Dockerfile, deploy hygiene |
 | `reference/node-ci-and-observability.md` | Node 26 / TypeScript 6.0 services and MCP servers: OpenTelemetry JS 3.x bootstrap (sync ESM hook) and shutdown order, pino with trace ids and redaction, GitHub Actions gates (tsc, lint, tests with executed > 0, `npm ci`, `npm audit` + `npm audit signatures`), non-root pinned image |
 | `reference/python-observability.md` | JSON logs, PII-safe exception logging, OpenTelemetry wiring and span test, request ids, metrics, probes, readiness checklist |

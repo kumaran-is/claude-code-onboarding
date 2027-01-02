@@ -89,25 +89,25 @@ is_whitelisted() {
 }
 
 # ── Main ──────────────────────────────────────────────────────────────────────
-detect_secrets() {
-    load_patterns
-    local files
-    files=$(git diff --cached --name-only --diff-filter=ACM 2>/dev/null) || true
-
-    [[ -z "$files" ]] && return 0   # return, not exit: the opt-in evaluator below must still run
+detect_secrets() { # [parent commit]: no arguments scans what is staged, two scan what that commit added or changed
+    local parent="${1:-}" commit="${2:-}" where="staged files" show=":"
+    local list=(git diff --cached)
+    if [[ -n "$commit" ]]; then list=(git diff "$parent" "$commit"); show="$commit:"; where="commit ${commit:0:12}"; fi
+    list+=(--name-only -z --no-renames --ignore-submodules=all --diff-filter=ACMT)
+    "${list[@]}" >/dev/null || { echo "pre-commit: BLOCKED: git could not list the ${where}" >&2; exit 1; }
 
     local found=0
     local report=""
-    local i
+    local i file
 
-    while IFS= read -r file; do
+    # NUL-separated: a quoted non-ASCII name would otherwise name no file and be skipped
+    while IFS= read -r -d '' file; do
         local base="${file##*/}" doc=0
         matches_any "$base" "${SKIP_PATTERNS[@]}" && continue
         matches_any "$base" "${DOC_PATTERNS[@]}" && doc=1
-        [[ -f "$file" ]] || continue
 
         local content
-        content=$(git show ":$file" 2>/dev/null) || continue
+        content=$(git show "$show$file") || { echo "pre-commit: BLOCKED: cannot read $file from the ${where}" >&2; exit 1; }
 
         for i in "${!PATTERN_NAMES[@]}"; do
             [[ $doc -eq 1 && ${PATTERN_HIGH_CONFIDENCE[$i]} -eq 0 ]] && continue
@@ -127,11 +127,11 @@ detect_secrets() {
                 report+="  ${file}:${line}  [${name}]\n"   # never the value: this output lands in transcripts and CI logs"
             done <<< "$matches"
         done
-    done <<< "$files"
+    done < <("${list[@]}")
 
     if [[ $found -eq 1 ]]; then
         echo -e "${RED}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-        echo -e "${RED}  COMMIT BLOCKED — secrets detected in staged files${NC}"
+        echo -e "${RED}  COMMIT BLOCKED — secrets detected in ${where}${NC}"
         echo -e "${RED}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
         echo
         echo -e "${YELLOW}Findings:${NC}"
@@ -149,6 +149,16 @@ detect_secrets() {
 
     echo -e "${GREEN}  pre-commit: no secrets detected${NC}"
     return 0
+}
+
+# --range BASE (CI): every commit since BASE, so a secret added and later removed is still caught
+scan_range() {
+    local from commits commit
+    from=$(git merge-base "$1" HEAD) && commits=$(git rev-list "$from..HEAD") ||
+        { echo "pre-commit: BLOCKED: cannot compare HEAD with '$1' (a shallow clone?)" >&2; exit 1; }
+    load_patterns
+    detect_secrets "$from" HEAD
+    for commit in $commits; do detect_secrets "$commit^" "$commit"; done
 }
 
 # ── Self-test: bash git-hooks/pre-commit-secrets.sh --selftest ────────────────
@@ -200,6 +210,7 @@ selftest() {
     run_case 0 ""                   "src/clean.py"                 "print('ok')"
     run_case 0 ""                   "docs/setup.md"                "url: ${dburl}"   # example DB URL in prose: code files only
     run_case 1 "Database connection" "src/db.ts"                   "const u = '${dburl}'"
+    run_case 1 "GitHub token"       "src/café key.py"              "t = '$gh'"  # a name git quotes
     local out rc
     run_case 1 "AWS Access Key"     "src/leak.py"                  "k = '$aws'"
     if [[ "$out" != *"$aws"* ]] && out=$(cd "$tmp/r" && bash "$self" 2>&1); [[ "$out" != *"$aws"* ]]; then echo "ok   the matched value is never printed"
@@ -220,11 +231,30 @@ selftest() {
     out=$(cd "$tmp/r" && bash "$self" 2>&1) && rc=0 || rc=$?
     if [[ $rc -eq 0 && "$out" == *"EVALUATOR-RAN"* ]]; then echo "ok   a clean commit still reaches the opt-in evaluator"
     else echo "FAIL: evaluator not reached on a clean commit (rc=$rc)"; fail=1; fi
+    rm -rf "$tmp/r" && mkdir -p "$tmp/r/.claude/hooks" && cp "$scanner_src" "$tmp/r/.claude/hooks/"
+    local g=(git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false)
+    range_case() { # <expect-rc> <label> <base>
+        local got=0
+        (cd "$tmp/r" && bash "$self" --range "$3" >/dev/null 2>&1) || got=$?
+        if [[ $got -eq $1 ]]; then echo "ok   --range: $2"; else echo "FAIL: --range $2 expected rc=$1, got rc=$got"; fail=1; fi
+    }
+    (cd "$tmp/r" && git init -q . && echo a > a.py && git add a.py && "${g[@]}" commit -qm base && git tag base &&
+        echo b > b.py && git add b.py && "${g[@]}" commit -qm clean)
+    range_case 0 "clean commits pass" base
+    (cd "$tmp/r" && echo "k = '$aws'" > c.py && git add c.py && "${g[@]}" commit -qm add &&
+        git rm -qf c.py && "${g[@]}" commit -qm remove)
+    range_case 1 "a secret added then removed is still found" base
+    range_case 1 "an unknown base blocks" no-such-commit
+    (cd "$tmp/r" && ln -s a.py link.py && git add link.py && "${g[@]}" commit -qm link && git tag linked &&
+        rm link.py && echo "k = '$aws'" > link.py && git add link.py && "${g[@]}" commit -qm retype)
+    range_case 1 "a link replaced by a file with a secret is found" linked
     [[ $fail -eq 0 ]] && echo "selftest PASS" || echo "selftest FAIL"
     return $fail
 }
 if [[ "${1:-}" == "--selftest" ]]; then selftest; exit $?; fi
+if [[ "${1:-}" == "--range" ]]; then scan_range "${2:-}"; exit 0; fi
 
+load_patterns
 detect_secrets
 
 # ── Claude pre-commit evaluator (opt-in: CLAUDE_PRECOMMIT_EVAL=1) ────────────

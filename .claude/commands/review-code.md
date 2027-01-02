@@ -58,7 +58,7 @@ Scan the file list for tech signals and build a dispatch list:
 | `*.sql`, `alembic/**` or migration files | `postgresql-database-reviewer` |
 | Mixed/other | `code-reviewer` (general) |
 
-> **Always add:** `security-reviewer` — runs on ALL scopes regardless of stack.
+> **`security-reviewer`:** run `python3 .claude/scripts/review_state.py security-review` and add it when the answer is `required` (any source, dependency, pipeline, prompt or instruction file, and anything of unknown impact; only plain docs, styles, images, tests and presentational components are exempt). Also add it for a release, under `--auto` with `auto_merge`, or when an exempt-looking file handles untrusted input or secrets. The PR gate enforces the script's answer.
 
 > **Dependency manifest changed** (`pyproject.toml`, `uv.lock`, `package.json`/lockfile, `pom.xml`): also run the stack's dependency audit and report PASS | FAIL | BLOCKED | NOT RUN from the tool's OWN exit code (`cmd > log 2>&1; echo "EXIT:$?"`). Python: the `/verify` pre-pr EXPORT + AUDIT lines (`pip-audit` on the exported `uv.lock`, not on the interpreter it runs in; no severity column, so never grep it for CRITICAL/HIGH; `pip audit` is not a command) — see `.claude/skills/deployment-ci-cd/reference/python-ci-supply-chain.md`. A missing tool or failed scan is BLOCKED, never a green.
 
@@ -69,7 +69,7 @@ Launch all identified agents simultaneously with the Agent tool (`run_in_backgro
 Give each reviewer its own slice of the file list from Step 2 (a stack reviewer gets that stack's files; `security-reviewer` gets auth, input, crypto and config files; `code-reviewer` gets the whole list) and name the files in its prompt. Paste the optional history JSON from Step 1 with the file list. A reviewer handed the whole diff spends its budget on files it cannot judge. One exception: under `--auto` where `auto_merge` is enabled, the last round gives both `code-reviewer` and `security-reviewer` every changed file on the final tree, because `auto-merge` requires each to report it as `REVIEWED:`. Findings must cite `file:line` and the evidence they used (diff hunk, test output, missing AC, or a history `bug_signals` commit). Blocking findings require a fix and a re-run of this command — do not APPROVE with open CRITICAL/HIGH. History is optional context, never a substitute for those.
 Do **not** wait for one to finish before starting the next.
 
-Example for a NestJS + database change:
+Example for a NestJS + database change (a sensitive one, so the security reviewer is in):
 - Background agent 1: `nestjs-reviewer` — NestJS-specific quality checks
 - Background agent 2: `postgresql-database-reviewer` — SQL/migration safety
 - Background agent 3: `security-reviewer` — auth, injection, secrets

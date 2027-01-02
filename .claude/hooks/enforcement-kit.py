@@ -391,8 +391,8 @@ def pr_segments(cmd: str, depth: int = 0) -> list[str]:
 
 VERIFY_MODES = ("pre-pr",)  # full skips dependency audits and the security scan; quick and pre-commit run no tests
 FIXES = {
-    "verify": "run `/verify pre-pr` on the current tree (it writes the stamp with "
-              "`python3 .claude/scripts/review_state.py stamp write verify --mode pre-pr --note \"<checks and counts>\"` after every check PASSES)",
+    "verify": "run `python3 .claude/scripts/review_state.py run --mode pre-pr` on the current tree "
+              "(`/verify pre-pr`): it executes the selected gates and records the result only when all of them PASS",
     "review": getattr(rs, "REVIEW_FIX", ""),
     "lessons": "run the end-of-PR lessons review (/create-pr Step 2.3 or /ship-check) and record it with "
                "`python3 .claude/scripts/review_state.py stamp write lessons --note \"<N routed | no new lesson>\"`",
@@ -1371,7 +1371,7 @@ def selftest() -> int:
         ok(out == {}, "negative: the later SubagentStop with no message is not sent back", out)
         rc, out = run(root, {**bash("gh pr create --fill"), **auto})
         ok(deny(out) and "lessons" in json.dumps(out), "positive: review alone does not open the PR unattended", out)
-        rs.stamp_write(root, "verify", "tests 3 passed", mode="pre-pr")
+        rs.stamp_write(root, "verify", "tests 3 passed", mode="pre-pr", extra=rs.GATES_RAN)
         rs.stamp_write(root, "lessons", "no new lesson")
         rc, out = run(root, {**bash("gh pr create --fill"), **auto})
         ok(out == {}, "negative: verify, review and lessons VALID -> the unattended session opens the PR", out)
@@ -1479,6 +1479,7 @@ def selftest() -> int:
         ok("decision" not in out and out.get("systemMessage"), "bounded: stop_hook_active never blocks twice (it notifies)", out)
         rc, out = run(root, {"hook_event_name": "Stop", "stop_hook_active": False}, on)
         ok("decision" not in out and "unchanged" in out.get("systemMessage", ""), "the same open findings block only once, then notify", out)
+        (root / ".git" / "info" / "exclude").write_text(".claude/agents/y-reviewer.md\n")  # scaffolding, not a change
         (agents / "y-reviewer.md").write_text("---\nname: y-reviewer\ndisallowedTools:\n- Write\n- Edit\n---\nbody\n")
         rc, out = run(root, {"hook_event_name": "SubagentStart", "agent_type": "y-reviewer", "agent_id": "s3"}, on)
         ok("FINDING:" in json.dumps(out), "positive: YAML list form of disallowedTools is a reviewer", out)
@@ -1515,7 +1516,7 @@ def selftest() -> int:
             for command in ["gh pr create --fill", "gh pr merge 7 --squash"]:
                 rc, out = run(root, bash(command), on)
                 ok(deny(out) and "INSUFFICIENT" in json.dumps(out), f"positive (CP1-09): a {weaker} stamp never authorizes `{command}`", out)
-        stamp("verify", "--mode", "pre-pr", "--note", "selftest")
+        rs.stamp_write(root, "verify", "selftest", mode="pre-pr", extra=rs.GATES_RAN)  # the CLI refuses a hand-written one
         rc, out = run(root, bash("cd sub && gh pr create --fill"), on)
         ok(deny(out) and "`review` evidence is CHANGED" in json.dumps(out), "positive (G2): verify VALID but no review of the current tree -> denied", out)
         rs_cli = [sys.executable, str(HERE.parent / "scripts" / "review_state.py")]
@@ -1631,6 +1632,7 @@ def selftest() -> int:
         (root / ".gitignore").write_text(".claude/state/\n.claude/worktrees/\n")
         agents = root / ".claude" / "agents"; agents.mkdir(parents=True)
         (agents / "x-reviewer.md").write_text("---\nname: x-reviewer\ndisallowedTools: Write, Edit\n---\nbody\n")
+        (agents / "security-reviewer.md").write_text("---\nname: security-reviewer\ndisallowedTools: Write, Edit\n---\nbody\n")
         g("add", "-A"); g("commit", "-qm", "init")
         remote = tempfile.TemporaryDirectory()
         g("init", "-q", "--bare", remote.name); g("remote", "add", "origin", remote.name); g("push", "-q", "origin", "main")
@@ -1643,14 +1645,15 @@ def selftest() -> int:
             return run(root, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
                               "cwd": str(cwd), "session_id": "lanes"}, {"CLAUDE_ENFORCEMENT_KIT": "1", **(env or {})})[1]
 
-        def review(cwd: Path, agent_id: str, report: str, stop_cwd: Path | None = None) -> None:
-            base = {"agent_type": "x-reviewer", "agent_id": agent_id, "session_id": "lanes"}
+        def review(cwd: Path, agent_id: str, report: str, stop_cwd: Path | None = None, kind: str = "x-reviewer") -> None:
+            base = {"agent_type": kind, "agent_id": agent_id, "session_id": "lanes"}
             run(root, {**base, "hook_event_name": "SubagentStart", "cwd": str(cwd)})
             run(root, {**base, "hook_event_name": "SubagentStop", "cwd": str(stop_cwd or cwd), "last_assistant_message": report})
 
         def evidence(at: Path, agent_id: str) -> None:
             review(at, agent_id, "Checked.\nFINDINGS: none")
-            rs.stamp_write(at, "verify", "tests 1 passed", mode="pre-pr")
+            review(at, f"s-{agent_id}", "FINDINGS: none", kind="security-reviewer")  # the lane fixture edits an agent
+            rs.stamp_write(at, "verify", "tests 1 passed", mode="pre-pr", extra=rs.GATES_RAN)
             rs.stamp_write(at, "lessons", "no new lesson")
 
         create = "gh pr create --head lane --title t --body-file b.md"

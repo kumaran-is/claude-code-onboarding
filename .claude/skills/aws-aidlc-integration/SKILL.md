@@ -51,6 +51,11 @@ workspace, and upstream updates.
 A team may use either `/next` or `/aidlc`. Neither command may start the other.
 Do not merge their lifecycle orchestration.
 
+**Test runs.** AI-DLC's Build and Test stage runs whatever its instruction files name, and its results are not
+toolkit PR evidence. To avoid running suites twice, name `python3 .claude/scripts/review_state.py run --mode pre-pr`
+as the build-and-test command there: it runs the impacted gates, records the evidence `gh pr create` checks, and
+reuses a still-valid result. Coverage floors or extra suites the stage requires are still run by the stage.
+
 ## Steps
 
 Run from the **target project root** ( not a random extra repo

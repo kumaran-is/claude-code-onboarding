@@ -11,6 +11,13 @@ Follow README "Upgrade, roll back, uninstall". New since the last entry: `auto_m
 
 ### Added
 
+- **Verification evidence from real runs.** `review_state.py run` executes the gates impact selection names and records
+  `verify` from their exit codes, with tool versions; `stamp write verify --mode pre-pr` is now refused. A gate with no
+  recipe, tool or lockfile is BLOCKED.
+- **Security review by impact.** `security-reviewer` is no longer added to every change. It is required (and enforced
+  by the review evidence) for any source, dependency, pipeline, prompt or instruction file, for unknown impact and for
+  releases; plain docs, styles, images, tests and presentational components are exempt.
+  `review_state.py security-review` says which applies.
 - **Narrower impact selection.** Docs-only changes run only the doc reference check, and toolkit-only changes (`.claude/`,
   `CLAUDE.md`, `.mcp.json`) no longer select application suites. Stylesheets, lockfiles, Prisma schemas and Java
   resources select their owning package; Maven and Python dependents are found, and the selector lists `components`

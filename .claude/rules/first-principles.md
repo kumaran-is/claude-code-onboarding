@@ -48,7 +48,7 @@ Numeric gates. Binary pass/fail. No "mostly" or "almost".
 |---|---|
 | New feature or new logic | ≥ 1 test for happy path + ≥ 1 test for primary error path |
 | Bug fix | ≥ 1 test that reproduces the bug before the fix |
-| Refactor | All existing tests pass before AND after — no new tests required |
+| Refactor | The tests impact selection reaches pass before AND after — no new tests required |
 | Config / rename / trivial | Existing tests pass — no new tests required |
 
 **Measurement:** Run the test suite. Show pass/fail count. "Looks right" is not evidence.

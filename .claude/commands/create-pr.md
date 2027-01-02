@@ -109,13 +109,11 @@ Reviewer agents dispatched: [agent → verdict, open MEDIUM/LOW advisories] or "
 Write the body from Step 4 to a file with the Write tool (for example `$TMPDIR/pr-body.md`), then print the complete command. This command does not run `gh pr create`. Do NOT run it when the user called `/create-pr` directly: they run it after review. The exceptions are a `/next` run whose plan the user approved (`next-issue/references/plan-and-handoff.md`) and `/next --auto` (`next-issue/references/auto-loop.md` step 11, this command alone, with no `cd` or chaining). Never inline the body in double quotes: the shell runs `` `code` `` spans as commands and deletes them (`core-behaviors.md` §5). `/verify quick` is never a substitute for the `/verify pre-pr` stamp in Step 2.
 
 ```bash
-gh pr create \
-  --base "$TARGET" \
-  --title '<generated title from Step 3>' \
-  --body-file "$TMPDIR/pr-body.md"
+gh pr create --base <target branch> --title '<generated title from Step 3>' --body-file <absolute path of the body file>
 ```
 
-The title is single-quoted so backticks and `$` stay literal; an apostrophe inside it is written `'\''` (close the quote, an escaped quote, reopen).
+Fill in the values literally: with a variable in it the gate cannot tell which branch is published, and refuses it. Run it
+from the branch's worktree after the branch is pushed, with nothing uncommitted. The title is single-quoted so backticks and `$` stay literal; an apostrophe inside it is written `'\''` (close the quote, an escaped quote, reopen).
 
 Once the PR exists, watch CI on the new PR: `gh pr checks <PR> --watch --fail-fast --interval 30; echo "CHECKS EXIT:$?"` (gh 2.87: 0 = every check passed, 1 = a check failed or none were reported (read the message), 8 = still pending because the watch was interrupted). Report that exit code; a failure goes to the `iterate-pr` skill. CI that was not watched is reported as NOT RUN, never as green. No hook polls CI for you.
 

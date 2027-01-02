@@ -37,9 +37,12 @@ Do not regroup by hand: correct the scope and run it again. Each shared file the
    A refused claim drops the story. Run `setup-worktree.py` inside the lane, then one implementer subagent working
    only there (no `name`: see `subagent-driven-development`), returning `{"head", "commits", "files"}`.
    One-at-a-time resources go through `with-lock.py`.
-3. Each story is verified, reviewed and opened as its own PR by **a session started inside its lane**
-   (`claude` run from that folder; `EnterWorktree` from the main session is not enough), so reviews, findings and the PR gate use the same tree. After its last commit run
-   `lanes.py check <lane> <handoff.json>` (without an accepted handoff the lane is never cleaned up), and once the PR
-   is open run `lifecycle.py release <N>` there: the open PR marks the story in flight.
+3. Each story is verified, reviewed and opened as its own PR **in its lane**: enter it (`EnterWorktree` with its
+   `path`) before running `/verify` and dispatching its reviewers, or start a session inside it. Evidence follows the
+   folder a reviewer started in, so reviews of different lanes may run at the same time; dispatch each lane's reviewers
+   before entering the next. Share one device, port or database through `with-lock.py`. After the last commit push,
+   run `lanes.py check <lane> <handoff.json>` (without an accepted handoff the lane is never cleaned up), open the PR
+   with a plain `gh pr create` on its own line, then run `lifecycle.py release <N>`: the open PR marks the story in
+   flight.
 4. The user merges. Then run `/next --finish #N` from the main checkout for each merged PR, confirm its lane is gone
    (`lanes.py status`), and `plan` again with `--done` for the next group.

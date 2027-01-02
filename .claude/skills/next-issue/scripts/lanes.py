@@ -146,7 +146,7 @@ def register(root: Path, path: str, scope: list[str]) -> str:
     return f"registered {lane} at {info['HEAD'][:12]}"
 
 
-def check(root: Path, path: str, handoff: dict) -> list[str]:
+def check(root: Path, path: str, handoff: dict, base: str = "") -> list[str]:
     """What is wrong with a worker's handoff; [] when Git agrees with it and it stayed inside its scope."""
     lane = str(Path(path).resolve())
     with registry(root) as data:
@@ -160,10 +160,17 @@ def check(root: Path, path: str, handoff: dict) -> list[str]:
         return [f"HEAD no longer contains the recorded start {rec['start'][:12]}"]
     if handoff.get("head") != head:
         bad.append(f"declared head {str(handoff.get('head'))[:12]} is not {head[:12]}")
-    commits = git(where, "rev-list", "--reverse", f"{rec['start']}..{head}").stdout.split()
+    since, own = rec["start"], [f"{rec['start']}..{head}"]
+    if base:  # a lane updated from the base is judged on its own changes: what the base already holds is not its work
+        upstream = git(where, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}", ok=(0, 1)).stdout.strip()
+        if upstream:
+            fork = git(where, "merge-base", upstream, head).stdout.strip()
+            if fork != since and not git(where, "merge-base", "--is-ancestor", since, fork, ok=(0, 1)).returncode:
+                since, own = fork, [*own, f"^{upstream}"]
+    commits = git(where, "rev-list", "--reverse", "--topo-order", *own).stdout.split()
     if handoff.get("commits") != commits:
         bad.append(f"declared commits differ from Git's {len(commits)} in order")
-    files = git(where, "diff", "--name-only", "--no-renames", "-z", rec["start"], head).stdout.split("\0")
+    files = git(where, "diff", "--name-only", "--no-renames", "-z", since, head).stdout.split("\0")
     files = sorted(f for f in files if f)
     declared = handoff.get("files")
     if not isinstance(declared, list) or sorted(map(str, declared)) != files:
@@ -302,7 +309,7 @@ def main(argv: list[str], root: Path) -> int:
             handoff = json.loads(Path(args[1]).read_text(encoding="utf-8"))
             if not isinstance(handoff, dict):
                 raise Refused("the handoff must be a JSON object")
-            bad = check(root, args[0], handoff)
+            bad = check(root, args[0], handoff, base_branch(root))
             print("\n".join(f"REJECT {b}" for b in bad) or "handoff matches Git and stays in scope")
             return 1 if bad else 0
         elif cmd == "cleanup" and args in ([], ["--apply"]):
@@ -460,6 +467,21 @@ def selftest() -> int:
         ok(not one.exists() and two.is_dir(), "apply removes only the finished lane")
         ok(bool(git(root, "branch", "--list", "a").stdout.strip()), "its branch is kept")
         ok(cleanup(root, "develop", True, lambda _p: False) != [], "running it again is safe")
+
+        three, other = box / "three", box / "other"  # a lane updated from the base after a sibling merged
+        git(root, "worktree", "add", "-q", "-b", "c", str(three))
+        register(root, str(three), ["src/c/"])
+        own = commit(three, "src/c/x.txt")
+        git(root, "worktree", "add", "-q", "-b", "sibling", str(other), "refs/remotes/origin/develop")
+        git(root, "update-ref", "refs/remotes/origin/develop", commit(other, "src/d/y.txt"))
+        git(three, *ident, "merge", "-q", "--no-edit", "refs/remotes/origin/develop")
+        update = git(three, "rev-parse", "HEAD").stdout.strip()
+        declared = {"head": update, "commits": [own, update], "files": ["src/c/x.txt"]}
+        ok(check(root, str(three), declared, "develop") == [], "a sibling's merged work is not the lane's own",)
+        stray = commit(three, "src/d/y.txt", "changed by this lane")
+        bad = check(root, str(three), {"head": stray, "commits": [own, update, stray],
+                                       "files": ["src/c/x.txt", "src/d/y.txt"]}, "develop")
+        ok(any("outside" in b for b in bad), f"but editing a sibling's file is still outside the scope: {bad}")
     print("selftest PASS" if not fails else "selftest FAIL")
     return 1 if fails else 0
 

@@ -1,7 +1,7 @@
 # Parallel wave (interactive `/next --wave N`)
 
 Use it when the wave has 2 or more open, independent stories. One story, or stories that touch the same files, run as
-a normal `/next`. `--auto` does not use this file: its coordinator stays one story at a time (`auto-loop.md`).
+a normal `/next`. `--auto` follows `auto-loop.md`, "Parallel group", and borrows only step 2's lanes from here.
 
 ## 1. Declare scopes
 
@@ -38,7 +38,7 @@ Do not regroup by hand: correct the scope and run it again. Each shared file the
    only there (no `name`: see `subagent-driven-development`), returning `{"head", "commits", "files"}`.
    One-at-a-time resources go through `with-lock.py`.
 3. Each story is verified, reviewed and opened as its own PR **in its lane**: enter it (`EnterWorktree` with its
-   `path`) before running `/verify` and dispatching its reviewers, or start a session inside it. Evidence follows the
+   absolute `path`) before running `/verify` and dispatching its reviewers, or start a session inside it. Evidence follows the
    folder a reviewer started in, so reviews of different lanes may run at the same time; dispatch each lane's reviewers
    before entering the next. Share one device, port or database through `with-lock.py`. After the last commit push,
    run `lanes.py check <lane> <handoff.json>` (without an accepted handoff the lane is never cleaned up), open the PR

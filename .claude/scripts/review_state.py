@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -130,9 +131,46 @@ def is_auto(root: Path, session: str) -> bool:
     return bool(session) and auto_marker(root, session, "requested").is_file()
 
 
-def plan_pending(root: Path, session: str) -> bool:
-    """An unattended run that has not had its independent plan review yet."""
-    return is_auto(root, session) and not auto_marker(root, session, "planned").is_file()
+def plan_kind(root: Path, tree: Path) -> str:
+    """The marker name for a plan review of `tree`. A lane's review is bound to its path AND branch; "" (never
+    reviewed) when the lane's branch cannot be read."""
+    if tree.resolve() == root.resolve():
+        return "planned"
+    branch = lane_branch(tree)
+    if not branch:
+        return ""
+    folder = re.sub(r"[^A-Za-z0-9_-]", "_", tree.name)  # the coordinator expires a story's lane by this name
+    return f"planned.{folder}." + hashlib.sha256(f"{tree.resolve()}\0{branch}".encode()).hexdigest()[:16]
+
+
+def lane_branch(tree: Path) -> str:
+    """The branch a lane is on, also while it is being rebased; "" when it is plainly detached or unreadable."""
+    try:
+        return git("symbolic-ref", "--quiet", "HEAD", cwd=tree).strip()
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        git_dir = Path(git("rev-parse", "--absolute-git-dir", cwd=tree).strip())
+        for name in ("rebase-merge/head-name", "rebase-apply/head-name"):
+            if (git_dir / name).is_file():
+                return (git_dir / name).read_text(encoding="utf-8").strip()
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        print(f"review_state: branch of {tree} not readable ({type(exc).__name__})", file=sys.stderr)
+    return ""
+
+
+def plan_pending(root: Path, session: str, tree: Path | None = None) -> bool:
+    """An unattended run that has not had the independent plan review of this checkout yet."""
+    if not is_auto(root, session):
+        return False
+    kind = plan_kind(root, tree or root)
+    return not (kind and auto_marker(root, session, kind).is_file())
+
+
+def forget_plans(root: Path, session: str) -> None:
+    folder = auto_marker(root, session, "planned")
+    for marker in folder.parent.glob(folder.name + "*"):
+        marker.unlink(missing_ok=True)
 
 
 @contextlib.contextmanager

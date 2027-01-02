@@ -18,6 +18,7 @@ Usage:
   check-next-auto.py --qualify-auto PAYLOAD.json
   check-next-auto.py --start --state-dir DIR --session SID --scope-file JSON
   check-next-auto.py --resume --state-dir DIR --session SID
+  check-next-auto.py --group SCOPE.json --items ISSUES.json --session SID   # {issue: {files, qualify}}
   check-next-auto.py --advance --state-dir DIR --session SID --event EVENT.json
   check-next-auto.py --cancel --state-dir DIR --session SID
   check-next-auto.py --recover --state-dir DIR --session SID
@@ -404,7 +405,15 @@ def expire_plan_review(state_dir: Path, session: str, before: Any, after: dict[s
     if before is None or (after.get("current") or {}).get("issue") == before:
         return
     name = re.sub(r"[^A-Za-z0-9._-]", "_", session)
-    (state_dir.parent / "next-auto-sessions" / f"{name}.planned").unlink(missing_ok=True)
+    marks = state_dir.parent / "next-auto-sessions"
+    (marks / f"{name}.planned").unlink(missing_ok=True)
+    # a lane's review (`planned.<lane folder>.<hash>`) lasts while its story is the current one or a waiting member
+    left = {c.get("issue") for c in (after.get("completed") or []) + (after.get("awaiting_merge") or [])} | {before}
+    keep = {str(n) for n in after.get("group") or [] if n not in left}
+    keep.add(str((after.get("current") or {}).get("issue")))
+    for marker in marks.glob(f"{name}.planned.*"):
+        if marker.name.removeprefix(f"{name}.planned.").split("-")[0] not in keep:
+            marker.unlink(missing_ok=True)
 
 
 def state_paths(state_dir: Path) -> tuple[Path, Path]:
@@ -685,6 +694,7 @@ def start(state_dir: Path, session: str,scope: dict[str, Any], items: list[dict[
     state["invoker"] = invoker  # the GitHub login: assignments are matched against it, not the session
     if existing and (existing.get("scope") or {}).get("fingerprint") == scope.get("fingerprint"):
         state["awaiting_merge"] = list(existing.get("awaiting_merge") or [])  # open PRs are not redone
+        state["group"] = list(existing.get("group") or [])  # members already built are taken first
     save_state(state_dir, state)
     action = choose_next_story(state, items, session)
     save_state(state_dir, state)
@@ -732,7 +742,8 @@ def choose_next_story(state: dict[str, Any], items: list[dict[str, Any]], invoke
         return {"status": "blocked", "action": "stop", "reason": "no dependency-ready story", "blocked": fail_closed}
     if state.get("status") == "awaiting_merge":
         state["status"] = "running"
-    pick = pick_ready(ready, invoker)
+    built = [r for r in ready if int(r["number"]) in state.get("group", [])]  # already built in parallel: finish first
+    pick = pick_ready(built, invoker) or pick_ready(ready, invoker)
     if pick is None:
         state["status"] = "blocked"
         state["blocked"].append({"issue": None, "reason": "ready stories are assigned to other people"})
@@ -756,6 +767,62 @@ def choose_next_story(state: dict[str, Any], items: list[dict[str, Any]], invoke
         "issue": number,
         "prompt": phase_prompt(state),
     }
+
+
+GROUP_LIMIT = 3
+GROUP_PHASES = {"qualify", "discover", "plan"}
+
+
+def plan_group(state: dict[str, Any], items: list[dict[str, Any]], scopes: dict[str, Any]) -> dict[str, Any]:
+    """Choose the stories to plan and build in parallel with the current one: ready now, not someone else's, with files
+    no other member writes, and inside the story budget. They are still verified and merged one at a time."""
+    import lanes
+
+    current = state.get("current") or {}
+    if state.get("status") != "running" or current.get("phase") not in GROUP_PHASES:
+        return {"verdict": "REFUSED", "reason": "a group is chosen before the current story is implemented"}
+
+    def files(number: int) -> list[str] | None:
+        entry = scopes.get(str(number))
+        scope = entry.get("files") if isinstance(entry, dict) else None
+        return None if lanes.bad_scope(scope) else scope
+
+    def refusals(number: int) -> list[str]:  # the same GO/NO-GO one story at a time passes before it is planned
+        payload = scopes[str(number)].get("qualify")
+        return qualify_auto(payload)["reasons"] if isinstance(payload, dict) else ["no 'qualify' payload"]
+
+    first = int(current["issue"])
+    if files(first) is None:
+        return {"verdict": "REFUSED", "reason": f"#{first} needs relative 'files' prefixes in the scope file"}
+    if refusals(first):
+        return {"verdict": "REFUSED", "reason": f"#{first} is not qualified: {'; '.join(refusals(first))}"}
+    bad = sorted(n for n in scopes if files(n) is None)
+    if bad:
+        return {"verdict": "REFUSED", "reason": f"unsafe or empty 'files' for {', '.join(bad)}"}
+    nodes = build_graph(items)
+    merged = {int(c["issue"]) for c in state.get("completed") or []}
+    parked = {int(a["issue"]) for a in state.get("awaiting_merge") or []}
+    scope = set(state["scope"]["issue_numbers"])
+    ready = [r for r in ready_issues(nodes, scope - parked, merged)[0] if int(r["number"]) != first]
+    budget = budget_int(state.get("budget") or {}, "max_stories", DEFAULT_MAX_STORIES) - len(merged) - len(parked)
+    unknown = sorted(n for n in parked if files(n) is None)
+    if unknown:  # a parked story still owns its lane and its files
+        return {"verdict": "REFUSED", "reason": f"the scope file needs 'files' for the stories awaiting merge: {unknown}"}
+    held = [path for n in parked for path in files(n)]
+    if lanes.overlaps(files(first), held):
+        return {"verdict": "REFUSED", "reason": f"#{first} shares files with a story awaiting merge: run it alone"}
+    group = [first]
+    while ready and len(group) < min(GROUP_LIMIT, budget):
+        pick = pick_ready(ready, state.get("invoker") or "auto")
+        if pick is None:
+            break
+        number = int(pick["number"])
+        ready = [r for r in ready if int(r["number"]) != number]
+        if (files(number) and not refusals(number) and not lanes.overlaps(files(number), held)
+                and not any(lanes.overlaps(files(number), files(other)) for other in group)):
+            group.append(number)
+    state["group"] = group
+    return {"verdict": "OK", "group": group}
 
 
 def phase_prompt(state: dict[str, Any]) -> str:
@@ -1215,6 +1282,51 @@ def selftest() -> int:
         check("positive-next-story-after-human-merge", (st["status"], (st.get("current") or {}).get("issue")), ("running", 11))
         check("positive-completed-records-pr", st["completed"][0]["pr"], 7)
 
+        # Parallel group: independent ready stories with their own files are built together, then taken one at a time
+        five = [{"number": n, "title": f"s{n}", "status": "todo", "wave": 5, "blocked_by": [20] if n == 23 else []}
+                for n in (20, 21, 22, 23, 24)]
+        files = {"20": {"files": ["api/"]}, "21": {"files": ["web/"]}, "22": {"files": ["api/x.py"]},
+                 "23": {"files": ["docs-site/"]}, "24": {"files": ["app/"]}}
+        wave5 = freeze_scope("wave", 5, five)
+        g_st = start(tdir / "group", session, wave5, five)["state"]
+        go = {"title": "t", "acceptance_criteria": ["the test exits 0"], "verify_cmd": "flutter analyze --no-pub",
+              "risk": "low", "author_association": "OWNER"}
+        for entry in files.values():
+            entry["qualify"] = go
+        outsider = {**files, "21": {**files["21"], "qualify": {**go, "author_association": "NONE"}},
+                    "24": {"files": ["app/"]}}
+        check("negative-group-leaves-out-unqualified", plan_group(g_st, five, outsider).get("group"), [20])
+        check("negative-group-needs-current-qualified",
+              plan_group(g_st, five, {**files, "20": {"files": ["api/"]}})["verdict"], "REFUSED")
+        held_st = dict(g_st, awaiting_merge=[{"issue": 22}])
+        held_files = {**files, "22": {"files": ["web/x/"], "qualify": go}}
+        check("negative-group-skips-files-held-by-parked", plan_group(held_st, five, held_files).get("group"), [20, 24])
+        check("negative-group-needs-parked-scope",
+              plan_group(held_st, five, {k: v for k, v in files.items() if k != "22"})["verdict"], "REFUSED")
+        grouped = plan_group(g_st, five, files)
+        check("positive-group-is-ready-and-disjoint", grouped.get("group"), [20, 21, 24])  # 22 shares, 23 waits
+        save_state(tdir / "group", g_st)
+        stopped = dict(g_st, status="blocked", blocked=[{"issue": 20, "reason": "x"}])
+        save_state(tdir / "again", stopped)
+        check("positive-restart-keeps-group", start(tdir / "again", session, wave5, five)["state"].get("group"), [20, 21, 24])
+        marks = tdir / "next-auto-sessions"
+        marks.mkdir(exist_ok=True)
+        for kind in ("planned", "planned.20-a.f0", "planned.21-b.f1", "planned.hand.f2"):
+            (marks / f"s9.{kind}").write_text("x")
+        expire_plan_review(tdir / "group", "s9", 20, {"current": {"issue": 21}, "group": [20, 21, 24]})
+        check("positive-story-change-expires-its-lane-review",
+              sorted(p.name for p in marks.glob("s9.*")), ["s9.planned.21-b.f1"])
+        g_st["current"]["phase"] = "ci"
+        nxt =advance(g_st, {"event": "phase_ok"}, five)["state"]["current"]["issue"]
+        check("positive-group-member-is-taken-next", nxt, 21)
+        check("negative-group-needs-current-scope", plan_group(g_st, five, {"24": {"files": ["app/"]}})["verdict"], "REFUSED")
+        check("negative-group-refuses-unsafe-scope", plan_group(g_st, five, {**files, "21": {"files": ["../x"]}})["verdict"], "REFUSED")
+        g2 = start(tdir / "group2", session, wave5, five, {"max_stories": 2})["state"]
+        check("negative-group-stays-inside-story-budget", plan_group(g2, five, files).get("group"), [20, 21])
+        late = start(tdir / "group3", session, wave5, five)["state"]
+        late["current"]["phase"] = "pr"
+        check("negative-group-only-before-implementation", plan_group(late, five, files)["verdict"], "REFUSED")
+
         # 13. Changed dependencies after a merge
         drifted = live_after + [{"number": 13, "title": "surprise", "status": "todo", "wave": 3, "blocked_by": []}]
         drift = check_scope(scope, drifted)
@@ -1409,6 +1521,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--scope-file", type=Path)
     parser.add_argument("--items", type=Path)
     parser.add_argument("--event", type=Path)
+    parser.add_argument("--group", type=Path, help="JSON {issue: {files: [...]}}: choose the stories to build in parallel")
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument("--invoker", default="auto")
     args, extra = parser.parse_known_args(argv)
@@ -1521,6 +1634,24 @@ def main(argv: list[str]) -> int:
         action = resume_action(state, items)
         print(json.dumps({"verdict": "OK", "action": action, "state": {"status": state.get("status"), "current": state.get("current")}}, indent=2, sort_keys=True, default=str))
         return 0 if action.get("status") != "blocked" else 1
+    if args.group:
+        lock = CoordinatorLock(state_dir, session or "auto", recover=args.recover)
+        locked = lock.acquire()
+        if locked["verdict"] != "OK":
+            print(json.dumps(locked, indent=2, sort_keys=True, default=str))
+            return 1
+        try:
+            state = load_state(state_dir)
+            if not state or items is None or (session and state.get("session_id") not in {None, session}):
+                print(json.dumps({"verdict": "REFUSED", "reason": "--group needs this session's run and --items"}))
+                return 1
+            result = plan_group(state, items, _read_json(args.group))
+            if result["verdict"] == "OK":
+                save_state(state_dir, state)
+            print(json.dumps(result, sort_keys=True))
+            return 0 if result["verdict"] == "OK" else 1
+        finally:
+            lock.release()
     if args.advance:
         if not args.event:
             print("ERROR: --event is required", file=sys.stderr)

@@ -330,7 +330,8 @@ def plain_create(cmd: str) -> bool:
     """One `gh pr create` and nothing else: no `cd`, branch switch, environment prefix or substitution in front of
     it, so the head it opens is the checkout whose evidence was read."""
     parts = split_commands(cmd.replace("\\\n", ""))
-    if len(parts) != 1 or substitutions(parts[0]):
+    # `'\''` is the shell's apostrophe inside single quotes: dropped so what follows it still reads as quoted
+    if len(parts) != 1 or substitutions(parts[0].replace("'\\''", "")):
         return False
     return parts[0].split()[:1] == ["gh"]
 
@@ -564,11 +565,11 @@ def reviews_elsewhere(root: Path, cwd: str) -> bool:
 
 class Unbound(Exception):
     """The command cannot be tied to one branch, worktree and revision. `tree` is set once the branch's worktree is
-    known; `blind` marks a git call that did not answer, where even the opt-in could not be read."""
+    known."""
 
-    def __init__(self, why: str, tree: Path | None = None, blind: bool = False):
+    def __init__(self, why: str, tree: Path | None = None):
         super().__init__(why)
-        self.tree, self.blind = tree, blind
+        self.tree = tree
 
 
 # The only flags the gate accepts, as (take a value, take none). Any other word cannot be judged, so it is refused.
@@ -648,7 +649,7 @@ def published_tree(root: Path, folder: Path, cmd: str) -> Path:
         try:
             done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=8)
         except (OSError, subprocess.TimeoutExpired) as exc:
-            raise Unbound(f"`git {args[0]}` did not answer ({type(exc).__name__})", tree, blind=True) from None
+            raise Unbound(f"`git {args[0]}` did not answer ({type(exc).__name__})", tree) from None
         if done.returncode != 0:
             raise Unbound(f"`git {args[0]}` failed", tree)
         return done.stdout.strip()
@@ -696,12 +697,21 @@ def published_tree(root: Path, folder: Path, cmd: str) -> Path:
     return tree
 
 
+def opted_in(tree: Path) -> bool:
+    """The tree's branch asked for blocking, or git could not say."""
+    try:
+        return rs.is_enabled(tree)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+        print(f"enforcement-kit: opt-in of {tree.name} not readable ({type(exc).__name__}); treated as on", file=sys.stderr)
+        return True
+
+
 def any_lane_opted_in(root: Path) -> bool:
     """Whether any checked-out branch asked for blocking: used when a command cannot be tied to one branch."""
     try:
         listed = rs.git("worktree", "list", "--porcelain", cwd=root).splitlines()
         trees = [Path(line.removeprefix("worktree ")) for line in listed if line.startswith("worktree ")]
-        return any(tree.is_dir() and rs.is_enabled(tree) for tree in trees)
+        return any(tree.is_dir() and opted_in(tree) for tree in trees)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         print(f"enforcement-kit: worktrees not readable ({type(exc).__name__}); treated as opted in", file=sys.stderr)
         return True
@@ -713,8 +723,8 @@ def on_bash(root: Path, payload: dict, here: Path | None = None) -> int:
     if git_writes(cmd) and rs.plan_pending(root, session):
         return deny_tool(PLAN_FIX)
     here = here or root
-    enabled = rs.is_enabled(root) or rs.is_enabled(here) or rs.is_auto(root, session)  # the opt-in is per branch
-    if (enabled or any(rs.is_enabled(tree) for tree in reviewed_trees(root, payload))) and state_tamper(root, cmd):
+    enabled = opted_in(root) or opted_in(here) or rs.is_auto(root, session)  # the opt-in is per branch
+    if (enabled or any(opted_in(tree) for tree in reviewed_trees(root, payload))) and state_tamper(root, cmd):
         return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                      "permissionDecisionReason": "Enforcement kit: .git/claude-state holds the review evidence; only review_state.py and the "
                                                  "kit's hooks write it. Use `review_state.py` (findings close/dismiss, stamp write, disable)."}})
@@ -736,12 +746,12 @@ def on_bash(root: Path, payload: dict, here: Path | None = None) -> int:
         tree, unbound = published_tree(root, Path(str(payload.get("cwd") or root)), cmd), ""
     except Unbound as exc:
         tree, unbound = exc.tree or here, str(exc)
-        # what cannot be read, or tied to a branch, is not taken as "not opted in"
-        enabled = enabled or exc.blind or (exc.tree is None and any_lane_opted_in(root))
+        # with no branch to ask, any checked-out branch's opt-in counts; a known branch answers for itself below
+        enabled = enabled or (exc.tree is None and any_lane_opted_in(root))
     except ValueError as exc:  # unbalanced quoting
         tree, unbound = here, str(exc)
         enabled = enabled or any_lane_opted_in(root)
-    enabled = enabled or rs.is_enabled(tree)  # a branch that opted in is gated from any folder
+    enabled = enabled or opted_in(tree)  # a branch that opted in is gated from any folder
     for name, modes in needs:
         try:
             status, why = rs.review_check(tree) if name == "review" else rs.stamp_check(tree, name, modes)
@@ -889,8 +899,8 @@ def on_agent(root: Path, payload: dict) -> int:
         return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
                      "Subagents first: with Agent Teams on, this `name` starts a teammate (much higher token cost, no "
                      "worktree of its own). Keep it only if you chose team work for direct collaboration."}})
-    # Inside a lane, that lane's findings decide; from the project checkout, every branch this session has reviewed.
-    # So lanes are reviewed independently, and leaving a lane does not drop what it still owes.
+    # Inside a lane: its findings and the project checkout's. From the project checkout: every branch this session has
+    # reviewed. So lanes are reviewed independently of each other, and leaving a lane does not drop what it owes.
     home = project_dir(root)
     trees = reviewed_trees(root, payload) if root.resolve() == home.resolve() else list(dict.fromkeys([root, home]))
     trees = [tree for tree in trees if rs.is_enabled(tree)]
@@ -1574,6 +1584,8 @@ def selftest() -> int:
         (lock / "security-x.md").unlink()
         ok(hook("gh pr create --head lane --title 'it'\\''s done' --body-file b.md") == {},
            "negative: the documented apostrophe form is literal text")
+        quoted = "gh pr create --head lane --title 'don'\\''t drop `x` or $(y)' --body-file b.md"
+        ok(hook(quoted) == {}, "negative: backticks after that apostrophe are still literal", hook(quoted))
         for command in ("gh pr merge -m 7", "gh pr merge -r 7"):
             out = hook(command, env={"FAKE_PR_BRANCH": "elsewhere"})
             ok(deny(out) and "elsewhere" in json.dumps(out), f"positive: `{command}` still asks GitHub about PR 7", out)
@@ -1594,6 +1606,18 @@ def selftest() -> int:
         out = run(root, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": create}, "cwd": str(root)},
                   {"PATH": f"{slow}{os.pathsep}{os.environ['PATH']}"})[1]
         ok(deny(out) and "did not answer" in json.dumps(out), "positive: a git timeout never opens an opted-in lane", out)
+        (rs.state_dir(lane) / "enabled").unlink()
+        out = run(root, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": create}, "cwd": str(root)},
+                  {"PATH": f"{slow}{os.pathsep}{os.environ['PATH']}"})[1]
+        ok(not deny(out) and "did not answer" in json.dumps(out), "negative: a slow git blocks no branch that never opted in", out)
+        (rs.state_dir(lane) / "enabled").write_text("t\n")
+        (slow / "git").write_text('#!/bin/sh\ncase "$*" in *abbrev-ref*) sleep 25;; esac\nexec ' + (shutil.which("git") or "git") + ' "$@"\n')
+        ok(opted_in(lane), "positive: a readable opt-in is read")
+        path, os.environ["PATH"] = os.environ["PATH"], f"{slow}{os.pathsep}{os.environ['PATH']}"
+        try:
+            ok(opted_in(lane), "positive: an opt-in git cannot read counts as on")
+        finally:
+            os.environ["PATH"] = path
         out = run(root, {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "gh pr create --fill"},
                          "cwd": str(root)})[1]
         ok(not deny(out), "negative: one opted-in lane does not turn blocking on for another branch", out)

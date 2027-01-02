@@ -213,7 +213,8 @@ git switch -c feature/<ticket>-initial-agent
 git add app/ tests/ deployment/ .github/ pyproject.toml uv.lock   # then check `git status`
 git commit -m "feat: initial agent implementation"
 git push -u origin HEAD
-gh pr create --fill          # run on its own: the enforcement kit cannot judge a chained create
+# run the next line on its own: the enforcement kit cannot judge a chained or commented create
+gh pr create --fill
 ```
 
 **Production approval is a human-only action.** The agent never approves a pending production deployment; it reports what is waiting and the human approves it:

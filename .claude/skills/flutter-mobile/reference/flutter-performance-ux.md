@@ -145,6 +145,10 @@ class PaginatedWorkouts extends _$PaginatedWorkouts {
 
 ### Image Optimization
 
+Ship WebP first (JPEG or PNG where it suits the asset better). Decode at display size (`cacheWidth` / `cacheHeight`), keep
+lists lazy, and keep placeholder and error states stable. Do not add an AVIF decoder or a new cache package without
+approval and tests on the minimum supported iOS and Android versions.
+
 ```dart
 // Always specify cacheWidth/cacheHeight for memory efficiency
 CachedNetworkImage(

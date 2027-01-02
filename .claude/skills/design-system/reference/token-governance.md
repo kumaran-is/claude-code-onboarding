@@ -40,11 +40,32 @@ Rules:
 | Decorative timeline (celebration, empty-state illustration) | Lottie (`lottie` / `lottie-web`) through ONE shared wrapper |
 | Interactive state machine driven by data or input | Rive through ONE shared wrapper |
 
-- Never install an animation runtime as a side effect of a task: adding Lottie or Rive is a dependency decision recorded in DESIGN.md Motion (native/CSS is the default). Gate rule `DS-ANIM` flags a runtime imported outside the shared library wrapper (a feature file named `*_animation*` is not a wrapper). Gate rule `DS-ANIM-DECISION` flags a `lottie`/`rive` dependency without a decision record in DESIGN.md Motion: naming the engine is not enough. One record per engine, in one paragraph or bullet: `<engine>: decision: adopt|reject; rationale: <why native/CSS is insufficient>; state source: <what drives it, or none>; reduced motion: <the substitute>`. `decision: reject` with the dependency still present fails.
+- Never install an animation runtime as a side effect of a task: adding Lottie, Rive, Flutter Animate, NG Motion, NGXUI (`@omnedia/*`), `three` or `ogl` is a dependency decision recorded in DESIGN.md Motion (native/CSS is the default). Gate rule `DS-ANIM` flags a runtime imported outside the shared library wrapper (a feature file named `*_animation*` is not a wrapper). Gate rule `DS-ANIM-DECISION` flags one of these dependencies (engine names `lottie`, `rive`, `flutter_animate`, `ng-motion`, `omnedia`, `threejs`, `ogl`) without a decision record in DESIGN.md Motion: naming the engine is not enough. One record per engine, in one paragraph or bullet: `<engine>: decision: adopt|reject; rationale: <why native/CSS is insufficient>; state source: <what drives it, or none>; reduced motion: <the substitute>`. `decision: reject` with the dependency still present fails.
 - Wrappers own lifecycle (pause off-screen/backgrounded), a static fallback, size budget and reduced motion.
 - Durations and curves are tokens on a fixed scale (≤ ~600 ms for standard UI motion); motion explains a state change, never decorates by default. Motion never delays acknowledgement of input or the canonical update, and a reduced-motion variant keeps meaning (a fade or an instant change, not nothing).
 - Colour pairs are tokens too: contrast is asserted on every text/background and focus/boundary pair in BOTH themes from the live token values (not a hand-kept list), including hover, disabled, error and overlay states; a brand colour that fails as text keeps its brand role and gets a separate accessible action token.
 - **Reduced motion is built in, not per screen:** Flutter `MediaQuery.disableAnimationsOf(context)` → `Duration.zero` (`AppMotion.of`); web `@media (prefers-reduced-motion: reduce)` disables transitions/keyframes and the skeleton shimmer. Test it once per wrapper. Library animations that are not CSS animations escape both the media query and `document.getAnimations()`: daisyUI 5 `loading` spinners animate through SMIL inside `mask-image` and keep spinning under reduced motion. The global stylesheet templates (`angular-spa/reference/daisyui-v5-components.md`, hybrid in `ui-mode-selection.md` §6) turn `.loading` into a static dot under reduced motion (verified: hybrid Playwright reduced-motion test red before, green after, control still animates); gate rule `DS-REDUCED-MOTION` fails an app that uses `loading-*` indicators without that override or a per-element `motion-reduce:hidden`. Browser tests also check computed `mask-image` for `<animate`, not only `document.getAnimations()`.
+
+## 3b. Technology selection (screen or component)
+
+Take the first step that meets the need. The project's `DESIGN.md` wins over this list.
+
+1. **Nothing new.** No widget, no motion. Content and feedback never wait for decoration.
+2. **An existing shared component or token.**
+3. **A platform control:** Material 3 on Flutter; semantic HTML with the UI mode's component kit on the web.
+4. **Native motion:** Flutter implicit, then explicit animations; CSS transitions, keyframes and `animate.enter` on the web.
+5. **A library `DESIGN.md` already approves.**
+6. **A candidate library,** only with a `DESIGN.md` record and an owner-approved plan, after the checklist below.
+
+| Screen or component | Usual choice |
+|---|---|
+| Shell, navigation, lists, cards, forms, dialogs | Steps 2–3 |
+| Content imagery | The shared image component (web: `web-performance-optimization`; Flutter: `flutter-performance-ux.md`) |
+| Decorative sequence (splash, empty state, celebration) | Lottie, if native motion is not enough |
+| Data- or input-driven multi-state graphic | Rive, if native motion is not enough |
+| Rich web visual effect | CSS first; NGXUI or WebGL only if approved, with a static fallback |
+
+**Candidate checklist** (answers go in the plan that adds the dependency or copies source): license MIT, Apache 2.0, BSD or ISC for package and assets (`ogl` is published as Unlicense, so it needs a recorded exception); supports the pinned Angular or Flutter version; maintained; size and low-end frame cost known; no unexpected network calls; reduced-motion fallback and accessible alternative; copied source carries its URL, commit and license.
 
 ## 4. Enforcement map
 

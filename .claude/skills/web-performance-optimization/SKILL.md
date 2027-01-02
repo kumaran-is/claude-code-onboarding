@@ -73,7 +73,7 @@ Focus on highest-impact Angular improvements first:
 1. **Critical rendering path** — `NgOptimizedImage` with `priority` on LCP image, `<link rel="preload">` for fonts
 2. **Bundle size** — lazy routes (`loadComponent`/`loadChildren`), `@defer` for below-fold components
 3. **Runtime rendering** — OnPush (the Angular 22 default) + signals on all components; remove any explicit override back to eager change detection
-4. **Image pipeline** — convert to AVIF/WebP, serve responsive srcsets via `NgOptimizedImage`
+4. **Image pipeline** — AVIF first with a WebP fallback (SVG for vectors). With an approved image CDN or loader that negotiates formats: `ngSrc`. Without one: `<picture>` with an AVIF `<source>` and a WebP `<img>` with `srcset`, `sizes`, `width`, `height`, plus `fetchpriority="high"` on the LCP image and `loading="lazy"` offscreen (`NgOptimizedImage` does not work inside `<picture>`)
 5. **SSR double-fetch** — `provideClientHydration()` reuses server HttpClient responses; no manual TransferState for HttpClient
 
 ### Step 4: Implement Optimizations
@@ -109,7 +109,7 @@ Apply improvements in priority order — measure after each step.
 - **Signals for State** — use `signal()` and `computed()` instead of `BehaviorSubject` + `async` pipe
 - **Lazy Routes** — use `loadComponent`/`loadChildren` for every feature — nothing should be eagerly imported in `app.routes.ts`
 - **@defer for Below-Fold** — any component not visible on first paint belongs in an `@defer (on viewport)` block
-- **NgOptimizedImage** — replace every `<img>` in Angular templates with `ngSrc`; never bypass it
+- **NgOptimizedImage** — use `ngSrc` for static images; the exception is the `<picture>` format fallback above
 - **Build Budgets** — set `maximumWarning: 500kb` / `maximumError: 1mb` in `angular.json` so CI fails before a bloated build ships
 - **Preload Critical Resources** — `<link rel="preload">` for critical fonts; `priority` attribute on LCP image
 - **Hydration cache in SSR** — `provideClientHydration()` transfers HttpClient GET/HEAD responses automatically; use `TransferState` only for non-HttpClient data

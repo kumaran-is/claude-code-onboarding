@@ -26,7 +26,7 @@ Single entry point for design-system enforcement across Flutter, Angular and Rea
 | Startup idea → Stitch → DESIGN.md → prototype → production | `startup-design-to-code` skill, `/startup-design` (never skip to `/scaffold-*`) |
 | ANY UI task: find and read the project's DESIGN.md (precedence, gaps, missing file, exceptions, upgrades) | `reference/design-md-governance.md` |
 | Shared components (tier, smart/dumb, slots, tone mapping) | `reference/atomic-decision-tree.md` |
-| Tokens, icons, motion engines, contrast pairs | `reference/token-governance.md` |
+| Tokens, icons, motion engines, contrast pairs, which technology for a screen or component | `reference/token-governance.md` |
 | Hard policy per stack, hookify rules, UI gate, scope | `reference/enforcement-and-scope.md` |
 | Async states, forms, lists, navigation, toasts | `reference/interaction-contracts.md` (§6b states, §6c refresh, §6d pagination/retry/realtime/lifecycle) |
 | Hierarchy, density, type, copy, onboarding, platform UX (UIUX-01–40) | `reference/ux-principles-core.md` |

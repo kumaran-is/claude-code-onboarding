@@ -66,6 +66,14 @@ The table applies once a runtime is justified: checkmarks, skeletons and simple 
 
 ---
 
+## Optional candidates
+
+Never defaults; selection order and checklist: `design-system/reference/token-governance.md` §3b. Facts from January 2027.
+
+- **Flutter Animate** (`flutter_animate` 4.5.2): declarative effects; last release November 2024. Wrap it like any runtime.
+- **FlutterFX** (`flutterfx/flutterfx_widgets`): copy-paste widgets. GitHub detects no license at the repository root, so
+  copy only from a folder that carries its own license file, and keep the source header.
+
 ## Package Versions
 
 ```yaml

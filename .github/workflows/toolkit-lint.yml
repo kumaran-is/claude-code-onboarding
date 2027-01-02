@@ -7,7 +7,7 @@ name: Toolkit Lint
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, edited]  # edited: a retargeted pull request is scanned again
   workflow_dispatch:
 
 permissions:

@@ -93,7 +93,7 @@ detect_secrets() { # [parent commit]: no arguments scans what is staged, two sca
     local parent="${1:-}" commit="${2:-}" where="staged files" show=":"
     local list=(git diff --cached)
     if [[ -n "$commit" ]]; then list=(git diff "$parent" "$commit"); show="$commit:"; where="commit ${commit:0:12}"; fi
-    list+=(--name-only -z --no-renames --ignore-submodules=all --diff-filter=ACM)
+    list+=(--name-only -z --no-renames --ignore-submodules=all --diff-filter=ACMT)
     "${list[@]}" >/dev/null || { echo "pre-commit: BLOCKED: git could not list the ${where}" >&2; exit 1; }
 
     local found=0
@@ -245,6 +245,9 @@ selftest() {
         git rm -qf c.py && "${g[@]}" commit -qm remove)
     range_case 1 "a secret added then removed is still found" base
     range_case 1 "an unknown base blocks" no-such-commit
+    (cd "$tmp/r" && ln -s a.py link.py && git add link.py && "${g[@]}" commit -qm link && git tag linked &&
+        rm link.py && echo "k = '$aws'" > link.py && git add link.py && "${g[@]}" commit -qm retype)
+    range_case 1 "a link replaced by a file with a secret is found" linked
     [[ $fail -eq 0 ]] && echo "selftest PASS" || echo "selftest FAIL"
     return $fail
 }

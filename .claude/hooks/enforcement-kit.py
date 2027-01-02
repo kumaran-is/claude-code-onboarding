@@ -1005,9 +1005,11 @@ def on_agent(root: Path, payload: dict) -> int:
         if is_reviewer(root, target):
             return deny_tool(f"Dispatch {target} without `name`: with Agent Teams on, a named agent is a teammate, so it "
                              "has no isolation and its review may not be recorded.")
-        return emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
-                     "Subagents first: with Agent Teams on, this `name` starts a teammate (much higher token cost, no "
-                     "worktree of its own). Keep it only if you chose team work for direct collaboration."}})
+        if not str(tool_input.get("description") or "").lower().startswith("team:"):  # a teammate only on purpose
+            return deny_tool("Subagents first: with Agent Teams on, this `name` would start a teammate (much higher token "
+                             "cost, no worktree of its own). Drop `name` for a subagent. Only if the workers must talk to "
+                             "each other or share a task list, tell the user why and start `description` with `team:`.")
+        return 0
     # Inside a lane: its findings and the project checkout's. From the project checkout: every branch this session has
     # reviewed. So lanes are reviewed independently of each other, and leaving a lane does not drop what it owes.
     home = project_dir(root)
@@ -1460,7 +1462,11 @@ def selftest() -> int:
         rc, out = run(root, spawn(subagent_type="x-reviewer", name="rev"), teams)
         ok(deny(out) and "teammate" in json.dumps(out), "positive: a named reviewer would be a teammate: denied", out)
         rc, out = run(root, spawn(subagent_type="builder", name="b1"), teams)
-        ok(not deny(out) and "teammate" in json.dumps(out), "positive: any other named spawn is flagged, not blocked", out)
+        ok(deny(out) and "team:" in json.dumps(out), "positive: any other named spawn is denied unless it declares a team", out)
+        rc, out = run(root, spawn(subagent_type="builder", name="b1", description="Team: api contract"), teams)
+        ok(out == {}, "negative: a declared teammate is allowed", out)
+        rc, out = run(root, spawn(subagent_type="x-reviewer", name="rev", description="team: review"), teams)
+        ok(deny(out), "positive: a reviewer is never a teammate, declared or not", out)
         for quiet in (spawn(subagent_type="builder"), spawn(subagent_type="builder", name="b1", isolation="worktree"),
                       spawn(subagent_type="fork", name="f")):
             rc, out = run(root, quiet, teams)

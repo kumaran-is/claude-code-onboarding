@@ -19,7 +19,7 @@ metadata:
 
 # Parallel Agents Orchestration
 
-Orchestration guide for coordinating multiple specialized agents through Claude Code's native Agent tool. Keeps all orchestration within Claude's control using the built-in Agent tool and TeamCreate.
+Orchestration guide for coordinating multiple specialized agents through Claude Code's native Agent tool. Keeps all orchestration within Claude's control using the built-in Agent tool.
 
 ---
 
@@ -94,7 +94,7 @@ Load `references/workspace-agent-catalog.md` for full descriptions. Quick refere
 
 ## Orchestration Patterns
 
-`TeamCreate` is not offered in every session; without it dispatch plain sub-agents in parallel.
+Dispatch plain subagents in parallel (no `name`). Teammates are the exception: see `subagent-driven-development`.
 
 Load `references/orchestration-patterns.md` for full pattern details.
 
@@ -187,4 +187,4 @@ After all agents complete:
 
 ## Knowledge Reference
 
-Agent orchestration, multi-agent coordination, parallel dispatch, reviewer agents, synthesis protocol, pre-deploy gate, Claude Code Agent tool, TeamCreate, context passing
+Agent orchestration, multi-agent coordination, parallel dispatch, reviewer agents, synthesis protocol, pre-deploy gate, Claude Code Agent tool, teammates, context passing

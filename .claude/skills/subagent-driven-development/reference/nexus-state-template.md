@@ -1,6 +1,6 @@
 # NEXUS Orchestration and State Template
 
-Run `/design-architecture`, `/design-database`, `/plan-review`, `/audit-security`, `/security-sast` and `/security-dependencies` with the Skill tool; `/security-hardening` is manual-only (ask the user to type it). `TaskList` / `TeamCreate` apply only where the session offers them.
+Run `/design-architecture`, `/design-database`, `/plan-review`, `/audit-security`, `/security-sast` and `/security-dependencies` with the Skill tool; `/security-hardening` is manual-only (ask the user to type it). `TaskList` applies only where the session offers it.
 
 NEXUS coordinates a feature that is too large for one SDD run: 10+ tasks, several domains (backend, frontend/mobile, infra, security) and several sessions. It chains six gated phases; Phase 4 runs one SDD pipeline per PR slice. A state file at `docs/nexus-state/<feature>.md` (template below) carries context between sessions.
 
@@ -35,7 +35,7 @@ Never ship a 10+ task feature as one PR. Each slice gets its own SDD run and its
 | 3 Frontend / mobile | UI, state management, integration tests | Slice 2 merged |
 | 4 Integrations + E2E | Third-party integrations, E2E suite, observability | Slice 3 merged |
 
-Slices 2-4 may run in parallel only when they share no dependency; coordinate with TaskList (and TeamCreate for parallel teams).
+Slices 2-4 may run in parallel only when they share no dependency; coordinate with TaskList (named teammates only when slices must talk to each other).
 
 ## Session Resume
 

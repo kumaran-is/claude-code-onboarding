@@ -2,7 +2,7 @@
 name: subagent-driven-development
 description: "Execute a docs/plans/ plan of 3+ tasks with implementer and reviewer subagents."
 metadata:
-  triggers: subagent, SDD pipeline, multi-agent, agent teams, parallel agents, plan-driven implementation, TeamCreate
+  triggers: subagent, SDD pipeline, multi-agent, agent teams, parallel agents, plan-driven implementation, teammates
   related-skills: plan-mode-review, writing-skills, test-driven-development
   domain: workflow
   role: architect
@@ -20,9 +20,9 @@ metadata:
 Turns an approved plan into working, reviewed code using a 3-role pipeline:
 **Implementer → Spec Reviewer → Quality Reviewer**.
 
-Works in two dispatch modes: subagent (Agent tool, the default) and team (TeamCreate, on demand).
+Works in two dispatch modes: subagent (Agent tool, the default) and team (named teammates, on demand).
 
-**Capabilities vary by session.** `TaskCreate` / `TaskUpdate` / `TaskList` and `TeamCreate` / `TeamDelete` may not be offered. No team tool → use subagent mode. No task tool → the execution ledger is the task list. Never report a step done through a tool that does not exist.
+**Capabilities vary by session.** `TaskCreate` / `TaskUpdate` / `TaskList` may not be offered, and teammates exist only where Agent Teams is enabled in an interactive session. No teams → use subagent mode. No task tool → the execution ledger is the task list. Never report a step done through a tool that does not exist.
 
 ---
 
@@ -37,7 +37,7 @@ Mode selection:
 | Condition | Use |
 |-----------|-----|
 | Any task count, including tech-specific implementer agents (dispatched as subagents, without `name`) | **Subagent mode** (default) |
-| Tasks need workers to coordinate directly (shared contract still moving, competing hypotheses), and the developer chooses it | **Team mode** |
+| Tasks need workers to coordinate directly (shared contract still moving, competing hypotheses); you decide and say why | **Team mode** |
 
 Present to the developer at start:
 ```
@@ -246,17 +246,18 @@ Implementers run in parallel only with non-overlapping files, each in its own wo
 
 ## Team Mode Dispatch
 
-Use only when workers must coordinate directly and the developer chose it (see the mode table above).
+Use only when workers must coordinate directly (see the mode table above).
 
 ### Setup
 
 ```
-1. TeamCreate — name the team after the feature (e.g., "auth-service")
-2. Spawn agents:
+1. Tell the user why a team is needed (the session's one team needs no setup)
+2. Spawn teammates, each with a `name` and a `description` starting with `team:`:
    - implementer: subagent_type = tech-specific developer agent
      (java-spring-api | nestjs-api | python-dev | agentic-ai-dev | angular-spa | flutter-mobile)
    - spec-reviewer: subagent_type = general-purpose (model: opus)
-   - quality-reviewer: subagent_type = from routing table above (agent `model: opus`)
+   The quality-reviewer (from the routing table above, agent `model: opus`) is never a teammate: dispatch it as a plain
+   subagent with no `name`. The hook refuses a named reviewer.
 3. Assign tasks via TaskUpdate (owner field) + SendMessage with full task context
 ```
 
@@ -265,9 +266,9 @@ Use only when workers must coordinate directly and the developer chose it (see t
 - Use `TaskList` to track progress across all tasks
 - Assign tasks to implementer one at a time (pipeline is sequential per task)
 - After implementer completes → SendMessage to spec-reviewer with task spec + output
-- After spec-reviewer approves → SendMessage to quality-reviewer with changed files
+- After spec-reviewer approves → dispatch the quality-reviewer subagent with the changed files
 - After quality-reviewer approves → mark TaskUpdate: completed → assign next task
-- When all tasks complete → SendMessage shutdown_request to all agents → TeamDelete
+- When all tasks complete → ask each teammate to shut down (no team to delete)
 
 ### Message format to teammates
 

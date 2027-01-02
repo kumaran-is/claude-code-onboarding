@@ -111,17 +111,12 @@ def detect_sycophancy_markers(messages: list[str]) -> bool:
 
 ## Failure 6: Team Shutdown Neglect (Claude Code Specific)
 
-**What happens:** Agent teams created via `TeamCreate` are never shut down. Idle teammates accumulate, consuming resources.
+**What happens:** Teammates are never shut down. Idle teammates accumulate, consuming resources.
 
-**Signals:** `TaskList` shows teams in "idle" state long after work completed; costs increase without corresponding output.
+**Signals:** teammates stay idle long after the work completed; costs increase without corresponding output.
 
-**Mitigation (mandatory for every TeamCreate session):**
-```python
-# ALWAYS at end of Agent Team session:
-for teammate in team.members:
-    SendMessage(team_id=team.id, to=teammate, message="shutdown_request")
-TeamDelete(team_id=team.id)
-```
+**Mitigation (mandatory for every team):** when the work is done, ask each teammate by name to shut down. A session has
+one implicit team, so there is no team to delete.
 
 **See:** `subagent-driven-development` skill for full team lifecycle management.
 
@@ -136,4 +131,4 @@ TeamDelete(team_id=team.id)
 | Divergence | Swarm | HIGH | Convergence checks + TTL limits |
 | Error propagation | All | HIGH | Output validation before passing downstream |
 | Sycophancy | All | MEDIUM | Debate protocol + independent sampling |
-| Team shutdown neglect | Claude Code | MEDIUM | Always send shutdown_request + TeamDelete |
+| Team shutdown neglect | Claude Code | MEDIUM | Ask each teammate to shut down |

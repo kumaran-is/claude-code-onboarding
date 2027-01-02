@@ -210,13 +210,13 @@ Sub-agents (via the Agent tool or Agent Teams) are powerful but have blind spots
 
 **Default:** Do it yourself. Sub-agents add coordination overhead — only use when parallelism or specialization justifies it.
 
-**Subagents first, teams on demand.** With Agent Teams enabled, an Agent call that passes `name` (and neither `isolation` nor a fork) starts a teammate in an interactive session: it gets no worktree, and Claude Code documents about 7x the tokens for teammates in plan mode. Leave `name` out unless you chose team work.
+**Subagents first, teams on demand.** With Agent Teams enabled, an Agent call that passes `name` (and neither `isolation` nor a fork) starts a teammate in an interactive session: it gets no worktree, and Claude Code documents about 7x the tokens for teammates in plan mode. Leave `name` out. You choose the mode, no setting or restart needed: for team work say why, name the teammates and start each `description` with `team:` (the hook refuses a named spawn without it, and always for reviewers). Teammates share one checkout, so parallel writers stay subagents with `isolation: "worktree"`.
 
 ### Mandatory Pre-Dispatch Checklist
 
-Team and task tools (`TeamCreate`, `TeamDelete`, `TaskList`, `TaskUpdate`) are not offered in every session; without them use plain sub-agents and the plan checklist.
+A session has one implicit team: there is nothing to create or delete. Task tools (`TaskList`, `TaskUpdate`) are not offered in every session; without them use plain sub-agents and the plan checklist.
 
-Before dispatching ANY agent (Agent tool or TeamCreate):
+Before dispatching ANY agent:
 
 1. **Plan-driven implementation → load `subagent-driven-development` first.** It defines the Implementer -> Spec Reviewer -> Quality Reviewer pipeline; skipping it skips review stages. A single reviewer or research dispatch does not need it.
 2. **Pass explicit context.** A subagent starts in a fresh context: it never receives the conversation history or tool results. Custom and general-purpose subagents load the `CLAUDE.md` hierarchy (which includes `.claude/rules/`, so `lessons.md` too) unless their definition sets `omitClaudeMd`; the built-in Explore and Plan subagents do not. For the Agent tool: include the task, file paths and decisions in the `prompt` param (and any rules an Explore/Plan agent needs). For Teams: include in the initial `SendMessage` body.
@@ -225,12 +225,12 @@ Before dispatching ANY agent (Agent tool or TeamCreate):
 
 ### Mode-Specific Rules
 
-| Concern | Task Tool (sub-agent) | Agent Teams (TeamCreate) |
+| Concern | Subagent | Teammate |
 |---------|----------------------|--------------------------|
 | Context delivery | `prompt` parameter | `SendMessage` body — never say "read the plan" |
 | Coordination | You manage sequentially | Shared `TaskList` + `SendMessage` between teammates |
 | Task assignment | One task per dispatch | `TaskUpdate` with `owner` field |
-| Shutdown | Agent returns automatically | You MUST send `shutdown_request` to each teammate, then `TeamDelete` |
+| Shutdown | Agent returns automatically | Ask each teammate to shut down; the team is cleaned up when the session ends |
 | Idle teammates | N/A | Normal — idle means waiting for input, not broken. Send a message to wake them |
 
 ### Limitations (Both Modes)

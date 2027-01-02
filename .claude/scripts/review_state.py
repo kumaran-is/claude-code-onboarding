@@ -33,7 +33,9 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fnmatch
 import hashlib
+import io
 import json
 import os
 import re
@@ -378,11 +380,74 @@ REVIEW_FIX = ("dispatch the stack's reviewer agents on the current tree (/review
               "finding; the SubagentStop hook records their reports. This evidence cannot be written by hand")
 
 
+# A path can show that a change is inert, never that code is safe: everything else goes to the security reviewer.
+INERT_SUFFIXES = (".css", ".scss", ".less", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".svg.png", ".woff",
+                  ".woff2", ".ttf", ".arb")
+DOC_SUFFIXES = (".md", ".txt", ".rst", ".adoc")
+PRESENTATIONAL = re.compile(r"(^|/)(components|widgets|atoms|molecules)/.*\.(tsx|jsx|dart)$")
+INSTRUCTIONS = re.compile(r"(^|/)(prompts?|agents|skills|commands|rules|hooks|\.claude)/|(^|/)(claude|agents)\.md$")
+
+
+def security_reason(path: str) -> str:
+    """Why a change to `path` needs the security reviewer; "" when the path gives no reason."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from merge_policy import MANUAL_NAMES, SENSITIVE, TEST_PATH
+
+    low = path.casefold()
+    name = low.rsplit("/", 1)[-1]
+    if name.endswith(DOC_SUFFIXES) and (INSTRUCTIONS.search(low) or "prompt" in low or name == "gemini.md"):
+        return "instructions an agent or model follows"
+    if "requirements" in low.split("/")[:-1]:
+        return "dependency list"
+    if name in ("readme.md", "changelog.md") or (low.startswith("docs/") and name.endswith(DOC_SUFFIXES)):
+        return ""
+    if any(part.startswith((".github", ".gitlab", ".circleci", ".env", ".npmrc", ".pypirc", ".mcp", ".cursor", ".husky"))
+           for part in low.split("/")):
+        return "tool, pipeline or environment configuration"
+    if any(fnmatch.fnmatchcase(name, pattern) for pattern in MANUAL_NAMES):
+        return "dependency, build or gate configuration"
+    if name.endswith(INERT_SUFFIXES) or name in (".gitignore", ".editorconfig", "license"):
+        return ""
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", path).casefold()
+    found = next((why for why, pattern in SENSITIVE if pattern.search(low) or pattern.search(words)), "")
+    if found:
+        return found
+    if TEST_PATH.search(path) or (PRESENTATIONAL.search(low) and not re.search(r"html|markdown|frame|webview", low)):
+        return ""
+    return "source or unknown file"
+
+
+def security_review_reasons(root: Path) -> list[str]:
+    """Why this branch needs a security-reviewer report; [] when no changed path gives a reason. Unknown -> required."""
+    names = changed_names(root)
+    if names is None:
+        return ["what changed cannot be read"]
+    found = [f"{n}: {why}" for n in sorted(names) if (why := security_reason(n))]
+    if names and not found:  # the selector's own security audit covers unknown impact, which no path list knows
+        try:
+            impact = impact_module()
+            gates = impact.select(root, impact.stage_files(root, None, "frozen"), "frozen")["gates"]
+            found = [f"impact selection asks for `{g}`" for g in gates if g.startswith("security audit")]
+        except Exception as exc:  # noqa: BLE001 - any failure to select means the impact is unknown
+            found = [f"impact cannot be selected ({type(exc).__name__})"]
+    return (["enforcement files changed"] if enforcement_changed(root) else []) + found
+
+
 def enforcement_changed(root: Path) -> bool:
     """True when the branch or working tree touches a non-routine control-plane file (hooks, gates, settings, rules)."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import lifecycle
     from control_plane_paths import is_control_plane, is_routine
+
+    names = changed_names(root)
+    if names is None:
+        return True  # what changed is unknown: require the security review
+    return any(is_control_plane(n, str(root)) and not is_routine(n, str(root)) for n in names)
+
+
+def changed_names(root: Path) -> set[str] | None:
+    """Files the branch and working tree change against the merge target; None when that cannot be told."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lifecycle
 
     names: set[str] = set()
     try:
@@ -403,14 +468,13 @@ def enforcement_changed(root: Path) -> bool:
             if base:
                 queries.append(("diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"))
             elif remotes:
-                return True
+                return None
         for args in queries:
             names.update(git(*args, cwd=root).split("\0"))
     except (RuntimeError, OSError, ValueError, AttributeError, subprocess.TimeoutExpired, lifecycle.Refused):
-        return True  # what changed is unknown: require the security review
+        return None
     skip = (".claude/state/", "docs/approvals/")  # same exclusions as fingerprint: a saved Lock is not a change to review
-    return any(is_control_plane(n, str(root)) and not is_routine(n, str(root))
-               for n in names if n and not n.startswith(skip))
+    return {n for n in names if n and not n.startswith(skip)}
 
 
 def review_check(root: Path) -> tuple[str, str]:
@@ -427,8 +491,8 @@ def review_check(root: Path) -> tuple[str, str]:
         return "UNKNOWN", f"unreadable review ledger ({type(exc).__name__}); re-run the reviewers. {REVIEW_FIX}"
     if not latest:
         return "MISSING", "no reviewer report has been recorded on this branch"
-    if "security-reviewer" not in latest and enforcement_changed(root):
-        return "MISSING", f"enforcement files changed: a security-reviewer report is required. {REVIEW_FIX}"
+    if "security-reviewer" not in latest and (needed := security_review_reasons(root)):
+        return "MISSING", f"a security-reviewer report is required ({'; '.join(needed[:3])}). {REVIEW_FIX}"
     try:
         current = fingerprint(root)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
@@ -462,7 +526,8 @@ def review_coverage(root: Path, files: list[str]) -> list[str]:
     return holds if files else [*holds, "no changed file to cover"]
 
 
-def stamp_write(root: Path, name: str, note: str = "", mode: str = "", exit_code: int = 0) -> dict:
+def stamp_write(root: Path, name: str, note: str = "", mode: str = "", exit_code: int = 0,
+                extra: dict | None = None) -> dict:
     if name == "review":
         raise ValueError("'review' evidence comes only from recorded reviewer reports; " + REVIEW_FIX)
     if int(exit_code) != 0:
@@ -470,6 +535,8 @@ def stamp_write(root: Path, name: str, note: str = "", mode: str = "", exit_code
             "stamp write refuses non-zero --exit-code; a FAIL is not PASS evidence "
             "(model-written PASS claims are not a substitute for the runner)"
         )
+    if name not in STAMP_NAMES:  # a name is a file name: `./verify` or `Verify` would write the same record
+        raise ValueError(f"unknown stamp name; one of: {', '.join(STAMP_NAMES)}")
     if name == "lessons" and not re.search(r"no new lesson|\d+ routed", note, re.IGNORECASE):
         raise ValueError("a 'lessons' stamp records the outcome: --note \"<N> routed\" or \"no new lesson\"")
     d = state_dir(root) / "stamps"
@@ -483,6 +550,7 @@ def stamp_write(root: Path, name: str, note: str = "", mode: str = "", exit_code
         "note": note,
         "mode": mode,
         "exit_code": 0,
+        **(extra or {}),
     }
     fd, tmp = tempfile.mkstemp(dir=d)
     with os.fdopen(fd, "w") as fh:
@@ -511,6 +579,14 @@ def stamp_check(root: Path, name: str, modes: tuple[str, ...] = ()) -> tuple[str
         return "UNKNOWN", f"cannot fingerprint the tree: {exc}"
     if current != tree:
         return "CHANGED", f"files changed since '{name}' passed"
+    gates = rec.get("gates")
+    if name == "verify" and rec.get("mode") == "pre-pr" and not (
+            rec.get("name") == name and isinstance(gates, list) and gates
+            and all(isinstance(g, dict) and g.get("status") == "PASS" for g in gates)):
+        return "INSUFFICIENT", "'verify' has no record of gates that ran: use `review_state.py run --mode pre-pr`"
+    recorded = rec.get("tools")
+    if recorded and ("unavailable" in recorded.values() or tool_versions(set(recorded), root) != recorded):
+        return "CHANGED", f"tool versions changed since '{name}' passed"
     age_h = (time.time() - at) / 3600
     if age_h > float(os.environ.get("REVIEW_STAMP_MAX_AGE_HOURS", "72")):
         return "EXPIRED", f"'{name}' passed {age_h:.0f}h ago"
@@ -595,6 +671,373 @@ def collect_history(
 
 
 # ── CLI ──────────────────────────────────────────────────────────────────────────────────────────
+# ── gate runner: `verify` evidence comes from commands this script ran itself ───────────────────────
+
+RECIPES = {  # the scripted gates stay in the documents that explain them; this runs those blocks
+    "flutter": ("commands/verify.md", "<<'FLUTTER_GATE'"),
+    "web": ("skills/verification-before-completion/reference/verify-web-gate.md", "<<'WEB_GATE'"),
+    "node": ("skills/verification-before-completion/reference/verify-node-gate.md", "<<'NODE_GATE'"),
+    "parity": ("commands/verify.md", "# Parity gate:"),
+}
+# Every gate the selector names needs a step that `covers` it, or it is BLOCKED. These are reviewer evidence instead.
+BY_REVIEW = ("instruction review", "security audit")
+STAMP_NAMES = ("verify", "lessons", "ui-web", "ui-mobile")
+GATES_RAN = {"gates": [{"gate": "fixture", "exit": 0, "status": "PASS"}]}  # selftests of the callers of a stamp
+VERSIONED = {"uv", "node", "npm", "java", "flutter", "dart", "actionlint", "docker", "terraform"}
+
+
+def impact_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("impact", Path(__file__).resolve().parent / "check-verify-impact.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def recipe_body(block: str) -> str:
+    """The script inside a `bash <<'NAME'` block: run from a file, so no child can read the rest of it from stdin."""
+    found = re.search(r"(?ms)^[^\n]*bash <<'(\w+)'\n(.*?)^\1$", block)
+    return found.group(2) if found else block
+
+
+def recipe(name: str) -> str:
+    rel, marker = RECIPES[name]
+    text = (Path(__file__).resolve().parent.parent / rel).read_text(encoding="utf-8")
+    block = next((b for b in re.findall(r"(?ms)^```bash\n(.*?)^```", text) if marker in b), "")
+    if not block:
+        raise ValueError(f"{rel} has no `{marker}` block")
+    return block
+
+
+def tool_versions(names: set[str], root: Path | None = None) -> dict[str, str]:
+    out = {}
+    for name in sorted(names):
+        try:
+            done = subprocess.run([name, "--version"], capture_output=True, text=True, timeout=GIT_BUDGET_S, cwd=root)
+            out[name] = (done.stdout or done.stderr).strip().splitlines()[0] if done.returncode == 0 else "unavailable"
+        except (OSError, IndexError, subprocess.TimeoutExpired):
+            out[name] = "unavailable"
+    return out
+
+
+def plan_steps(root: Path, impact_result: dict, mode: str, work: Path, kept) -> tuple[list[dict], list[str]]:
+    """The commands for the selected gates, cheap ones first, and the reasons anything selected cannot run."""
+    kit = Path(__file__).resolve().parent.parent
+    gates, stacks, files = impact_result["gates"], set(impact_result["stacks"]), impact_result["files"]
+    steps: list[dict] = []
+    blocked: list[str] = []
+
+    def add(label: str, argv: list[str], cwd: Path = root, uses: tuple[str, ...] = (), junit: Path | None = None,
+            covers: tuple[str, ...] = (), verdict: str = "", ok: tuple[int, ...] = (0,), stack: bool = True):
+        steps.append({"label": label, "argv": argv, "cwd": cwd, "junit": junit, "covers": covers, "verdict": verdict,
+                      "ok": ok, "stack": stack, "uses": set(uses) | ({argv[0]} & VERSIONED)})
+
+    def script(label: str, rel: str, *args: str, covers: tuple[str, ...] = (), ok: tuple[int, ...] = (0,),
+               stack: bool = False) -> None:
+        if not (kit / rel).is_file():
+            blocked.append(f"{label}: {rel} is missing from the kit")
+            return
+        runner = [sys.executable] if rel.endswith(".py") else ["bash"]
+        add(label, [*runner, str(kit / rel), *args], covers=covers, ok=ok, stack=stack)
+
+    def block(label: str, name: str, uses: tuple[str, ...], covers: tuple[str, ...], stack: bool = True) -> None:
+        try:
+            path = work / f"{name}.sh"
+            path.write_text(recipe_body(recipe(name)), encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            blocked.append(f"{label}: {exc}")
+            return
+        # a selected stack must answer PASS: NOT APPLICABLE means it checked nothing
+        verdict = rf"(?m)^{name.upper()} VERDICT: {'PASS' if stack else '(PASS|NOT APPLICABLE)'}\b"
+        add(label, ["bash", str(path)], uses=uses, covers=covers, verdict=verdict, stack=stack)
+
+    def folders(stack: str, *markers: str) -> list[Path]:
+        listed = [root / c["path"] for c in impact_result.get("components", []) if c["stack"] == stack]
+        if listed:
+            return listed
+        found = []
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = kept(dirpath, dirnames, {".git", "node_modules", ".venv", "build", "target", "dist", ".claude"})
+            if set(markers) & set(filenames):
+                found.append(Path(dirpath))
+        return found
+
+    app = impact_result["scope"] == "app"
+    if "python" in stacks:
+        for folder in folders("python", "pyproject.toml", "requirements.txt"):
+            where = folder.relative_to(root).as_posix()
+            if not any((p / "uv.lock").is_file() for p in (folder, *folder.parents) if p == root or root in p.parents):
+                blocked.append(f"python {where}: no uv.lock")
+                continue
+            junit = work / f"junit-{len(steps)}.xml"
+            for label, argv, covers in (("lock", ["uv", "lock", "--check"], ()), ("sync", ["uv", "sync", "--locked"], ()),
+                                        ("ruff", ["uv", "run", "--no-sync", "ruff", "check", "."], ("ruff",)),
+                                        ("format", ["uv", "run", "--no-sync", "ruff", "format", "--check", "."], ()),
+                                        ("mypy", ["uv", "run", "--no-sync", "mypy"], ("mypy",))):
+                add(f"python {where}: {label}", argv, folder, covers=covers)
+            add(f"python {where}: pytest", ["uv", "run", "--no-sync", "pytest", "-q", f"--junitxml={junit}"],
+                folder, junit=junit, covers=("pytest",))
+            project = folder / "pyproject.toml"
+            if project.is_file() and re.search(r"(?m)^\s*[\"']?r1\s*[:\"']", project.read_text(errors="replace")):
+                r1 = work / f"r1-{len(steps)}.xml"
+                add(f"python {where}: pytest r1", ["uv", "run", "--no-sync", "pytest", "-m", "r1", "-q",
+                                                     f"--junitxml={r1}"], folder, junit=r1)
+            if mode == "pre-pr":
+                req = work / f"req-{len(steps)}.txt"
+                add(f"python {where}: export", ["uv", "export", "--locked", "--no-dev", "--no-hashes",
+                                                  "--no-emit-project", "-o", str(req)], folder)
+                add(f"python {where}: audit", ["uv", "run", "--no-sync", "pip-audit", "-r", str(req), "--no-deps",
+                                                 "--disable-pip"], folder)
+        checked = folders("python", "pyproject.toml", "requirements.txt")
+        outside = [f for f in files if f.endswith(".py") and app and not f.startswith(".claude/") and (root / f).is_file()
+                   and not any(folder == root or folder in (root / f).parents for folder in checked)]
+        if outside:
+            blocked.append(f"python: no checked project holds {', '.join(outside[:3])}")
+        if app:  # revisions are Python files: the drift check runs whenever Alembic is there
+            for folder in folders("alembic", "alembic.ini"):
+                add(f"alembic {folder.relative_to(root).as_posix()}: check",
+                    ["uv", "run", "--no-sync", "alembic", "check"], folder, covers=("alembic",))
+    if "java" in stacks:
+        modules = folders("java", "pom.xml")
+        reactors: dict[Path, list[str]] = {}
+        for module in modules:
+            reactor = next((p for p in (module, *module.parents) if (p == root or root in p.parents)
+                            and (p / "mvnw").is_file()), None)
+            if reactor is None:
+                blocked.append(f"java {module.relative_to(root).as_posix()}: no mvnw in it or above it")
+            else:
+                reactors.setdefault(reactor, []).append(module.relative_to(reactor).as_posix())
+        for reactor, names in reactors.items():
+            scope = [] if "." in names or not impact_result.get("components") else ["-pl", ",".join(names), "-am"]
+            add("java: compile", ["./mvnw", "compile", "-q", *scope], reactor, uses=("java",), covers=("mvnw compile",))
+            add("java: test", ["./mvnw", "test", "-q", *scope], reactor, uses=("java",), junit=reactor,
+                covers=("mvnw test",))
+            if mode == "pre-pr":
+                add("java: dependency check", ["./mvnw", "dependency-check:check", "-DfailBuildOnCVSS=7", "-q"],
+                    reactor, uses=("java",))
+        native = [f for f in files if f.endswith((".java", ".kt"))]
+        apps = {root / f.split("android/", 1)[0] for f in native if "android/" in f}
+        if not modules and native and all("android/" in f for f in native) and all(
+                (a / "pubspec.yaml").is_file() for a in apps):  # Android code of a Flutter app: only a build compiles it
+            for folder in sorted(apps):
+                add(f"flutter android build {folder.relative_to(root).as_posix()}",
+                    ["flutter", "build", "apk", "--debug"], folder, covers=("mvnw",))
+    if stacks & {"angular", "react"}:
+        block("web gate", "web", ("node", "npm"), ("tsc", "lint", "unit tests", "playwright"))
+    if stacks & {"node", "nestjs"}:
+        block("node gate", "node", ("node", "npm"), ("tsc", "lint", "node unit tests"))
+    if "flutter" in stacks:
+        block("flutter gate", "flutter", ("flutter", "dart"), ("dart format", "flutter ", "maestro", "mobilewright"))
+    if (root / "iot.config.mk").is_file() and app:
+        makefile = next((m for m in ("iot.mk", "Makefile") if (root / m).is_file()), "")
+        targets = []
+        for target in ("iot-edge-test", "iot-sim-test", "iot-integration", "iot-esp32-test", "iot-esp32-build",
+                       "iot-esp32-emulate"):
+            if not makefile:
+                break
+            dry = subprocess.run(["make", "-f", makefile, "-n", target], cwd=root, capture_output=True, text=True,
+                                 timeout=60, env={**os.environ, "LC_ALL": "C"})
+            if dry.returncode == 0:
+                targets.append(target)
+            elif not re.search(rf"No rule to make target [`'\"]{target}['\"]", dry.stderr):
+                blocked.append(f"iot: {target} is defined but cannot run: {dry.stderr.strip()[-200:]}")
+        for target in targets:
+            add(f"iot: {target}", ["make", "-f", makefile, target])
+        if not targets:
+            blocked.append("iot.config.mk is present but no iot make target can run")
+    if app and impact_result["selection"] != "EMPTY":
+        required = mode == "pre-pr" and bool(stacks & {"angular", "react", "flutter"})
+        script("design gate", "scripts/check-design-system.py", "--root", ".",
+               *(["--require-designmd-cli"] if required else []), covers=("design-system gate", "contrast and visual"),
+               ok=(0,) if required else (0, 3))
+        script("ai assets", "scripts/check-ai-assets.py", "--root", ".")
+        absent = [n for n in ("check_env_parity.py", "check_l10n_parity.py", "check_l10n_hardcoded.py",
+                              "check_deprecations.py", "check-infra-env-ssot.py", "check-design-route-parity.py")
+                  if not (kit / "scripts" / n).is_file()]  # a missing checker exits 2, which reads as NOT APPLICABLE
+        if absent:
+            blocked.append(f"parity gate: missing from the kit: {', '.join(absent)}")
+        block("parity gate", "parity", (), (), stack=False)
+    if any(g.startswith("doc reference") for g in gates):
+        script("doc references", "scripts/check-doc-refs.sh", covers=("doc reference",), stack=True)
+    if any(g.startswith("kit lints") for g in gates):
+        for name in ("lint-skills", "lint-agents", "lint-commands", "lint-testing-tools", "check-mcp-register",
+                     "check-doc-refs"):
+            if name != "check-doc-refs" or not any(s["label"] == "doc references" for s in steps):
+                script(f"kit: {name}", f"scripts/{name}.sh", covers=("kit lints",), stack=True)
+        script("kit: context budget", "scripts/check-context-budget.sh", "--strict")
+        for kind, matrix in (("ux", "2026-12-05-ui-ux-standards"), ("iot", "")):
+            if kind == "iot":
+                if (kit / "scripts/check-iot-traceability.py").is_file() and (root / "docs/plans").is_dir():
+                    script("kit: iot traceability", "scripts/check-iot-traceability.py", "--check")
+            elif (root / f"docs/plans/{matrix}-traceability.md").is_file():
+                script("kit: ux traceability", "scripts/check-ux-traceability.py", "--check",
+                       f"docs/plans/{matrix}-traceability.md")
+        tested = [p for d in (kit / "hooks", kit / "scripts", kit.parent / "git-hooks") if d.is_dir()
+                  for p in sorted(d.iterdir()) if p.suffix in {".py", ".sh"} and b"--selftest" in p.read_bytes()]
+        tested += [kit / "skills/next-issue/scripts/lanes.py",
+                   kit / "skills/polyglot-monorepo/scripts/discover_monorepo.py"]
+        tested += [root / f for f in files if f.startswith(".claude/skills/") and "/scripts/" in f
+                   and f.endswith((".py", ".sh")) and (root / f).is_file() and b"--selftest" in (root / f).read_bytes()]
+        for path in dict.fromkeys(tested):
+            if path.is_file():
+                add(f"kit: {path.name} selftest", [sys.executable if path.suffix == ".py" else "bash", str(path), "--selftest"],
+                    covers=("kit lints",))
+    if any(g.startswith("AISEC") for g in gates):
+        script("aisec hooks", "scripts/apply-aisec-hook-registration.py", "--check", covers=("AISEC",), stack=True)
+        matrix = "docs/plans/2026-12-05-ai-security-traceability.md"
+        if (root / matrix).is_file():
+            script("aisec matrix", "scripts/check-aisec-traceability.py", "--check", matrix, covers=("AISEC",))
+    present = [f for f in files if (root / f).is_file()]
+    workflows = [f for f in present if ".github/" in f]
+    images = [f for f in present if Path(f).name.lower().startswith("dockerfile")]
+    if "actionlint" in gates:
+        add("actionlint", ["actionlint"], covers=("actionlint",))
+    if workflows and "actionlint" in gates or images:
+        script("pins", "scripts/check-pins.sh", *(workflows if "actionlint" in gates else []), *images,
+               covers=("action pin",), stack=True)
+    elif "actionlint" in gates:  # workflows only removed: nothing left to pin
+        gates = [g for g in gates if not g.startswith("action pin")]
+    if "docker config check" in gates:
+        for rel in present:
+            name = Path(rel).name.lower()
+            if "compose" in name and name.endswith((".yml", ".yaml")):
+                add(f"compose {rel}", ["docker", "compose", "-f", rel, "config", "-q"], covers=("docker",))
+            elif name.startswith("dockerfile"):
+                add(f"dockerfile {rel}", ["docker", "build", "--check", "-f", rel, str(Path(rel).parent)],
+                    covers=("docker",))
+    if "terraform validate" in gates:
+        changed = {root / Path(f).parent for f in files if f.endswith((".tf", ".tfvars"))}
+        modules = {f for f in changed if f.is_dir() and any(f.glob("*.tf"))} or set(folders_with(root, ".tf", kept))
+        for folder in sorted(modules):
+            where = folder.relative_to(root).as_posix()
+            add(f"terraform {where}", ["terraform", f"-chdir={where}", "validate"], covers=("terraform",))
+    if any(g.startswith("nx affected") for g in gates):
+        import lifecycle  # noqa: PLC0415 - sibling script
+
+        base = f"origin/{lifecycle.integration_branch(root, {})}"
+        add("nx affected", ["env", "-u", "NX_HEAD", "npx", "--no-install", "nx", "affected", "-t", "lint", "test",
+                            "build", f"--base={base}"], uses=("node",), covers=("nx affected",))
+    if stacks - {"openapi"}:  # consumers of an API description are verified by their own stack's gates
+        gates = [g for g in gates if not g.startswith("openapi consumer")]
+    for gate in gates:
+        if not gate.startswith(BY_REVIEW) and not any(gate.startswith(c) for s in steps for c in s["covers"]):
+            blocked.append(f"no command ran for the selected gate `{gate}`")
+    if impact_result["selection"] == "FULL" and not any(s["stack"] or s["covers"] for s in steps if s["label"] not in
+                                                        ("design gate",)):
+        blocked.append("the impact is unknown and no gate covers these files")
+    if not steps and not blocked:
+        blocked.append("nothing to verify: the change set selects no gate")
+    slow = ("pytest", "test", "audit", "dependency check", " gate", "selftest", "iot:", "nx affected")
+    steps.sort(key=lambda s: any(k in s["label"] for k in slow))  # stable: cheap checks first, order kept otherwise
+    return steps, blocked
+
+
+def folders_with(root: Path, suffix: str, kept) -> list[Path]:
+    found = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = kept(dirpath, dirnames, {".git", "node_modules", ".venv", "build", "target", "dist", ".claude"})
+        if any(f.endswith(suffix) for f in filenames):
+            found.append(Path(dirpath))
+    return found
+
+
+def executed_tests(junit: Path, since: float = 0) -> int:
+    """Tests run in a JUnit file, or in the Surefire reports under a Maven reactor written since `since`.
+    0 when a report holds a failure or cannot be read."""
+    import xml.etree.ElementTree as ET
+
+    reports = [p for p in junit.glob("**/target/surefire-reports/TEST-*.xml") if p.stat().st_mtime >= since - 1] \
+        if junit.is_dir() else [junit]
+    try:
+        suites = [s for report in reports for s in ET.parse(report).getroot().iter("testsuite")]
+        if any(int(s.get("failures", 0)) or int(s.get("errors", 0)) for s in suites):
+            return 0
+        return sum(int(s.get("tests", 0)) - int(s.get("skipped", 0)) for s in suites)
+    except (OSError, ET.ParseError, ValueError):
+        return 0
+
+
+# Settings that let the caller's shell redirect or switch off a gate without touching the tree. A fake tool on PATH
+# stays possible: this is a local gate, and CI is the enforcement of record.
+DROPPED_ENV = re.compile(r"^(BASH_ENV|ENV|BASH_FUNC_.*|NODE_OPTIONS|MAKEFLAGS|MFLAGS|GRADLE_OPTS|JAVA_TOOL_OPTIONS"
+                         r"|JDK_JAVA_OPTIONS|(UV|npm_config|NPM_CONFIG|MAVEN|PYTHON|PYTEST|MYPY|RUFF|GIT)_.*|MYPYPATH)$")
+KEPT_ENV = re.compile(r"^(UV_(CACHE_DIR|INDEX.*)|(npm_config|NPM_CONFIG)_(registry|cache))$", re.IGNORECASE)
+
+
+def gate_env(base: dict, mode: str) -> dict:
+    return {**{k: v for k, v in base.items() if KEPT_ENV.match(k) or not DROPPED_ENV.match(k)}, "MODE": mode}
+
+
+def unproven_units(said: str) -> bool:
+    """True when a web or Node gate passed without unit tests that ran, in any package it looked at."""
+    return bool(re.search(r"(?m)\| unit[^:|]*: NOT RUN", said)) or not re.search(r"(?m)\| unit[^:|]*: PASS", said)
+
+
+def run_gates(root: Path, mode: str, force: bool = False) -> int:
+    """Run the selected gates. Only an all-PASS `pre-pr` or `full` run on an unchanged tree leaves a `verify` stamp."""
+    stamp = state_dir(root) / "stamps" / "verify.json"
+    if not force and stamp_check(root, "verify", (mode,))[0] == "VALID" and json.loads(stamp.read_text()).get("gates"):
+        print(f"VERIFY {mode}: PASS (reused: inputs and tool versions unchanged; --force to run again)")
+        return 0
+    stamp.unlink(missing_ok=True)  # an earlier pass says nothing about this run
+    impact = impact_module()
+    stage = "frozen" if mode == "pre-pr" else "iteration"
+    result = impact.select(root, impact.stage_files(root, None, stage), stage)  # no caller-chosen base
+    before = fingerprint(root, None, non_impacting(root))
+    work = Path(tempfile.mkdtemp(prefix="verify-"))  # logs stay for diagnosis
+    steps, blocked = plan_steps(root, result, mode, work, impact.kept)
+    print(f"VERIFY {mode}: selection={result['selection']} scope={result['scope']} stacks={result['stacks']}")
+    for reason in blocked:
+        print(f"  BLOCKED {reason}")
+    done, failed = [], bool(blocked)
+    for number, step in enumerate(steps):
+        if failed:
+            print(f"  NOT RUN {step['label']} (an earlier gate did not pass)")
+            continue
+        log = work / f"{number:02d}.log"
+        env = gate_env(dict(os.environ), mode)
+        started = time.time()
+        try:
+            with open(log, "w", encoding="utf-8") as sink:
+                code = subprocess.run(step["argv"], cwd=step["cwd"], env=env, stdout=sink, stderr=subprocess.STDOUT,
+                                      stdin=subprocess.DEVNULL, check=False).returncode
+        except OSError as exc:
+            log.write_text(f"{type(exc).__name__}: {exc}\n")
+            code = 127
+        status = "PASS" if code in step["ok"] else "BLOCKED" if code == 127 else "FAIL"
+        why = f"exit {code}"
+        said = log.read_text(errors="replace")
+        if status == "PASS" and step["verdict"] and not re.search(step["verdict"], said):
+            status, why = "BLOCKED", "exit 0 but no PASS verdict: nothing was checked, or the script was cut short"
+        if status == "PASS" and step["label"] in ("web gate", "node gate") and unproven_units(said):
+            status, why = "BLOCKED", "the selected unit tests did not run in every package"
+        if status == "PASS" and step["junit"] and executed_tests(step["junit"], started) < 1:
+            status, why = "FAIL", "exit 0 but executed no tests"
+        print(f"  {status} {step['label']} ({why}, {time.time() - started:.0f}s, log {log})")
+        if status != "PASS":
+            failed = True
+            print("\n".join(said.splitlines()[-15:]))
+        else:  # what a passing gate did not do is still reported
+            notes = [line for line in said.splitlines() if re.search(r"NOT RUN \(|: NOT RUN|BLOCKED|^WARN|PARTIAL|REVIEW ", line)]
+            if not step["label"].startswith("kit:"):
+                print("\n".join(f"      {line[:200]}" for line in notes[:8]), end="\n" if notes else "")
+        done.append({"gate": step["label"], "exit": code, "status": status})
+    if not failed and fingerprint(root, None, non_impacting(root)) != before:
+        failed = True
+        print("  FAIL the gates changed the tree: commit or restore the change, then run again")
+    by_review = [g for g in result["gates"] if g.startswith(BY_REVIEW)]
+    if by_review:
+        print(f"  covered by reviewer evidence, not by this run: {', '.join(by_review)}")
+    if failed:
+        print(f"VERIFY {mode}: FAIL (no evidence recorded)")
+        return 1
+    stamp_write(root, "verify", f"{len(done)} gate(s) passed", mode=mode,
+                extra={"gates": done, "tools": tool_versions(set().union(*(s["uses"] for s in steps), set()), root)})
+    print(f"VERIFY {mode}: PASS ({len(done)} gate(s))")
+    return 0
+
+
 def cli(argv: list[str]) -> int:
     p = argparse.ArgumentParser(prog="review_state.py")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -613,6 +1056,10 @@ def cli(argv: list[str]) -> int:
     sw.add_argument("--mode", default="", choices=["", "quick", "pre-commit", "full", "pre-pr", "ralph"])
     sw.add_argument("--exit-code", type=int, default=0)
     sc = sp.add_parser("check"); sc.add_argument("name"); sc.add_argument("--mode", default="")
+    sub.add_parser("security-review", help="say whether this branch needs the security reviewer, and why")
+    rn = sub.add_parser("run", help="run the gates impact selection names and record the result")
+    rn.add_argument("--mode", default="pre-pr", choices=["full", "pre-pr"])
+    rn.add_argument("--force", action="store_true")
     hy = sub.add_parser("history")
     hy.add_argument("--files", default="")
     hy.add_argument("--uncommitted", action="store_true")
@@ -632,7 +1079,18 @@ def cli(argv: list[str]) -> int:
         (state_dir(root) / "enabled").unlink(missing_ok=True); print("enforcement kit OFF for this branch"); return 0
     if args.cmd == "enabled":
         on = is_enabled(root); print("on" if on else "off"); return 0 if on else 1
+    if args.cmd == "run":
+        return run_gates(root, args.mode, args.force)
+    if args.cmd == "security-review":
+        needed = security_review_reasons(root)
+        print("required:\n  " + "\n  ".join(needed[:20]) if needed else "not required by any changed path")
+        return 0
     if args.cmd == "stamp":
+        if args.op == "write" and args.name != "review" and (args.mode == "pre-pr" or args.name not in STAMP_NAMES):
+            print("ERROR: pre-pr evidence comes only from `review_state.py run`, which executes the gates; "
+                  f"hand-written names are {', '.join(STAMP_NAMES)}",
+                  file=sys.stderr)
+            return 2
         if args.op == "check" and args.name == "review":
             status, why = review_check(root); print(f"{status}: {why}"); return 0 if status == "VALID" else 1
         if args.op == "write":
@@ -718,6 +1176,32 @@ def selftest() -> int:
     done = dismiss(ledger_data, "F1", "the reviewer misread generated output", "Founder: dismiss F1, it is generated")
     ok(done["resolution"]["decision"].startswith("Founder"), "negative: a quoted decision is recorded with the dismissal")
 
+    for path in ("src/auth/login.ts", "src/users/users.controller.ts", "app/routers/items.py", "package.json", "uv.lock",
+                 "api/openapi.yaml", "proto/order.proto", "db/migrations/1.sql", "infra/main.tf", "Dockerfile",
+                 ".github/workflows/ci.yml", ".env.example", "lib/services/payment_service.dart", "src/UserRepository.java"):
+        ok(bool(security_reason(path)), f"routing: {path} needs a security review")
+    for path in ("requirements/prod.txt", "src/agent/system_prompt.md", "src/agent/system_prompt.txt",
+                 "app/agent/prompt_templates/x.txt", "GEMINI.md"):
+        ok(bool(security_reason(path)), f"routing: a dependency list or prompt ({path}) needs a security review")
+    passed = "WEB . | unit (vitest): PASS (exit 0)\n"
+    ok(unproven_units("WEB . | unit: NOT RUN (no vitest and no test script)\nWEB VERDICT: PASS\n"),
+       "runner: a web app with no tests is not a pass")
+    ok(unproven_units(passed + "NODE b | unit: NOT RUN (x)\n"), "runner: one untested package is not a pass")
+    ok(not unproven_units(passed), "runner: executed unit tests are enough")
+    env = gate_env({"PATH": "p", "UV_PROJECT": "x", "npm_config_script_shell": "true", "MAKEFLAGS": "-n",
+                    "MAVEN_OPTS": "-Dx", "UV_CACHE_DIR": "c", "npm_config_registry": "r", "DATABASE_URL": "d"}, "full")
+    ok(set(env) == {"PATH", "UV_CACHE_DIR", "npm_config_registry", "DATABASE_URL", "MODE"},
+       f"runner: settings that redirect or disable a gate are dropped {sorted(env)}")
+    for path in ("src/components/badge.tsx", "lib/widgets/card.dart", "docs/auth-guide.md",
+                 "README.md", "src/styles/app.scss", "test/round.spec.ts", "assets/logo.png"):
+        ok(not security_reason(path), f"routing: {path} does not")
+    for path in ("src/math/round.py", "src/main.ts", "users/views.py", "src/users.service.ts", "index.html",
+                 "app/prompts/system.md", ".claude/agents/security-reviewer.md", "src/components/Markdown.tsx",
+                 "Jenkinsfile", ".husky/pre-commit"):
+        ok(bool(security_reason(path)), f"routing (fail closed): {path} needs a security review")
+
+    ok(all(recipe(name).strip() for name in RECIPES), "runner: every scripted gate block is found in its document")
+
     # stamps on a throwaway repo
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -731,7 +1215,7 @@ def selftest() -> int:
             ok(stamp_check(root, "verify", full)[0] == "INSUFFICIENT", "positive: a quick-mode stamp never satisfies a full-mode gate")
             stamp_write(root, "verify", "no mode recorded")
             ok(stamp_check(root, "verify", full)[0] == "INSUFFICIENT", "positive: a mode-less stamp fails closed for a mode gate")
-            stamp_write(root, "verify", "pytest 12 passed", mode="pre-pr")
+            stamp_write(root, "verify", "pytest 12 passed", mode="pre-pr", extra=GATES_RAN)
             ok(stamp_check(root, "verify", full)[0] == "VALID", "negative: a pre-pr stamp satisfies the gate")
             stamp_write(root, "verify", "pytest 12 passed")
             ok(stamp_check(root, "verify")[0] == "VALID", "negative: unchanged tree -> VALID")
@@ -763,7 +1247,7 @@ def selftest() -> int:
                 git("add", "-A", cwd=repo); git(*who, "commit", "-qm", "base", cwd=repo)
                 git("update-ref", "refs/remotes/origin/develop", "HEAD", cwd=repo)
                 ok(non_impacting(repo) == ["notes/**/*.md"], "positive: only folder-scoped Markdown patterns are accepted")
-                stamp_write(repo, "verify", "pytest 12 passed", mode="pre-pr")
+                stamp_write(repo, "verify", "pytest 12 passed", mode="pre-pr", extra=GATES_RAN)
                 stamp_write(repo, "lessons", "no new lesson")
                 (repo / "notes").mkdir(); (repo / "notes" / "day.md").write_text("n\n")
                 ok(stamp_check(repo, "verify")[0] == "VALID", "negative: a declared note keeps verify evidence")
@@ -811,10 +1295,14 @@ def selftest() -> int:
             ok(review_check(root)[0] == "MISSING", "positive: a forged review.json file is not evidence")
             with ledger(root, write=True) as data:
                 record_report(data, "code-reviewer", "r1", "FINDINGS: none", tree=fingerprint(root))
+            ok(review_check(root)[0] == "MISSING", "positive: a file of unknown impact without security-reviewer -> MISSING")
+            with ledger(root, write=True) as data:
+                record_report(data, "security-reviewer", "s1", "FINDINGS: none", tree=fingerprint(root))
             ok(review_check(root)[0] == "VALID", "negative: a clean report on the current tree -> VALID")
             (root / "a.txt").write_text("edited after review\n")
             ok(review_check(root)[0] == "CHANGED", "positive: an edit after the review -> CHANGED")
             with ledger(root, write=True) as data:
+                record_report(data, "security-reviewer", "s2", "FINDINGS: none", tree=fingerprint(root))
                 record_report(data, "code-reviewer", "r2", "FINDING: HIGH | a.txt:1 | bad", tree=fingerprint(root))
             ok(review_check(root)[0] == "BLOCKED", "positive: a current report with an open finding -> BLOCKED")
             with ledger(root, write=True) as data:
@@ -934,6 +1422,86 @@ def selftest() -> int:
     with tempfile.TemporaryDirectory() as ng:
         skipped = collect_history(Path(ng), ["a.py"])
         ok(skipped.get("skipped") is True, "negative: non-git dir skips history (exit 0 / fail-open)")
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as fake:  # gate runner, fake toolchain
+        root, tools = Path(tmp), Path(fake)
+        # the fake `uv` passes unless a marker file in the project names the step that must fail
+        (tools / "uv").write_text(
+            '#!/bin/bash\n[ "$1" = --version ] && { cat "' + str(tools) + '/version"; exit 0; }\n'
+            '[ -f fail ] && [[ "$*" == *"$(cat fail)"* ]] && exit 1\n'
+            'for a in "$@"; do [[ "$a" == --junitxml=* ]] && printf \'<testsuite tests="%s"/>\' "$(cat count 2>/dev/null '
+            '|| echo 2)" > "${a#--junitxml=}"; done\nexit 0\n')
+        (tools / "uv").chmod(0o755)
+        (tools / "version").write_text("uv 1\n")
+        saved_path = os.environ["PATH"]
+        os.environ["PATH"] = f"{tools}{os.pathsep}{saved_path}"
+        try:
+            git("init", "-q", cwd=root)
+            (root / ".git" / "info").mkdir(exist_ok=True)
+            (root / ".git" / "info" / "exclude").write_text("fail\ncount\n")  # the fake tool's markers, not changes
+            (root / "pyproject.toml").write_text("[project]\nname='p'\n")
+            (root / "uv.lock").write_text("")
+            (root / "a.py").write_text("x = 1\n")
+
+            def gate(force: bool = True) -> tuple[int, str]:
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    rc = run_gates(root, "pre-pr", force=force)
+                return rc, out.getvalue()
+
+            rc, said = gate()
+            ok(rc == 0 and stamp_check(root, "verify", ("pre-pr",))[0] == "VALID", f"runner: passing gates are stamped {said[-200:]}")
+            rc, said = gate(force=False)
+            ok(rc == 0 and "reused" in said, "runner: unchanged inputs reuse the result")
+            (tools / "version").write_text("uv 2\n")
+            ok(stamp_check(root, "verify")[0] == "CHANGED", "runner: a new tool version invalidates the result")
+            (tools / "version").write_text("uv 1\n")
+            (root / "fail").write_text("mypy")
+            rc, said = gate()
+            ok(rc == 1 and stamp_check(root, "verify")[0] == "MISSING" and "NOT RUN" in said,
+               "runner planted failure: no stamp, later gates are NOT RUN, the earlier stamp is gone")
+            (root / "fail").unlink()
+            (root / "count").write_text("0")
+            rc, said = gate()
+            ok(rc == 1 and "executed no tests" in said, "runner planted failure: a suite that ran nothing is not a pass")
+            (root / "count").unlink()
+            (root / "uv.lock").unlink()
+            rc, said = gate()
+            ok(rc == 1 and "BLOCKED" in said and stamp_check(root, "verify")[0] == "MISSING", "runner: no lockfile is BLOCKED")
+            (root / "uv.lock").write_text("")
+            ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+            git("add", "-A", cwd=root)
+            git(*ident, "commit", "-qm", "base", cwd=root)
+            git("update-ref", "refs/remotes/origin/main", "HEAD", cwd=root)
+            git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main", cwd=root)
+            rc, said = gate()
+            ok(rc == 1 and "nothing to verify" in said, "runner: an empty change set records nothing")
+            for files, label in (({"go/main.go": "package main\n"}, "sources no gate covers"),
+                                 ({"openapi.yaml": "openapi: 3.1.0\n"}, "a selected gate with no command"),
+                                 ({"web/src/app.tsx": "export {}\n"}, "a stack with no package to check"),
+                                 ({"scripts/b.py": "y = 1\n", "pyproject.toml": None}, "python with no project file"),
+                                 ({"m/pubspec.yaml": "name: m\ndependencies:\n  flutter:\n    sdk: flutter\n",
+                                   "m/lib/a.dart": "// a\n", "svc/src/main/java/Pay.java": "class Pay {}\n",
+                                   "svc/build.gradle": "// g\n"}, "Gradle Java beside a Flutter app")):
+                for rel, text in files.items():
+                    target = root / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.unlink() if text is None else target.write_text(text)
+                rc, said = gate()
+                ok(rc == 1 and stamp_check(root, "verify")[0] == "MISSING", f"runner: {label} is not a pass {said[-300:]}")
+                git("reset", "-q", "--hard", cwd=root)
+                git("clean", "-qfd", cwd=root)
+        finally:
+            os.environ["PATH"] = saved_path
+        for name in ("verify", "./verify", "../stamps/verify", "Verify"):
+            ok(cli(["stamp", "write", name, "--mode", "pre-pr", "--note", "trust me"]) == 2,
+               f"runner: pre-pr evidence cannot be written by hand as `{name}`")
+        stamp_write(root, "verify", "no gates recorded", mode="pre-pr")
+        ok(stamp_check(root, "verify", ("pre-pr",))[0] == "INSUFFICIENT", "runner: pre-pr with no gate record fails closed")
+        script = 'WEB_GATE=1 bash <<\'X\'\nfalse_child() { cat >/dev/null; }\nfalse_child\necho "X VERDICT: FAIL"\nexit 1\nX\n'
+        body = Path(tmp) / "body.sh"
+        body.write_text(recipe_body(script))
+        done = subprocess.run(["bash", str(body)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=20)
+        ok(done.returncode == 1 and "VERDICT" in done.stdout, "runner: a child reading stdin cannot swallow the verdict")
     print("selftest PASS" if fails == 0 else "selftest FAIL")
     return 1 if fails else 0
 

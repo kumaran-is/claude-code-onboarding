@@ -254,7 +254,7 @@ Use when creating the PR after all tasks complete. Consolidates all deferred ite
 
 ## Testing
 
-- [ ] All existing tests pass
+- [ ] Every gate impact selection names passes (`review_state.py run`)
 - [ ] New tests written for: [list]
 - [ ] Manual verification: [describe what was tested manually]
 

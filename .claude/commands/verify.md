@@ -27,6 +27,14 @@ Read the JSON. `/verify quick` runs `cheap_gates` only. `/verify full` and `/ver
 | `/verify pre-commit` | `iteration` | Quick of reached stacks + staged TODO/FIXME scan. Not PR evidence. |
 | `/verify pre-pr`, `/ship-check`, `/create-pr` | `frozen` | Mandatory full + security of reached stacks on a **frozen** tree. Unknown → all present stacks. |
 
+## `full` and `pre-pr`: one command runs the gates
+
+```bash
+python3 .claude/scripts/review_state.py run --mode pre-pr   # or --mode full; --force re-runs a reused result
+```
+
+It selects the gates by impact, runs them (cheap ones first, stopping at the first failure), prints one line per gate with its log, and records the `verify` stamp from their exit codes only when every one PASSED. Report its lines: do not run the recipes below by hand for these modes, and do not run a second time for `/ship-check`, `/create-pr` or an AI-DLC build-and-test stage. A gate it reports BLOCKED (missing tool or lockfile, no recipe) is fixed in the project, never stamped by hand. The recipes below are what it runs, and what `quick` and `pre-commit` use.
+
 ## Order, concurrency and reuse
 
 1. **Fail fast.** Run `cheap_gates` first. If one FAILs, stop: report it and list every later gate as `NOT RUN`.
@@ -365,7 +373,7 @@ Python — 2 failures (log=/tmp/pytest.log):
 ## Final Verdict: ❌ FAIL (2 of 6 stacks failing)
 ```
 
-**Evidence stamp:** when the verdict is PASS (every applicable check PASS, none BLOCKED), record it against the current content: `python3 .claude/scripts/review_state.py stamp write verify --mode <quick|pre-commit|full|pre-pr> --note "<stacks and executed counts>"`. Only a `pre-pr` stamp is evidence for `gh pr create` / `gh pr merge`: `full` skips the dependency audits and security scan, and quick and pre-commit run no tests. Check it with `stamp check verify --mode pre-pr`. Executed Playwright or Maestro runs that passed stamp `ui-web` / `ui-mobile` the same way. Never stamp a FAIL, BLOCKED or NOT RUN verdict. The stamp goes stale as soon as a file in its scope changes; `gh pr create` and `gh pr merge` check it (`verification-loop.md` §4, enforcement kit).
+**Evidence stamp:** `review_state.py run` writes the `full` / `pre-pr` record itself; a hand-written `pre-pr` stamp is refused. For a passing `quick` or `pre-commit` run you may record `python3 .claude/scripts/review_state.py stamp write verify --mode <quick|pre-commit> --note "<stacks>"`. Only `pre-pr` is evidence for `gh pr create` / `gh pr merge`: `full` skips the dependency audits, and quick and pre-commit run no tests. Check it with `stamp check verify --mode pre-pr`. A record stops counting when a file in the tree (code, lockfile, gate script or config) or a recorded tool version changes. Executed Playwright or Maestro runs that passed record `ui-web` / `ui-mobile` with `stamp write`. The stamp goes stale as soon as a file in its scope changes; `gh pr create` and `gh pr merge` check it (`verification-loop.md` §4, enforcement kit).
 
 **Binary rule:** If ANY stack fails → overall verdict is FAIL. No partial credit. `/verify` reports build/test PASS/FAIL only; review-finding severities (CRITICAL → BLOCK, HIGH → NEEDS_REVIEW) follow the Review Severity Policy in `.claude/rules/verification-and-reporting.md`.
 

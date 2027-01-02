@@ -141,9 +141,9 @@ One policy for every review: `/review-code`, `/verify`, `/ship-check`, `/create-
 Before declaring any workflow type complete, the following gates must pass. These are minimum bars — do not skip them.
 
 ### Feature / PR Gate
-- [ ] All existing tests pass (run them — don't assume)
+- [ ] Every gate impact selection names passes, tests included (`review_state.py run --mode pre-pr`; unknown impact selects everything)
 - [ ] New logic has at least one test covering the happy path
-- [ ] `security-reviewer` agent verdict = **no CRITICAL or HIGH findings unresolved** (running it and ignoring findings does not pass this gate)
+- [ ] Where `review_state.py security-review` says `required`, and for releases: `security-reviewer` verdict = **no CRITICAL or HIGH findings unresolved** (running it and ignoring findings does not pass this gate)
 - [ ] No new unused imports, variables, or functions introduced
 - [ ] `npm audit --audit-level=high` (Node.js) or `pip-audit` on the exported `uv.lock` (Python; see `/verify pre-pr`) or `mvn dependency-check:check` (Java) — zero critical/high CVEs
 - [ ] Change description written (CHANGES MADE / THINGS I DIDN'T TOUCH / POTENTIAL CONCERNS)

@@ -2,7 +2,7 @@
 """DESIGN.md structure checks used by check-design-system.py (stdlib only, Python 3.10+).
 
 Rules (all judged from the project's canonical DESIGN.md; subjective design judgement stays with reviewers):
-  DS-ANIM-DECISION    an animation runtime (lottie/rive) in the dependencies needs a structured decision record
+  DS-ANIM-DECISION    an animation runtime (see ENGINES) in the dependencies needs a structured decision record
                       in the DESIGN.md Motion section: decision, rationale, state source, reduced motion.
                       Merely naming the engine does not satisfy it; `decision: reject` with the dependency present fails.
   DS-EXCEPTION        the `### Exceptions` register: unique ids, owner, approver, ISO expiry not in the past,
@@ -35,7 +35,7 @@ SKIP_DIRS = {
     "node_modules", ".git", ".dart_tool", "build", "dist", ".angular", "coverage", ".next", "out",
     ".worktrees", "worktrees", ".claude", ".idea", ".vscode", "Pods", ".gradle", "playwright-report", "test-results",
 }
-ENGINES = ("lottie", "rive")
+ENGINES = ("lottie", "rive", "flutter_animate", "ng-motion", "omnedia", "threejs", "ogl")
 MOTION_FIELDS = {
     "decision": re.compile(r"decision\s*[:=]\s*([^;|\n]+)", re.I),
     "rationale": re.compile(r"rationale\s*[:=]\s*([^;|\n]+)", re.I),
@@ -194,6 +194,18 @@ def resolve(fm: dict, ref: str) -> str | None:
 # ---------------------------------------------------------------- rules
 
 
+ENGINE_LABELS = {  # how people write the engine in DESIGN.md; the key itself otherwise
+    "flutter_animate": r"flutter[_ ]animate",
+    "ng-motion": r"(?:@scripttype/)?ng[- ]?motion",
+    "omnedia": r"(?:omnedia|ngxui)",
+    "threejs": r"three(?:\.?js)?",
+}
+
+
+def _record_label(engine: str) -> re.Pattern[str]:
+    return re.compile(rf"^[\W\d]*(?:{ENGINE_LABELS.get(engine, engine)})\b", re.I)
+
+
 def check_motion_decision(body: str, deps: set[str]) -> list[Issue]:
     issues: list[Issue] = []
     found = section_text(body, "Motion")
@@ -202,11 +214,11 @@ def check_motion_decision(body: str, deps: set[str]) -> list[Issue]:
         block = ""
         lines = text.splitlines()
         for i, ln in enumerate(lines):
-            if re.search(rf"\b{engine}\b", ln, re.I):
+            if _record_label(engine).match(ln):  # a record starts with its engine; a mention elsewhere is prose
                 j = i
                 chunk = [ln]
-                others = "|".join(e for e in ENGINES if e != engine)
-                while j + 1 < len(lines) and lines[j + 1].strip() and not re.match(rf"^\W*(?:{others})\b", lines[j + 1], re.I):
+                while j + 1 < len(lines) and lines[j + 1].strip() and not any(
+                        _record_label(e).match(lines[j + 1]) for e in ENGINES if e != engine):
                     j += 1
                     chunk.append(lines[j])
                 block += " ".join(chunk) + " "
@@ -553,6 +565,21 @@ def selftest() -> int:
     expect("anim mutation: decision reject", check_motion_decision(GOOD_MOTION.replace("decision: adopt", "decision: reject"), {"lottie"}), "DS-ANIM-DECISION", True)
     expect("anim: other engine still undecided", check_motion_decision(GOOD_MOTION, {"lottie", "rive"}), "DS-ANIM-DECISION", True)
     expect("anim: no dependency, nothing to decide", check_motion_decision("## Colors\n", set()), "DS-ANIM-DECISION", False)
+    for engine, label in (("threejs", "Three.js"), ("threejs", "three"), ("flutter_animate", "Flutter Animate"),
+                          ("ng-motion", "NG Motion"), ("omnedia", "NGXUI"), ("omnedia", "**@omnedia/ngx-marquee**")):
+        expect(f"anim: record labelled {label}", check_motion_decision(GOOD_MOTION.replace("Lottie:", f"{label}:"), {engine}),
+               "DS-ANIM-DECISION", False)
+    expect("anim: a mention in another record is not a record",
+           check_motion_decision(GOOD_MOTION.replace("celebration illustration", "lighter than threejs"), {"threejs"}),
+           "DS-ANIM-DECISION", True)
+    rejected = GOOD_MOTION.replace("decision: adopt", "decision: reject").replace("celebration illustration", "threejs covers it")
+    expect("anim: a rejected neighbour's mention is not borrowed",
+           check_motion_decision(rejected + GOOD_MOTION[GOOD_MOTION.index("- Lottie:"):].replace("Lottie:", "threejs:"), {"threejs"}),
+           "DS-ANIM-DECISION", False)
+    for engine in ENGINES[2:]:
+        expect(f"anim: {engine} without a record", check_motion_decision(GOOD_MOTION, {engine}), "DS-ANIM-DECISION", True)
+        expect(f"anim: {engine} with a record", check_motion_decision(GOOD_MOTION.replace("Lottie:", f"{engine}:"), {engine}),
+               "DS-ANIM-DECISION", False)
     # DS-EXCEPTION
     expect("exc: valid register passes", check_exceptions(GOOD_EXC, {"EX-1"}), "DS-EXCEPTION", False)
     expect("exc mutation: expired", check_exceptions(GOOD_EXC.replace("2099-01-01", "2020-01-01"), set()), "DS-EXCEPTION", True)

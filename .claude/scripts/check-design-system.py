@@ -17,8 +17,8 @@ Checks (rule IDs in the output; the canonical rules live in
   DS-PRESENTATIONAL shared-library component that reaches state, data access or feature code
   DS-ICON-ISOLATION icon package imported outside the icon wrapper / shared UI library
   DS-ICON-FAMILY    more than one icon family in one app
-  DS-ANIM           Lottie/Rive runtime imported outside a shared animation wrapper
-  DS-ANIM-DECISION  Lottie/Rive dependency without a DESIGN.md Motion decision record (decision, rationale, state source,
+  DS-ANIM           animation runtime (see ANIM_PKG) imported outside a shared animation wrapper
+  DS-ANIM-DECISION  animation runtime dependency without a DESIGN.md Motion decision record (decision, rationale, state source,
                     reduced motion); naming the engine is not enough (rules in design_md_checks.py)
   DS-EXCEPTION      DESIGN.md `### Exceptions` register: ids, owner, approver, unexpired, no safety/a11y waiver, cited rows exist
   DS-CONTRAST       DESIGN.md component text/background pair below 4.5:1
@@ -209,9 +209,13 @@ ICON_PKG = {
         r"|@iconify/[a-z-]+)"),
 }
 ANIM_PKG = {
-    "dart": re.compile(r"^\s*import\s+['\"]package:(lottie|rive)/"),
-    "web": re.compile(r"from\s+['\"](lottie-web|lottie-react|@lottiefiles/[a-z-]+|ngx-lottie|@rive-app/[a-z-]+|rive-react)"),
+    "dart": re.compile(r"^\s*import\s+['\"]package:(lottie|rive|flutter_animate)/"),
+    # static, side-effect and dynamic imports; `import type` has no runtime and is not one
+    "web": re.compile(r"(?:^(?!\s*import\s+type\b).*?\bfrom\s+|^\s*import\s+|\bimport\(\s*)['\"]"
+                      r"(lottie-web|lottie-react|@lottiefiles/[a-z-]+|ngx-lottie|@rive-app/[a-z-]+|rive-react"
+                      r"|(?:@scripttype/)?ng-motion(?=['\"/])|@omnedia/[a-z0-9-]+|@react-three/[a-z-]+|(?:three|ogl)(?=['\"/]))"),
 }
+RX_LIB_HELPER = re.compile(r"(^|/)src/shared/ui/.+\.ts$")  # a wrapper's scene or loader helpers
 DART_COLOR_LITERAL = re.compile(r"Color\(\s*0x[0-9A-Fa-f]+\s*\)|Color\.from(ARGB|RGBO)?\(")
 DART_AUTHORITY_DIR = re.compile(r"^(?P<root>.*?)/?(tokens|theme|themes|typography|foundations)/")
 LOADING_INDICATOR = re.compile(r"\bloading-(spinner|dots|ring|ball|bars|infinity)\b")
@@ -231,9 +235,15 @@ QUOTED_HEX = re.compile(
     r"""(?<![\w#])[\"'`]#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})[\"'`]""")
 ANCHOR_ATTR_HEX = re.compile(
     r"""\b(?:href|fragment|routerLink|xlink:href|id|anchor)\s*=\s*[\"'`]#[0-9a-fA-F]{3,8}[\"'`]""")
-PUBSPEC_ANIM_DEP = re.compile(r"^\s+(lottie|rive)\s*:", re.M)
-NPM_LOTTIE = re.compile(r"^(lottie-web|lottie-react|ngx-lottie|@lottiefiles/.+)$")
-NPM_RIVE = re.compile(r"^(rive-react|@rive-app/.+)$")
+PUBSPEC_ANIM_DEP = re.compile(r"^\s+(lottie|rive|flutter_animate)\s*:", re.M)
+NPM_ENGINES = {  # engine name as DESIGN.md Motion records it -> npm package names
+    "lottie": re.compile(r"^(lottie-web|lottie-react|ngx-lottie|@lottiefiles/.+)$"),
+    "rive": re.compile(r"^(rive-react|@rive-app/.+)$"),
+    "ng-motion": re.compile(r"^(@scripttype/)?ng-motion$"),
+    "omnedia": re.compile(r"^@omnedia/.+$"),
+    "threejs": re.compile(r"^(three|@react-three/.+)$"),
+    "ogl": re.compile(r"^ogl$"),
+}
 
 
 def quoted_hex_is_only_anchor(line: str) -> bool:
@@ -253,13 +263,7 @@ def anim_deps_from_package_json(text: str) -> set[str]:
     except ValueError:
         return set()
     deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
-    found: set[str] = set()
-    for name in deps:
-        if NPM_LOTTIE.match(name):
-            found.add("lottie")
-        if NPM_RIVE.match(name):
-            found.add("rive")
-    return found
+    return {engine for engine, rx in NPM_ENGINES.items() for name in deps if rx.match(name)}
 
 
 @dataclass(frozen=True)
@@ -416,7 +420,7 @@ def scan_file(path: Path, rel: str, rel_in_app: str, kind: str) -> tuple[list[Fi
                                         "direct Icons.*/CupertinoIcons.* in feature UI: use the project icon wrapper "
                                         "(ignore-design: for documented framework/system chrome)", line))
         anim = ANIM_PKG[stack].search(line)
-        if anim and not lib_or_wrapper and not exempt(lines, idx):
+        if anim and not (lib_or_wrapper or RX_LIB_HELPER.search(rel)) and not exempt(lines, idx):
             findings.append(Finding(rel, lineno, "DS-ANIM", "error",
                                     "animation runtime used directly: go through the shared animation wrapper "
                                     "(reduced-motion fallback, lifecycle)", line))
@@ -603,6 +607,19 @@ FIXTURES: dict[str, tuple[str, set[str]]] = {
         "// refresh-strategy: background\nWidget build(c) => ListView();\n", set()),
     "rive_app/pubspec.yaml": ("name: rive_app\ndependencies:\n  rive: 0.13.0\n", set()),
     "rive_app/lib/main.dart": ("void main() {}\n", set()),
+    "app/lib/features/home/fade_in.dart": ("import 'package:flutter_animate/flutter_animate.dart';\n", {"DS-ANIM"}),
+    "web/src/app/features/fx/motion.ts": ("import { m } from '@scripttype/ng-motion';\n", {"DS-ANIM"}),
+    "web/src/app/features/fx/legacy-motion.ts": ("import { m } from 'ng-motion';\n", {"DS-ANIM"}),
+    "web/src/app/features/fx/marquee.ts": ("import { M } from '@omnedia/ngx-marquee';\n", {"DS-ANIM"}),
+    "web/src/app/features/fx/scene.ts": ("import { O } from 'three/addons/controls/OrbitControls.js';\n", {"DS-ANIM"}),
+    "web/src/app/features/fx/shader.ts": ('import { Renderer } from "ogl";\n', {"DS-ANIM"}),
+    "web/src/app/features/fx/lookalike.ts": (
+        "import a from 'three-way-merge';\nimport b from './three';\nimport c from 'ogl-like';\n", set()),
+    "web/src/app/features/fx/types.ts": ("import type { Mesh } from 'three';\n", set()),
+    "web/src/app/features/fx/side-effect.ts": ("import 'ogl';\n", {"DS-ANIM"}),
+    "web/src/app/features/fx/lazy.ts": ("const t = await import('three');\n", {"DS-ANIM"}),
+    "site/src/features/orders/fiber.tsx": ("import { Canvas } from '@react-three/fiber';\n", {"DS-ANIM"}),
+    "site/src/shared/ui/scene-setup.ts": ("import { Scene } from 'three';\n", set()),
     # a second colour authority next to design_system/ (project-level DS-AUTHORITY; the file itself is a token file)
     "app/lib/theme/brand_colors.dart": ("const brand = Color(0xFF0A0B0C);\n", set()),
     "app/lib/features/promo/theme/promo_colors.dart": ("const c = Color(0xFF112233);\n", {"DS-COLOR"}),
@@ -837,6 +854,13 @@ def selftest(verbose: bool) -> int:
         (tmp / "DESIGN.md").write_text(motion_record, encoding="utf-8")
         if ("rive_app", "DS-ANIM-DECISION") not in anim_dec:
             failures.append("rive dependency without a DESIGN.md Motion mention must raise DS-ANIM-DECISION")
+        listed = anim_deps_from_package_json(json.dumps({"dependencies": {
+            "@scripttype/ng-motion": "0.5.0", "@omnedia/ngx-marquee": "5.0.0", "three": "1", "@types/three": "1"},
+            "devDependencies": {"ogl": "1"}}))
+        if listed != {"ng-motion", "omnedia", "threejs", "ogl"}:
+            failures.append(f"package.json animation dependencies: got {sorted(listed)}")
+        if anim_deps_from_pubspec("dependencies:\n  flutter_animate: 4.5.2\n") != {"flutter_animate"}:
+            failures.append("pubspec flutter_animate dependency not detected")
         if verbose:
             print(f"  scanned {scanned} of {expected_files} fixture files, {len(findings)} findings")
     finally:

@@ -94,7 +94,46 @@ After an interrupted session, add `--recover` only when the user confirms that s
 `--start` / `--advance` take a flock lock. A second coordinator for the same
 scope is `CONCURRENT` → stop.
 
-## Per-story pipeline (one at a time)
+## Parallel group (planning and implementation)
+
+Use it when 2 or more dependency-ready stories write different files. Otherwise run one story at a time.
+
+1. After `--start`, save a scope file outside the tree, one entry per in-scope story, those awaiting merge included:
+   `{"<issue>": {"files": ["services/catalog/"], "qualify": {…the --qualify-auto payload…}}}`. `files` lists every
+   path the story writes, shared ones too (hidden paths such as `.github/` are refused, so that story runs alone).
+   Then run, **while the current story is still before `implement`**:
+   ```bash
+   python3 .claude/skills/next-issue/scripts/check-next-auto.py \
+     --group <scope.json> --items <items.json> --session "$CLAUDE_CODE_SESSION_ID"
+   ```
+   The script, not you, picks at most 3: ready now, unassigned or yours, qualified GO, no files shared with each other
+   or with a story awaiting merge, inside `--max-stories`.
+2. Give each member a lane named `<N>-<slug>` and claim it there (`parallel-wave.md` step 2), then run
+   `setup-worktree.py` inside it. If `lanes.py register` refuses, `lifecycle.py release <N>` and run that story later.
+3. For each lane, one after another: `EnterWorktree` with its **absolute** `path` (a relative one resolves inside the
+   lane you are in and raises a prompt), then dispatch in the background. The agent
+   keeps that folder after you move on. First the planners and `plan-challenger`, later the implementers (no `name`).
+   **A lane accepts edits and commits only after its own `plan-challenger` reported from inside it.** Agents commit
+   with a plain `git commit`: no `cd`, `-C` or `GIT_DIR` to another checkout.
+4. The coordinator then takes the members one at a time: enter the lane, advance the phases already done with
+   `phase_ok`, and finish the story in this order. PR and merge are never concurrent.
+   1. If an earlier member has merged: `git fetch origin`, then `git merge origin/<base>` in the lane.
+   2. `/verify`, reviews, last commit, push.
+   3. `lanes.py check <lane> <handoff.json>` (without an accepted handoff the lane is never removed). After step 1 the
+      handoff lists only the lane's own work: `git rev-list --reverse --topo-order <start>..HEAD ^origin/<base>` and
+      `git diff --name-only --no-renames $(git merge-base origin/<base> HEAD) HEAD`.
+   4. Open the PR. With `auto_merge` enabled, `lifecycle.py auto-merge` **in the lane**, before releasing the claim.
+   5. `lifecycle.py release <N>` in the lane.
+   6. `ExitWorktree` (keep). Once the PR is merged, `lifecycle.py finish <PR>` from the project checkout removes the lane.
+
+   A blocked member stops the run. The other lanes stay, and the next `--auto` run of the same scope takes them first.
+5. Verify and review: with `auto_merge` disabled, the first `/verify` and review round of all lanes may run at the
+   same time (evidence is kept per lane; share a device, port or database through `with-lock.py`). When a story
+   becomes current, record every failed earlier round with `verify_fail` or `review_fail` so the caps still count.
+   With `auto_merge` enabled, verify and review each story only when it is current: the earlier merge moves the base
+   and makes older evidence stale.
+
+## Per-story pipeline
 
 Run `/review-code` and `/audit-security` yourself with the Skill tool. Never
 substitute a lighter single review and report the command as run. The plan review

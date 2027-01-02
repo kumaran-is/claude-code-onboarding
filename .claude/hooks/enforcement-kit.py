@@ -506,8 +506,8 @@ def on_prompt(root: Path, payload: dict) -> int:
     if AUTO_PROMPT_RE.search(prompt):
         rs.mark_auto(root, session, "requested")
     else:  # `/next --auto --cancel`, or a human-in-the-loop `/next`: the session is no longer unattended
-        for kind in ("requested", "planned"):
-            rs.auto_marker(root, session, kind).unlink(missing_ok=True)
+        rs.auto_marker(root, session, "requested").unlink(missing_ok=True)
+        rs.forget_plans(root, session)
     return 0
 
 
@@ -522,15 +522,99 @@ def deny_tool(reason: str) -> int:
 
 
 def on_edit(root: Path, payload: dict) -> int:
-    if not rs.plan_pending(root, payload.get("session_id", "")):
+    session = payload.get("session_id", "")
+    if not rs.is_auto(root, session):
         return 0
     tool_input = payload.get("tool_input") or {}
-    target = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+    path = (root / (tool_input.get("file_path") or tool_input.get("notebook_path") or "")).resolve()
+    folder = next(p for p in (path, *path.parents) if p.is_dir())
+    tree = checkout_of(root, folder)
+    there = worktree_of(folder)
+    top = there[0] if tree and there else root
+    tree = tree or root
     try:
-        relative = (root / target).resolve().relative_to(root.resolve())
+        relative = path.relative_to(top.resolve())
     except ValueError:
         return 0  # outside the project (scratch, temp): not implementation
-    return 0 if relative.parts[:1] == ("docs",) else deny_tool(PLAN_FIX)
+    return 0 if relative.parts[:1] == ("docs",) or not rs.plan_pending(root, session, tree) else deny_tool(PLAN_FIX)
+
+
+ELSEWHERE = ("--git-dir", "--work-tree", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")  # never resolved here
+MOVE_FIX = ("This unattended `/next --auto` command can reach a checkout whose plan has not been reviewed (`cd`, `-C`, "
+            "`GIT_DIR`). Run a plain `git commit` from inside the reviewed worktree, or review that other checkout first.")
+
+
+def moves(cmd: str, depth: int = 0) -> list[str | None]:
+    """The folders a command may switch to before or while running git; None for a target that cannot be read."""
+    found: list[str | None] = []
+    for seg in split_commands(cmd):
+        try:
+            toks = shlex.split(seg)
+        except ValueError:
+            toks = seg.split()
+        found += [None for t in toks if t.split("=", 1)[0] in ELSEWHERE]
+        rest = toks
+        while rest and (ASSIGN_RE.fullmatch(rest[0]) or os.path.basename(rest[0]) in WRAPPERS
+                        or rest[0] in ("(", "{", "command", "builtin")):
+            rest = rest[1:]
+        first = os.path.basename(rest[0].lstrip("({")) if rest else ""
+        targets: list[str | None] = []
+        if first in ("cd", "pushd", "chdir"):
+            args = [a.rstrip(")}") for a in rest[1:] if a not in ("--", "-L", "-P")]
+            targets = [args[0] if args and args[0] != "-" else None]
+        else:  # `-C` moves only as an option of env or make, or of git before its subcommand
+            for at, tok in enumerate(toks):
+                tool = os.path.basename(tok.lstrip("({"))
+                if tool not in ("git", "env", "make"):
+                    continue
+                args = toks[at + 1:]
+                while args and (args[0].startswith("-") or tool == "env" and ASSIGN_RE.fullmatch(args[0])):
+                    flag = args[0]
+                    if flag in ("-C", "--chdir", "--directory"):
+                        targets.append(args[1] if len(args) > 1 else None)
+                        args = args[2:]
+                        continue
+                    if flag.startswith(("--chdir=", "--directory=")) or flag.startswith("-C") and tool != "git":
+                        targets.append(flag.split("=", 1)[1] if "=" in flag else flag[2:])
+                    args = args[2:] if tool == "git" and flag in GIT_VALUE_OPTS else args[1:]
+        found += [None if t is None or not t or t.startswith("~") or set(t) & set("$`*?[") else t for t in targets]
+        if depth > 5:
+            found.append(None)
+        else:
+            for inner in inner_commands(seg, toks):
+                found += moves(inner, depth + 1)
+    return found
+
+
+def checkout_of(root: Path, folder: Path) -> Path | None:
+    """The tree whose plan review covers `folder`: any checkout of this repository, wherever it sits. A throwaway
+    `agent-*` copy counts as the project checkout; None for a folder outside the repository."""
+    home, there = worktree_of(root), worktree_of(folder)
+    if not (home and there and there[1] == home[1]):
+        return None
+    return root if there[0] == home[0] or there[0].name.startswith("agent-") else there[0]
+
+
+def commit_blocked(root: Path, payload: dict, cmd: str) -> str:
+    """Why the plan gate refuses a history write, or "". The checkout the command starts in needs its review, and so does
+    every checkout it moves to; an unreadable target needs them all."""
+    session = payload.get("session_id", "")
+    if not rs.is_auto(root, session):
+        return ""
+    cwd = Path(str(payload.get("cwd") or root))
+    if rs.plan_pending(root, session, session_tree(root, str(cwd))):
+        return PLAN_FIX
+    base = cwd
+    for target in moves(cmd):
+        folders = {f.resolve() for f in (cwd / target, base / target) if f.is_dir()} if target else set()
+        if folders:
+            trees = {checkout_of(root, f) for f in folders} - {None}
+            base = base / target if (base / target).is_dir() else cwd / target
+        else:
+            trees = {root, *lanes_of(root)}
+        if any(rs.plan_pending(root, session, tree) for tree in trees):
+            return MOVE_FIX
+    return ""
 
 
 def worktree_of(folder: Path) -> tuple[Path, Path] | None:
@@ -706,6 +790,13 @@ def opted_in(tree: Path) -> bool:
         return True
 
 
+def lanes_of(root: Path) -> list[Path]:
+    """Every checkout a story can be built in, the main one included: throwaway `agent-*` copies are not lanes."""
+    listed = rs.git("worktree", "list", "--porcelain", cwd=root).splitlines()
+    trees = [Path(line.removeprefix("worktree ")) for line in listed if line.startswith("worktree ")]
+    return [t for t in trees if t.is_dir() and not t.name.startswith("agent-")]
+
+
 def any_lane_opted_in(root: Path) -> bool:
     """Whether any checked-out branch asked for blocking: used when a command cannot be tied to one branch."""
     try:
@@ -720,8 +811,9 @@ def any_lane_opted_in(root: Path) -> bool:
 def on_bash(root: Path, payload: dict, here: Path | None = None) -> int:
     cmd = (payload.get("tool_input") or {}).get("command", "")
     session = payload.get("session_id", "")
-    if git_writes(cmd) and rs.plan_pending(root, session):
-        return deny_tool(PLAN_FIX)
+    refusal = commit_blocked(root, payload, cmd) if git_writes(cmd) else ""
+    if refusal:
+        return deny_tool(refusal)
     here = here or root
     enabled = opted_in(root) or opted_in(here) or rs.is_auto(root, session)  # the opt-in is per branch
     if (enabled or any(opted_in(tree) for tree in reviewed_trees(root, payload))) and state_tamper(root, cmd):
@@ -820,6 +912,10 @@ def pinned_tree(root: Path, payload: dict, here: Path) -> Path:
 
 def on_subagent_start(root: Path, payload: dict) -> int:
     agent = payload.get("agent_type", "")
+    if agent == PLAN_REVIEWER and payload.get("agent_id") and rs.is_auto(project_dir(root), payload.get("session_id", "")):
+        started = plan_start(root, payload["agent_id"])
+        started.parent.mkdir(parents=True, exist_ok=True)
+        started.write_text(rs.plan_kind(project_dir(root), root), encoding="utf-8")
     if agent != PLAN_REVIEWER and is_reviewer(root, agent):
         remember_tree(root, payload)
         if payload.get("agent_id"):
@@ -849,7 +945,7 @@ def on_handback(root: Path, payload: dict) -> int:
     text = str((payload.get("tool_input") or {}).get("message") or "")
     if agent == PLAN_REVIEWER:
         if payload.get("session_id") and text.strip():
-            rs.mark_auto(root, payload["session_id"], "planned", agent_id)
+            mark_planned(root, payload["session_id"], agent_id)
         return 0
     if not (agent_id and is_reviewer(root, agent)):
         return 0
@@ -862,12 +958,25 @@ def on_handback(root: Path, payload: dict) -> int:
     return 0
 
 
+def plan_start(tree: Path, agent_id: str) -> Path:
+    return rs.state_base(project_dir(tree)) / "plan-starts" / re.sub(r"[^A-Za-z0-9._-]", "_", agent_id or "none")
+
+
+def mark_planned(tree: Path, session: str, agent_id: str) -> None:
+    """Record a plan review for the checkout the reviewer was started in, if it is still on the same branch."""
+    project = project_dir(tree)
+    kind = rs.plan_kind(project, tree)
+    started = plan_start(tree, agent_id)
+    if kind and (not started.is_file() or started.read_text(encoding="utf-8") == kind):
+        rs.mark_auto(project, session, kind, agent_id)
+
+
 def on_subagent_stop(root: Path, payload: dict) -> int:
     agent, agent_id = payload.get("agent_type", ""), payload.get("agent_id", "")
     if agent == PLAN_REVIEWER:  # a plan review is not code-review evidence: it never enters the findings ledger
         session = payload.get("session_id", "")
         if session and (payload.get("last_assistant_message") or "").strip():
-            rs.mark_auto(root, session, "planned", agent_id)
+            mark_planned(root, session, agent_id)
         return 0
     if not is_reviewer(root, agent):
         return 0
@@ -1682,7 +1791,88 @@ def selftest() -> int:
            and session_tree(root, str(lane / ".claude")) == lane,
            "positive: only a lane of this repository is a review target")
 
-    for label, raw, want in (("malformed", "not json", 2),("empty", "", 2), ("empty object", "{}", 2),
+    with tempfile.TemporaryDirectory() as tmp:  # `/next --auto` lanes: each lane needs its own plan review
+        root = Path(tmp).resolve()
+        g = lambda *a, at=root: rs.git(*a, cwd=at)  # noqa: E731
+        g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.invalid"); g("config", "user.name", "t")
+        (root / ".gitignore").write_text(".claude/state/\n.claude/worktrees/\n")
+        agents = root / ".claude" / "agents"; agents.mkdir(parents=True)
+        (agents / "plan-challenger.md").write_text("---\nname: plan-challenger\ntools: Read, Grep\n---\nbody\n")
+        g("add", "-A"); g("commit", "-qm", "init")
+        one, two, copy = (root / ".claude" / "worktrees" / name for name in ("1-a", "2-b", "agent-x"))
+        g("worktree", "add", "-q", "-b", "a", str(one)); g("worktree", "add", "-q", "-b", "b", str(two))
+        g("worktree", "add", "-q", "--detach", str(copy))
+        who = {"session_id": "group"}
+        run(root, {**who, "hook_event_name": "UserPromptSubmit", "prompt": "/next --auto --wave 1"})
+
+        def write(path: Path, cwd: Path = root) -> dict:
+            return run(root, {**who, "hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": str(cwd),
+                              "tool_input": {"file_path": str(path)}})[1]
+
+        def shell(command: str, cwd: Path) -> dict:
+            return run(root, {**who, "hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": str(cwd),
+                              "tool_input": {"command": command}})[1]
+
+        def challenge(cwd: Path, agent_id: str) -> None:
+            base = {**who, "agent_type": "plan-challenger", "agent_id": agent_id}
+            run(root, {**base, "hook_event_name": "SubagentStart", "cwd": str(cwd)})
+            run(root, {**base, "hook_event_name": "SubagentStop", "cwd": str(cwd), "last_assistant_message": "Reviewed."})
+
+        for path in (one / "src" / "x.py", two / "src" / "x.py", root / "src" / "x.py"):
+            ok(deny(write(path)), f"positive: no plan review yet -> {path.relative_to(root)} is denied")
+        ok(write(one / "docs" / "plans" / "1.md") == {}, "negative: a lane's plan can be written before its review")
+        challenge(one, "p1")
+        ok(write(one / "src" / "x.py") == {}, "negative: the reviewed lane can be edited", write(one / "src" / "x.py"))
+        ok(deny(write(two / "src" / "x.py")), "positive: another lane's review does not open this one")
+        ok(deny(write(two / "src" / "x.py", cwd=one)), "positive: nor does writing into it from the reviewed lane")
+        ok(deny(write(root / "src" / "x.py")) and deny(write(copy / "x.py")),
+           "positive: a lane review opens neither the project checkout nor a throwaway copy")
+        ok(shell("git commit -m x", one) == {}, "negative: the reviewed lane can commit", shell("git commit -m x", one))
+        for command, cwd in (("git commit -m x", two), ("git commit -m x", root), ("cd ../2-b && git commit -m x", one),
+                             ("git -C ../2-b commit -m x", one), ("GIT_DIR=/x git commit -m x", one)):
+            ok(deny(shell(command, cwd)), f"positive: {command!r} from {cwd.name} is denied")
+        g("switch", "-q", "-c", "other", at=one)
+        ok(deny(write(one / "src" / "x.py")), "positive: a lane moved to another branch needs a new review")
+        g("switch", "-q", "a", at=one)
+        (one / "sub").mkdir()
+        for command in ("grep -C 3 foo a.txt && git commit -m x", "git commit -C ORIG_HEAD", "cd sub && git commit -m x",
+                        f"git -C {one} commit -m x"):
+            ok(shell(command, one) == {}, f"negative: {command!r} stays in the reviewed lane", shell(command, one))
+        for command in ("chdir ../2-b && git commit -m x", 'cd "$OTHER" && git commit -m x', "cd - && git commit -m x",
+                        "cd sub && cd ../../2-b && git commit -m x", "time cd ../2-b && git commit -m x",
+                        "for d in x; do cd ../2-b; git commit -m x; done", "if true; then cd ../2-b; git commit -m x; fi",
+                        "! cd ../2-b || git commit -m x"):
+            ok(deny(shell(command, one)), f"positive: {command!r} can leave the reviewed lane")
+        mover = {**who, "agent_type": "plan-challenger", "agent_id": "moved"}
+        run(root, {**mover, "hook_event_name": "SubagentStart", "cwd": str(two)})
+        g("switch", "-q", "-c", "late", at=two)
+        run(root, {**mover, "hook_event_name": "SubagentStop", "cwd": str(two), "last_assistant_message": "Reviewed."})
+        ok(deny(write(two / "src" / "x.py")), "positive: a branch switched during the review is not opened")
+        g("switch", "-q", "b", at=two)
+
+        def conflict(*args: str, at: Path) -> None:
+            subprocess.run(["git", *args], cwd=at, capture_output=True, check=False)
+
+        (one / "c.txt").write_text("lane\n"); g("add", "c.txt", at=one); g("commit", "-qm", "lane", at=one)
+        (root / "c.txt").write_text("base\n"); g("add", "c.txt"); g("commit", "-qm", "base")
+        conflict("rebase", "main", at=one)
+        ok(write(one / "c.txt") == {} and shell("git rebase --continue", one) == {},
+           "negative: a rebase of the reviewed lane can be resolved", write(one / "c.txt"))
+        g("rebase", "--abort", at=one)
+        g("checkout", "-q", "--detach", at=one)
+        ok(deny(write(one / "src" / "x.py")), "positive: a plainly detached lane is not reviewed")
+        g("checkout", "-q", "a", at=one)
+        challenge(root, "p0")
+        ok(write(root / "src" / "x.py") == {} and write(copy / "x.py") == {},
+           "negative: a review in the project checkout opens it, and its throwaway copies, as before")
+        ok(deny(write(two / "src" / "x.py")), "positive: but still not a lane with no review of its own")
+        challenge(copy, "p9")
+        ok(deny(write(two / "src" / "x.py")), "positive: a review read from a throwaway copy opens no lane")
+        run(root, {**who, "hook_event_name": "UserPromptSubmit", "prompt": "/next --auto --cancel"})
+        run(root, {**who, "hook_event_name": "UserPromptSubmit", "prompt": "/next --auto --wave 1"})
+        ok(deny(write(one / "src" / "x.py")), "positive: a cancelled run leaves no lane review behind")
+
+    for label, raw, want in(("malformed", "not json", 2),("empty", "", 2), ("empty object", "{}", 2),
                              ("Bash without a command", '{"hook_event_name":"PreToolUse","tool_name":"Bash"}', 2),
                              ("malformed Stop never blocks", '{"hook_event_name":"Stop",', 0)):
         rc = subprocess.run([sys.executable, __file__], input=raw, capture_output=True, text=True, timeout=60).returncode
